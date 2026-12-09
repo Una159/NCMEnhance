@@ -1,8 +1,8 @@
 Package: com.una159.neteasecloudmusic-tweak
-Name: NetEase Cloud Music Tweak (Diagnostic)
-Version: 0.1.1
+Name: NetEase Cloud Music Tweak (Launch Skip Beta)
+Version: 0.1.2
 Architecture: iphoneos-arm64
 Maintainer: Una159
 Section: Tweaks
 Depends: firmware (>= 15.0)
-Description: NetEase Cloud Music runtime diagnostic scaffold; no host hooks yet.
+Description: NetEase Cloud Music native launch skip beta and runtime diagnostics.

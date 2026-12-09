@@ -41,8 +41,73 @@ static void NMScanAdClasses(NSString *phase) {
     }
 }
 
-// This reconstruction deliberately performs diagnostics only.
-// Hooks stay disabled until each target selector and type encoding is verified.
+
+#import <objc/message.h>
+#include <string.h>
+
+// Verified against the supplied arm64 Mach-O (UUID FAF2B095-7FB6-3390-88E4-4CBAC3BA2CAE).
+// Use the host's own skip action only when its normal skip control is visible.
+static char NMSkipStateKey;
+static BOOL NMMethodMatches(Class cls, SEL sel, const char *ret, unsigned int arguments) {
+    Method method = class_getInstanceMethod(cls, sel);
+    if (!method || method_getNumberOfArguments(method) != arguments) return NO;
+    char type[32] = {0};
+    method_getReturnType(method, type, sizeof(type));
+    return strcmp(type, ret) == 0;
+}
+
+static BOOL NMSkipControlVisible(UIControl *button) {
+    if (!button || !button.enabled || !button.window || CGRectIsEmpty(button.bounds)) return NO;
+    for (UIView *view = button; view; view = view.superview) {
+        if (view.hidden || view.alpha < 0.01 || !view.userInteractionEnabled) return NO;
+    }
+    return CGRectIntersectsRect([button convertRect:button.bounds toView:button.window], button.window.bounds);
+}
+
+static BOOL NMAutoSkipEnabled(void) {
+    NSNumber *value = [NSUserDefaults.standardUserDefaults objectForKey:@"UNA.AutoSkipLaunchAd"];
+    return !value || value.boolValue;
+}
+
+static void NMQueueLaunchSkip(UIView *view) {
+    if (![NSThread isMainThread] || !NMAutoSkipEnabled() || !view.window ||
+        objc_getAssociatedObject(view, &NMSkipStateKey)) return;
+    objc_setAssociatedObject(view, &NMSkipStateKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakView = view;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *strongView = weakView;
+        if (!strongView) return;
+        // Clear pending state. A later layout can retry if the skip button isn't ready.
+        objc_setAssociatedObject(strongView, &NMSkipStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!NMAutoSkipEnabled() || !strongView.window || strongView.hidden ||
+            UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
+        SEL buttonSEL = NSSelectorFromString(@"topRightSkipBtn");
+        SEL delegateSEL = NSSelectorFromString(@"delegate");
+        SEL skipSEL = NSSelectorFromString(@"skipAction");
+        Class cls = object_getClass(strongView);
+        if (!NMMethodMatches(cls, buttonSEL, "@", 2) ||
+            !NMMethodMatches(cls, delegateSEL, "@", 2) ||
+            !NMMethodMatches(cls, skipSEL, "v", 2)) return;
+        id (*getObject)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
+        id button = getObject(strongView, buttonSEL);
+        if (![button isKindOfClass:UIControl.class] || !NMSkipControlVisible(button) ||
+            !getObject(strongView, delegateSEL)) return;
+        // Mark before invoking the native action to prevent re-entrant layout.
+        objc_setAssociatedObject(strongView, &NMSkipStateKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ((void (*)(id, SEL))objc_msgSend)(strongView, skipSEL);
+        NSLog(@"[NeteaseCloudMusicTweak] native launch skip invoked (%@)", NSStringFromClass(cls));
+    });
+}
+
+%group NMLaunchSkip
+%hook NMLaunchAdSubBaseView
+- (void)layoutSubviews {
+    %orig;
+    NMQueueLaunchSkip((UIView *)self);
+}
+%end
+%end
+
 %ctor {
     @autoreleasepool {
         NSString *bundleIdentifier = NSBundle.mainBundle.bundleIdentifier;
@@ -71,7 +136,17 @@ static void NMScanAdClasses(NSString *phase) {
 
         NSLog(@"[NeteaseCloudMusicTweak] loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
         NSLog(@"[NeteaseCloudMusicTweak] host class probe present=%@ missing=%@", present, missing);
-        NSLog(@"[NeteaseCloudMusicTweak] diagnostic-only build; no host methods have been replaced");
+        Class launchView = NSClassFromString(@"NMLaunchAdSubBaseView");
+        if (launchView && [launchView isSubclassOfClass:UIView.class] &&
+            NMMethodMatches(launchView, @selector(layoutSubviews), "v", 2) &&
+            NMMethodMatches(launchView, NSSelectorFromString(@"skipAction"), "v", 2) &&
+            NMMethodMatches(launchView, NSSelectorFromString(@"topRightSkipBtn"), "@", 2) &&
+            NMMethodMatches(launchView, NSSelectorFromString(@"delegate"), "@", 2)) {
+            %init(NMLaunchSkip);
+            NSLog(@"[NeteaseCloudMusicTweak] verified launch skip hook installed");
+        } else {
+            NSLog(@"[NeteaseCloudMusicTweak] launch skip unavailable; diagnostic fallback");
+        }
         NMScanAdClasses(@"startup");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             @autoreleasepool { NMScanAdClasses(@"delayed"); }
