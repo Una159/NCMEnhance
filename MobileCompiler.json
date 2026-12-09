@@ -1,0 +1,12 @@
+{
+  "productName" : "DylixTweak",
+  "frameworks" : [
+    "Foundation",
+    "UIKit",
+    "CydiaSubstrate"
+  ],
+  "name" : "AMapNoAds",
+  "sources" : [
+    "Tweak.xm"
+  ]
+}
