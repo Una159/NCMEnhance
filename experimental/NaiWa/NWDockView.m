@@ -62,21 +62,22 @@
     }
     [self.itemButtons removeAllObjects];
     [_items enumerateObjectsUsingBlock:^(NSDictionary<NSString *,id> *item, NSUInteger index, BOOL *stop) {
+        (void)stop;
         NSString *title = [item[@"title"] isKindOfClass:NSString.class] ? item[@"title"] : @"";
         NSString *symbol = [item[@"symbol"] isKindOfClass:NSString.class] ? item[@"symbol"] : nil;
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.tag = (NSInteger)index;
-        button.titleLabel.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightMedium];
+        UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
+        configuration.title = title;
+        configuration.image = symbol.length ? [UIImage systemImageNamed:symbol] : nil;
+        configuration.imagePlacement = NSDirectionalRectEdgeTop;
+        configuration.imagePadding = 2.0;
+        configuration.contentInsets = NSDirectionalEdgeInsetsMake(2.0, 2.0, 2.0, 2.0);
+        configuration.baseForegroundColor = UIColor.secondaryLabelColor;
+        button.configuration = configuration;
         button.titleLabel.adjustsFontSizeToFitWidth = YES;
         button.titleLabel.minimumScaleFactor = 0.75;
         button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        [button setTitle:title forState:UIControlStateNormal];
-        if (symbol.length) {
-            [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
-            button.imageView.contentMode = UIViewContentModeScaleAspectFit;
-            button.titleEdgeInsets = UIEdgeInsetsMake(3.0, -14.0, -23.0, 0.0);
-            button.imageEdgeInsets = UIEdgeInsetsMake(-13.0, 0.0, 8.0, -button.titleLabel.intrinsicContentSize.width);
-        }
         button.accessibilityLabel = title;
         button.accessibilityTraits = UIAccessibilityTraitButton;
         [button addTarget:self action:@selector(itemPressed:) forControlEvents:UIControlEventTouchUpInside];
@@ -88,11 +89,14 @@
 - (void)setSelectedIndex:(NSInteger)selectedIndex animated:(BOOL)animated {
     _selectedIndex = (selectedIndex >= 0 && selectedIndex < (NSInteger)self.itemButtons.count) ? selectedIndex : NSNotFound;
     [self.itemButtons enumerateObjectsUsingBlock:^(UIButton *button, NSUInteger index, BOOL *stop) {
+        (void)stop;
         BOOL selected = ((NSInteger)index == self.selectedIndex);
         UIColor *color = selected ? UIColor.labelColor : UIColor.secondaryLabelColor;
         void (^changes)(void) = ^{
             button.tintColor = color;
-            [button setTitleColor:color forState:UIControlStateNormal];
+            UIButtonConfiguration *configuration = button.configuration;
+            configuration.baseForegroundColor = color;
+            button.configuration = configuration;
             button.alpha = selected ? 1.0 : 0.78;
             button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
         };
