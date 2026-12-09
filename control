@@ -1,8 +1,8 @@
-Package: com.dylix.amapnoads
-Name: AMapNoAds
+Package: com.una159.neteasecloudmusic-tweak
+Name: NetEase Cloud Music Tweak (Diagnostic)
 Version: 0.1.0
 Architecture: iphoneos-arm64
-Maintainer: Dylix
+Maintainer: Una159
 Section: Tweaks
-Depends: mobilesubstrate, firmware (>= 15.0)
-Description: 高德地图去广告侧载插件（开屏广告拦截，运行时白名单）
+Depends: firmware (>= 15.0)
+Description: NetEase Cloud Music runtime diagnostic scaffold; no host hooks yet.

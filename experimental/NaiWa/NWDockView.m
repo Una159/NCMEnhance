@@ -46,9 +46,11 @@
 - (void)setGlassEnabled:(BOOL)value { if (_glassEnabled == value) return; _glassEnabled = value; [self applySurfaceStyle]; }
 - (void)setSurfaceOpacity:(CGFloat)value { _surfaceOpacity = MIN(1.0, MAX(0.0, value)); [self applySurfaceStyle]; }
 - (void)applySurfaceStyle {
-    self.effectView.hidden = !self.glassEnabled;
+    self.effectView.hidden = NO;
+    self.effectView.effect = self.glassEnabled ? [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial] : nil;
     self.backgroundColor = self.glassEnabled ? UIColor.clearColor : [UIColor.secondarySystemBackgroundColor colorWithAlphaComponent:self.surfaceOpacity];
-    self.effectView.alpha = self.surfaceOpacity;
+    self.effectView.alpha = 1.0;
+    self.effectView.contentView.backgroundColor = self.glassEnabled ? [UIColor.secondarySystemBackgroundColor colorWithAlphaComponent:1.0 - self.surfaceOpacity] : UIColor.clearColor;
     self.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.35].CGColor;
 }
 - (void)setItems:(NSArray<NSDictionary<NSString *,id> *> *)items selectedIndex:(NSInteger)selectedIndex {

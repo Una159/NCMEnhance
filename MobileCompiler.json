@@ -1,12 +1,12 @@
 {
-  "productName" : "DylixTweak",
-  "frameworks" : [
+  "name": "NeteaseCloudMusicTweak",
+  "productName": "NeteaseCloudMusicTweak",
+  "frameworks": [
     "Foundation",
     "UIKit",
     "CydiaSubstrate"
   ],
-  "name" : "AMapNoAds",
-  "sources" : [
+  "sources": [
     "Tweak.xm"
   ]
 }

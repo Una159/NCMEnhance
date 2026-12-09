@@ -27,7 +27,7 @@
         NSMutableArray<NSString *> *present = [NSMutableArray array];
         NSMutableArray<NSString *> *missing = [NSMutableArray array];
         for (NSString *name in candidateClasses) {
-            (NSClassFromString(name) ? present : missing).addObject(name);
+            [(NSClassFromString(name) ? present : missing) addObject:name];
         }
 
         NSLog(@"[NaiWa] loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
