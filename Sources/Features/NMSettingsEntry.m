@@ -44,5 +44,5 @@ void NMSettingsEntryAttach(UIViewController *host) {
     [items addObject:item];
     host.navigationItem.rightBarButtonItems = items;
     objc_setAssociatedObject(host, &kNMSettingsEntryButtonKey, item, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NMDiagnosticLog(@"native settings entry attached host=%@", NSStringFromClass(host.class));
+    NMDiagnosticLog(@"BNUser settings entry attached host=%@", NSStringFromClass(host.class));
 }
