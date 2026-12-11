@@ -1,25 +1,68 @@
 # NeteaseCloudMusic-Tweak
 
-网易云音乐 iOS 插件项目。当前主线是**0.1.2 开屏自动跳过测试版**，尚未真机验证。
+[![Build iOS tweak](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions/workflows/build.yml)
+![Version](https://img.shields.io/badge/version-0.1.2-orange)
+![Platform](https://img.shields.io/badge/platform-iOS-lightgrey)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
-## 现状
-- 根目录原先误导入了高德地图源码和包配置，已纠正。原始导入仍可在 Git 历史的 `8c8562b` 查阅。
-- 旧 README 声称的广告拦截、界面美化尚未恢复；旧源仓库无法访问。
-- 主线仅在 `com.netease.cloudmusic` 内运行；保留诊断，新增可关闭的开屏自动跳过。
-- 0.1.1 合并用户上传的 `NeteaseObserver.m` 思路：启动及延迟 3 秒各扫描一次宿主和内嵌框架中的广告相关类名，每轮最多记录 100 项；仅输出类名，不读取用户数据、不修改宿主状态。
-- `experimental/NaiWa/` 保留独立 UI、配置、运行时诊断原型，未经真机验证。
-- `examples/PocketGreeting.m` 保存用户提供的 Objective-C 示例，不参与打包。
+面向网易云音乐 iOS 客户端的轻量化体验增强项目，基于 Objective-C、Logos 与 Theos 构建。项目以运行稳定性、版本兼容性及可维护性为设计目标。
 
-## 编译
-在安装 Xcode 与 Theos 的 Mac 上运行 `make package FINALPACKAGE=1`；默认 rootless、arm64/arm64e、iOS 15+。
-实验原型可单独使用 `make -C experimental/NaiWa package FINALPACKAGE=1`。
-GitHub Actions 构建两个独立包，构建成功不代表宿主兼容。
+## 功能
 
-## 0.1.2 二进制验证
-- 用户提供的主程序为 arm64 Mach-O，UUID `FAF2B095-7FB6-3390-88E4-4CBAC3BA2CAE`，cryptid=0，包含 31,361 个可读取的 ObjC 类。
-- `NMLaunchAdSubBaseView` 中实际存在 `layoutSubviews`（v16@0:8）、`skipAction`（v16@0:8）、`topRightSkipBtn`（@16@0:8）、`delegate`（@16@0:8），跳过按钮 ivar 类型为 NETintButton。
-- 仅在运行时再次验证类、继承关系、方法签名后开启钩子；等待原生跳过按钮可见且可用，再调用宿主原生跳过操作。每个视图最多调用一次；不修改广告请求、会员权限、奖励逻辑或其他页面。
-- 默认开启；宿主 NSUserDefaults 键 `UNA.AutoSkipLaunchAd` 可设为 false（当前无图形化开关）。卸载插件即可恢复原行为。
-- 真机需验证冷启动、未出现广告时启动、广告可跳过时自动跳过、进入首页及反复启动无闪退。未实现其他广告位置的过滤。
+| 模块 | 状态 |
+| --- | --- |
+| 开屏体验优化 | 测试版 |
+| 运行时兼容性诊断 | 已实现 |
+| 原生界面增强 | 独立实验原型 |
 
-MIT
+当前版本为 **0.1.2 Beta**。主项目已通过 CI 编译及打包，实际运行效果仍需真机验证。实验模块独立构建。
+
+## 运行环境
+
+| 项目 | 配置 |
+| --- | --- |
+| 目标应用 | 网易云音乐 iOS（`com.netease.cloudmusic`） |
+| 最低部署目标 | iOS 15.0 |
+| CPU 架构 | arm64 / arm64e |
+| 默认打包方式 | Rootless |
+| 构建工具 | Theos / Xcode |
+
+最低部署目标仅表示编译配置，具体应用版本及系统兼容性以实际测试结果为准。
+
+## 项目结构
+
+```text
+.
+├── Tweak.xm                       # 主模块
+├── Makefile                       # Theos 构建配置
+├── control                        # 软件包元数据
+├── NeteaseCloudMusicTweak.plist    # 目标应用过滤配置
+├── MobileCompiler.json             # 移动端编译配置
+├── experimental/NaiWa/            # 独立界面实验模块
+├── examples/                      # 示例代码
+└── .github/workflows/build.yml    # CI 构建流程
+```
+
+## 构建
+
+在已配置 Xcode、Theos 和相应 iOS SDK 的 macOS 环境中执行：
+
+```sh
+make package FINALPACKAGE=1
+```
+
+实验模块可独立编译：
+
+```sh
+make -C experimental/NaiWa package FINALPACKAGE=1
+```
+
+GitHub Actions 提供自动构建及 DEB 产物归档。构建记录与对应产物可在 [Actions](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions) 查看。
+
+## 问题反馈
+
+提交 Issue 时建议附上应用版本、iOS 版本、插件版本、问题复现步骤及相关日志。请勿提交包含账号信息或个人数据的日志。
+
+## License
+
+[MIT License](LICENSE)
