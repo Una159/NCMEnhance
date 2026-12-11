@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import "Sources/Core/NMDiagnostics.h"
+#import "Sources/Features/NMLaunchAd.h"
 #include <stdlib.h>
 
 
@@ -46,60 +47,6 @@ static void NMScanAdClasses(NSString *phase) {
 
 #import <objc/message.h>
 #include <string.h>
-
-// Verified against the supplied arm64 Mach-O (UUID FAF2B095-7FB6-3390-88E4-4CBAC3BA2CAE).
-// Use the host's own skip action only when its normal skip control is visible.
-static char NMSkipStateKey;
-static BOOL NMMethodMatches(Class cls, SEL sel, const char *ret, unsigned int arguments) {
-    Method method = class_getInstanceMethod(cls, sel);
-    if (!method || method_getNumberOfArguments(method) != arguments) return NO;
-    char type[32] = {0};
-    method_getReturnType(method, type, sizeof(type));
-    return strcmp(type, ret) == 0;
-}
-
-static BOOL NMSkipControlVisible(UIControl *button) {
-    if (!button || !button.enabled || !button.window || CGRectIsEmpty(button.bounds)) return NO;
-    for (UIView *view = button; view; view = view.superview) {
-        if (view.hidden || view.alpha < 0.01 || !view.userInteractionEnabled) return NO;
-    }
-    return CGRectIntersectsRect([button convertRect:button.bounds toView:button.window], button.window.bounds);
-}
-
-static BOOL NMAutoSkipEnabled(void) {
-    NSNumber *value = [NSUserDefaults.standardUserDefaults objectForKey:@"UNA.AutoSkipLaunchAd"];
-    return !value || value.boolValue;
-}
-
-static void NMTryLaunchSkip(UIView *view, NSUInteger retry) {
-    if (![NSThread isMainThread] || !NMAutoSkipEnabled() || !view.window ||
-        [objc_getAssociatedObject(view, &NMSkipStateKey) isEqual:@2]) return;
-    SEL buttonSEL = NSSelectorFromString(@"topRightSkipBtn");
-    SEL delegateSEL = NSSelectorFromString(@"delegate");
-    SEL skipSEL = NSSelectorFromString(@"skipAction");
-    Class cls = object_getClass(view);
-    id (*getObject)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
-    id button = NMMethodMatches(cls, buttonSEL, "@", 2) ? getObject(view, buttonSEL) : nil;
-    id delegate = NMMethodMatches(cls, delegateSEL, "@", 2) ? getObject(view, delegateSEL) : nil;
-    if (NMMethodMatches(cls, skipSEL, "v", 2) && [button isKindOfClass:UIControl.class] &&
-        NMSkipControlVisible(button) && delegate) {
-        objc_setAssociatedObject(view, &NMSkipStateKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        ((void (*)(id, SEL))objc_msgSend)(view, skipSEL);
-        NMDiagnosticLog(@"native launch skip invoked immediately (%@ retry=%lu)", NSStringFromClass(cls), (unsigned long)retry);
-        return;
-    }
-    if (retry < 6) {
-        __weak UIView *weakView = view;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.025 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            UIView *strongView = weakView;
-            if (strongView) NMTryLaunchSkip(strongView, retry + 1);
-        });
-    }
-}
-
-static void NMQueueLaunchSkip(UIView *view) {
-    NMTryLaunchSkip(view, 0);
-}
 
 static char NMMenuEntryKey;
 
@@ -174,7 +121,7 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
 %hook NMLaunchAdSubBaseView
 - (void)layoutSubviews {
     %orig;
-    NMQueueLaunchSkip((UIView *)self);
+    NMLaunchAdHandleView((UIView *)self);
 }
 %end
 %end
@@ -214,12 +161,7 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
         NMDiagnosticLog(@"loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
         NMDiagnosticLog(@"host class probe present=%@ missing=%@", present, missing);
         %init(NMMenuEntry);
-        Class launchView = NSClassFromString(@"NMLaunchAdSubBaseView");
-        if (launchView && [launchView isSubclassOfClass:UIView.class] &&
-            NMMethodMatches(launchView, @selector(layoutSubviews), "v", 2) &&
-            NMMethodMatches(launchView, NSSelectorFromString(@"skipAction"), "v", 2) &&
-            NMMethodMatches(launchView, NSSelectorFromString(@"topRightSkipBtn"), "@", 2) &&
-            NMMethodMatches(launchView, NSSelectorFromString(@"delegate"), "@", 2)) {
+        if (NMLaunchAdCanInstall()) {
             %init(NMLaunchSkip);
             NMDiagnosticLog(@"verified launch skip hook installed");
         } else {
