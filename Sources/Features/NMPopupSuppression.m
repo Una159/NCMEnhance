@@ -36,3 +36,8 @@ void NMPopupSuppressionHandleView(UIView *view) {
         NMDiagnosticLog(@"nuisance popup lifecycle suppression class=%@", NSStringFromClass(view.class));
     }
 }
+
+void NMPopupSuppressionReassertView(UIView *view) {
+    if (!NMPreferenceBool(NMPreferencePopupSuppression, YES)) return;
+    [[NMExperienceSuppressionEngine sharedEngine] reassertSuppressionForView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseLayout];
+}

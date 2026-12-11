@@ -3,5 +3,6 @@ typedef NS_ENUM(NSUInteger,NMSuppressionLifecyclePhase){NMSuppressionLifecyclePh
 @interface NMExperienceSuppressionEngine:NSObject
 + (instancetype)sharedEngine;
 - (BOOL)suppressView:(UIView *)view module:(NSString *)module allowlist:(NSSet<NSString *> *)allowlist phase:(NMSuppressionLifecyclePhase)phase;
+- (void)reassertSuppressionForView:(UIView *)view module:(NSString *)module allowlist:(NSSet<NSString *> *)allowlist phase:(NMSuppressionLifecyclePhase)phase;
 - (NSDictionary *)snapshot;
 @end

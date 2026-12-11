@@ -46,3 +46,8 @@ void NMInternalAdFilterHandleView(UIView *view) {
         NMDiagnosticLog(@"internal ad lifecycle suppression class=%@", NSStringFromClass(view.class));
     }
 }
+
+void NMInternalAdFilterReassertView(UIView *view) {
+    if (!NMPreferenceBool(NMPreferenceInternalAdFilter, YES)) return;
+    [[NMExperienceSuppressionEngine sharedEngine] reassertSuppressionForView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseLayout];
+}

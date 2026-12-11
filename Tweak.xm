@@ -22,6 +22,11 @@
     NMInternalAdFilterHandleView(self);
     NMPopupSuppressionHandleView(self);
 }
+- (void)layoutSubviews {
+    %orig;
+    NMInternalAdFilterReassertView(self);
+    NMPopupSuppressionReassertView(self);
+}
 %end
 %end
 

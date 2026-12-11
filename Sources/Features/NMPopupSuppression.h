@@ -3,6 +3,7 @@
 extern "C" {
 #endif
 void NMPopupSuppressionHandleView(UIView *view);
+void NMPopupSuppressionReassertView(UIView *view);
 #ifdef __cplusplus
 }
 #endif
