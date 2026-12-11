@@ -10,6 +10,7 @@
 #import "NMSettingsContractAnalyzer.h"
 #import "NMSettingsContractValidator.h"
 #import "NMSettingsRuntimeInventory.h"
+#import "NMSettingsRuntimeDrift.h"
 #import "../Features/NMNativeSettingsBridge.h"
 #import "../Features/NMNativeSettingsBridgeEvidence.h"
 #import "../Features/NMNativeSettingsProbe.h"
@@ -117,6 +118,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"settingsContracts": NMSettingsContractSnapshot() ?: @{},
         @"settingsContractValidation": NMSettingsContractValidationSnapshot() ?: @{},
         @"settingsRuntimeInventory": NMSettingsRuntimeInventorySummary() ?: @{},
+        @"settingsRuntimeDrift": NMSettingsRuntimeDriftSummary() ?: @{},
         @"settingsProbe": NMNativeSettingsProbeSummary() ?: @{},
         @"settingsModels": NMSettingsModelResolutionSnapshot() ?: @{},
         @"settingsSections": NMSettingsSectionContractSnapshot() ?: @{},

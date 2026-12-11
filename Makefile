@@ -26,6 +26,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMSettingsSectionContract.m \
     Sources/Core/NMSettingsReadiness.m \
     Sources/Core/NMSettingsRuntimeInventory.m \
+    Sources/Core/NMSettingsRuntimeDrift.m \
     Sources/Features/NMLaunchAd.m \
     Sources/Features/NMInternalAdFilter.m \
     Sources/Features/NMPopupSuppression.m \
