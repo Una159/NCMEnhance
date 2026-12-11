@@ -12,6 +12,7 @@
 #import "Sources/Features/NMSettingsEntry.h"
 #import "Sources/Features/NMNativeSettingsBridge.h"
 #import "Sources/Features/NMPopupSuppression.h"
+#import "Sources/Features/NMInterfaceHierarchyObserver.h"
 #include <stdlib.h>
 
 
@@ -21,6 +22,7 @@
     %orig;
     NMInternalAdFilterHandleView(self);
     NMPopupSuppressionHandleView(self);
+    NMInterfaceHierarchyObserveView(self);
 }
 - (void)layoutSubviews {
     %orig;

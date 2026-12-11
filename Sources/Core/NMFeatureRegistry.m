@@ -82,7 +82,16 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance];
+        NMFeatureDescriptor *observer=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.runtime_observer"
+            title:@"主界面组件观察"
+            featureDescription:@"只观察网易云已加载的导航、标签、搜索与播放组件，不修改布局；用于建立版本适配基线。"
+            preferenceKey:NMPreferenceInterfaceHierarchyObserver
+            defaultEnabled:YES
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
+        features = @[launch, ads, popups, appearance, observer];
     });
     return features;
 }
