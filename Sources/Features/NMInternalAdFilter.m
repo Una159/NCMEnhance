@@ -20,7 +20,17 @@ static NSSet<NSString *> *NMInternalAdViewClasses(void) {
             @"_TtC4STAd22FeedRewardFeedbackView",
             @"_TtC4STAd23FeedRewardDownSlideView",
             @"_TtC4STAd29FeedRewardLiveInteractionView",
-            @"_TtC4STAd30FeedRewardVideoInteractionView"
+            @"_TtC4STAd30FeedRewardVideoInteractionView",
+            @"_TtC4STAd25RewardAdBannerContentView",
+            @"_TtC4STAd25RewardAdPositionEntryView",
+            @"_TtC4STAd24RewardAdEntryContentView",
+            @"_TtC4STAd28RewardAdEntryContentBaseView",
+            @"_TtC4STAd28RewardAdPopupBaseContentView",
+            @"_TtC4STAd23RewardAdPopupBottomView",
+            @"_TtC4STAd32RewardAdEntryTooltipsContentView",
+            @"_TtC4STAd24FeedRewardProcessTipView",
+            @"_TtC4STAd27FeedRewardFeedbackBlockView",
+            @"_TtC4STAd31FeedRewardFeedBackContonierView"
         ]];
     });
     return classes;
