@@ -1,5 +1,6 @@
 #import "NMPopupSuppression.h"
 #import "../Core/NMDiagnostics.h"
+#import "../Core/NMPreferences.h"
 
 static NSSet<NSString *> *NMSuppressedPopupClasses(void) {
     static NSSet<NSString *> *classes;
@@ -27,7 +28,7 @@ static NSSet<NSString *> *NMSuppressedPopupClasses(void) {
 }
 
 void NMPopupSuppressionHandleView(UIView *view) {
-    if (!view || !view.window) return;
+    if (!view || !view.window || !NMPreferenceBool(NMPreferencePopupSuppression, YES)) return;
     NSString *name = NSStringFromClass(view.class);
     if (![NMSuppressedPopupClasses() containsObject:name]) return;
     view.hidden = YES;
