@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #import "Sources/Core/NMDiagnostics.h"
 #import "Sources/Core/NMRuntimeScanner.h"
+#import "Sources/Core/NMHostEnvironment.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMSidebarEntry.h"
 #include <stdlib.h>
@@ -28,38 +29,9 @@
 
 %ctor {
     @autoreleasepool {
-        NSString *bundleIdentifier = NSBundle.mainBundle.bundleIdentifier;
-        if (![bundleIdentifier isEqualToString:@"com.netease.cloudmusic"]) {
-            return;
-        }
-
-        NSDictionary *info = NSBundle.mainBundle.infoDictionary ?: @{};
-        NSString *shortVersion = [info[@"CFBundleShortVersionString"] description] ?: @"unknown";
-        NSString *buildVersion = [info[@"CFBundleVersion"] description] ?: @"unknown";
-
-        NSArray<NSString *> *candidateClasses = @[
-            @"NMSettingTabViewController",
-            @"_TtC6BNUser16SettingFrameView",
-            @"_TtC6BNUser18BNSettingFrameView",
-            @"_TtC6BNUser16SettingArrowCell",
-            @"_TtC6BNUser21SettingViewController",
-            @"_TtC6BNUser9MeNaviBar",
-            @"NMRCTPageViewController",
-            @"NMTabBarController",
-            @"NMMainViewController",
-            @"NMHomeTabbarView",
-            @"NMAppDelegate"
-        ];
-
-        NSMutableArray<NSString *> *present = [NSMutableArray array];
-        NSMutableArray<NSString *> *missing = [NSMutableArray array];
-        for (NSString *name in candidateClasses) {
-            [(NSClassFromString(name) ? present : missing) addObject:name];
-        }
-
+        if (!NMHostIsSupported()) return;
         NMDiagnosticLog(@"diagnostic log=%@", [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"]);
-        NMDiagnosticLog(@"loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
-        NMDiagnosticLog(@"host class probe present=%@ missing=%@", present, missing);
+        NMLogHostEnvironment();
         %init(NMMenuEntry);
         if (NMLaunchAdCanInstall()) {
             %init(NMLaunchSkip);
