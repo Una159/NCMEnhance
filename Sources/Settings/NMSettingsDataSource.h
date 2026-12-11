@@ -7,6 +7,8 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindRuntimeInspector,
     NMSettingsItemKindSelfCheck,
     NMSettingsItemKindSettingsProbe,
+    NMSettingsItemKindLifecycle,
+    NMSettingsItemKindBridgeEvidence,
     NMSettingsItemKindEventLog,
     NMSettingsItemKindExportJSON,
     NMSettingsItemKindExportReport,
@@ -19,7 +21,9 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
 @property(nonatomic,copy,readonly) NSString *detail;
 @property(nonatomic,strong,readonly) NMFeatureDescriptor *feature;
 + (instancetype)featureItem:(NMFeatureDescriptor *)feature;
-+ (instancetype)actionItem:(NMSettingsItemKind)kind title:(NSString *)title detail:(NSString *)detail;
++ (instancetype)actionItem:(NMSettingsItemKind)kind
+                     title:(NSString *)title
+                    detail:(NSString *)detail;
 @end
 
 @interface NMSettingsSection : NSObject
@@ -27,7 +31,10 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
 @property(nonatomic,copy,readonly) NSString *title;
 @property(nonatomic,copy,readonly) NSString *footer;
 @property(nonatomic,copy,readonly) NSArray<NMSettingsItem *> *items;
-- (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title footer:(NSString *)footer items:(NSArray<NMSettingsItem *> *)items;
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                             title:(NSString *)title
+                            footer:(NSString *)footer
+                             items:(NSArray<NMSettingsItem *> *)items;
 @end
 
 @interface NMSettingsDataSource : NSObject

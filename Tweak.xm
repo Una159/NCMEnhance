@@ -5,9 +5,12 @@
 #import "Sources/Core/NMRuntimeScanner.h"
 #import "Sources/Core/NMHostEnvironment.h"
 #import "Sources/Core/NMCompatibility.h"
+#import "Sources/Core/NMHostLifecycleMonitor.h"
+#import "Sources/Core/NMSettingsRuntimeInventory.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMInternalAdFilter.h"
 #import "Sources/Features/NMSettingsEntry.h"
+#import "Sources/Features/NMNativeSettingsBridge.h"
 #import "Sources/Features/NMPopupSuppression.h"
 #include <stdlib.h>
 
@@ -24,9 +27,25 @@
 
 %group NMNativeSettingsEntry
 %hook BNUser_SettingViewController
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    NMHostLifecycleRecord((UIViewController *)self,@"viewWillAppear");
+}
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    NMSettingsEntryAttach((UIViewController *)self);
+    UIViewController *host=(UIViewController *)self;
+    NMHostLifecycleRecord(host,@"viewDidAppear");
+    NMRecordSettingsRuntimeInventory(host,@"settings-view-did-appear");
+    [[NMNativeSettingsBridge sharedBridge] evaluateHost:host];
+    NMSettingsEntryAttach(host);
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    NMHostLifecycleRecord((UIViewController *)self,@"viewWillDisappear");
+    %orig;
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    NMHostLifecycleRecord((UIViewController *)self,@"viewDidDisappear");
+    %orig;
 }
 %end
 %end

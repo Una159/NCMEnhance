@@ -6,6 +6,7 @@
 #import "NMSelfCheckViewController.h"
 #import "NMSettingsProbeViewController.h"
 #import "NMHostLifecycleViewController.h"
+#import "NMBridgeEvidenceViewController.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
@@ -75,6 +76,7 @@
             controller=[[NMSettingsProbeViewController alloc]initWithProbeResult:probe]; break;
         }
         case NMSettingsItemKindLifecycle:controller=[[NMHostLifecycleViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindBridgeEvidence:controller=[[NMBridgeEvidenceViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindEventLog:controller=[[NMEventLogViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
         case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;

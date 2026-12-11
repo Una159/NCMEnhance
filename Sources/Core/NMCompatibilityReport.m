@@ -21,28 +21,32 @@
     NSMutableArray *blocking=[NSMutableArray array];
 
     for(NMCapability *capability in NMCompatibilityCapabilities()){
-        if(capability.state==NMCapabilityStateAvailable)[ready addObject:capability.identifier];
-        else if(capability.state==NMCapabilityStateUnavailable)[blocking addObject:[NSString stringWithFormat:@"%@ unavailable",capability.identifier]];
-        else [limited addObject:[NSString stringWithFormat:@"%@ %@",capability.identifier,NMCapabilityStateTitle(capability.state)]];
+        if(capability.state==NMCapabilityStateVerified) {
+            [ready addObject:capability.identifier];
+        } else if(capability.state==NMCapabilityStateUnavailable) {
+            [blocking addObject:[NSString stringWithFormat:@"%@ unavailable",capability.identifier]];
+        } else {
+            [limited addObject:[NSString stringWithFormat:@"%@ %@",capability.identifier,NMCapabilityStateTitle(capability.state)]];
+        }
     }
 
     NSDictionary *contract=NMSettingsContractSnapshot();
-    NSDictionary *contractSummary=contract[@"summary"]?:@{};
+    NSDictionary *contractSummary=contract[@"summary"] ?: @{};
     NSUInteger highRisk=[contractSummary[@"highRisk"] unsignedIntegerValue];
     NSUInteger insertion=[contractSummary[@"insertionCandidates"] unsignedIntegerValue];
-    if(highRisk)[limited addObject:[NSString stringWithFormat:@"settings contracts high-risk=%lu",(unsigned long)highRisk]];
-    if(!insertion)[limited addObject:@"native settings insertion contract not verified"];
+    if(highRisk) [limited addObject:[NSString stringWithFormat:@"settings contracts high-risk=%lu",(unsigned long)highRisk]];
+    if(!insertion) [limited addObject:@"native settings insertion contract not verified"];
 
     NSArray *checks=NMRunSelfChecks();
     NSDictionary *selfCheck=NMSelfCheckSummary(checks);
     NSUInteger failures=[selfCheck[@"failed"] unsignedIntegerValue];
     NSUInteger warnings=[selfCheck[@"warnings"] unsignedIntegerValue];
-    if(failures)[blocking addObject:[NSString stringWithFormat:@"self-check failures=%lu",(unsigned long)failures]];
-    if(warnings)[limited addObject:[NSString stringWithFormat:@"self-check warnings=%lu",(unsigned long)warnings]];
+    if(failures) [blocking addObject:[NSString stringWithFormat:@"self-check failures=%lu",(unsigned long)failures]];
+    if(warnings) [limited addObject:[NSString stringWithFormat:@"self-check warnings=%lu",(unsigned long)warnings]];
 
     NSDictionary *lifecycle=NMHostLifecycleSummary();
     NSUInteger lifecycleCount=[lifecycle[@"total"] unsignedIntegerValue];
-    if(!lifecycleCount)[limited addObject:@"no native settings lifecycle sample captured"];
+    if(!lifecycleCount) [limited addObject:@"no native settings lifecycle sample captured"];
 
     if(blocking.count) report.grade=NMCompatibilityGradeUnsafe;
     else if(limited.count) report.grade=NMCompatibilityGradePartial;
@@ -54,41 +58,46 @@
     report.blockingIssues=blocking;
     report.summary=[NSString stringWithFormat:@"%@ · ready=%lu limited=%lu blocking=%lu",
                     NMCompatibilityGradeTitle(report.grade),
-                    (unsigned long)ready.count,(unsigned long)limited.count,(unsigned long)blocking.count];
+                    (unsigned long)ready.count,
+                    (unsigned long)limited.count,
+                    (unsigned long)blocking.count];
     report.details=@{
-        @"compatibility":NMCompatibilityMatrixSnapshot(),
-        @"settingsContracts":contract,
-        @"selfCheck":selfCheck,
-        @"lifecycle":lifecycle
+        @"compatibility": NMCompatibilityMatrixSnapshot(),
+        @"settingsContracts": contract,
+        @"selfCheck": selfCheck,
+        @"lifecycle": lifecycle
     };
     return report;
 }
 - (NSDictionary *)dictionaryRepresentation {
-    return @{@"grade":NMCompatibilityGradeTitle(self.grade),
-             @"summary":self.summary?:@"",
-             @"ready":self.readyCapabilities?:@[],
-             @"limited":self.limitedCapabilities?:@[],
-             @"blocking":self.blockingIssues?:@[],
-             @"details":self.details?:@{}};
+    return @{
+        @"grade": NMCompatibilityGradeTitle(self.grade),
+        @"summary": self.summary ?: @"",
+        @"ready": self.readyCapabilities ?: @[],
+        @"limited": self.limitedCapabilities ?: @[],
+        @"blocking": self.blockingIssues ?: @[],
+        @"details": self.details ?: @{}
+    };
 }
 - (NSString *)textRepresentation {
-    NSMutableString *text=[NSMutableString stringWithFormat:@"Compatibility: %@\n%@\n",NMCompatibilityGradeTitle(self.grade),self.summary?:@""];
+    NSMutableString *text=[NSMutableString stringWithFormat:@"Compatibility: %@\n%@\n",
+                           NMCompatibilityGradeTitle(self.grade),self.summary ?: @""];
     [text appendString:@"\nReady\n"];
-    for(NSString *item in self.readyCapabilities)[text appendFormat:@"- %@\n",item];
+    for(NSString *item in self.readyCapabilities) [text appendFormat:@"- %@\n",item];
     [text appendString:@"\nLimited\n"];
-    for(NSString *item in self.limitedCapabilities)[text appendFormat:@"- %@\n",item];
+    for(NSString *item in self.limitedCapabilities) [text appendFormat:@"- %@\n",item];
     [text appendString:@"\nBlocking\n"];
-    for(NSString *item in self.blockingIssues)[text appendFormat:@"- %@\n",item];
+    for(NSString *item in self.blockingIssues) [text appendFormat:@"- %@\n",item];
     return text;
 }
 @end
 
-NSString *NMCompatibilityGradeTitle(NMCompatibilityGrade grade){
-    switch(grade){
-        case NMCompatibilityGradeReady:return @"Ready";
-        case NMCompatibilityGradePartial:return @"Partial";
-        case NMCompatibilityGradeUnsafe:return @"Unsafe";
-        case NMCompatibilityGradeUnknown:return @"Unknown";
+NSString *NMCompatibilityGradeTitle(NMCompatibilityGrade grade) {
+    switch(grade) {
+        case NMCompatibilityGradeReady: return @"Ready";
+        case NMCompatibilityGradePartial: return @"Partial";
+        case NMCompatibilityGradeUnsafe: return @"Unsafe";
+        case NMCompatibilityGradeUnknown: return @"Unknown";
     }
     return @"Unknown";
 }

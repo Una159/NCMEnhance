@@ -6,6 +6,12 @@
 #import "NMEventStore.h"
 #import "NMSelfCheck.h"
 #import "NMHostLifecycleMonitor.h"
+#import "NMCompatibilityReport.h"
+#import "NMSettingsContractAnalyzer.h"
+#import "NMSettingsContractValidator.h"
+#import "NMSettingsRuntimeInventory.h"
+#import "../Features/NMNativeSettingsBridge.h"
+#import "../Features/NMNativeSettingsBridgeEvidence.h"
 #import <UIKit/UIKit.h>
 #import <sys/utsname.h>
 
@@ -81,7 +87,7 @@ static NSString *NMClassStateLabel(NSString *name) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @3,
+        @"schema": @4,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -95,6 +101,15 @@ static NSString *NMClassStateLabel(NSString *name) {
         @"classes": self.classStates ?: @{},
         @"features": self.featureStates ?: @{},
         @"compatibility": NMCompatibilityMatrixSnapshot(),
+        @"compatibilityReport": [[NMCompatibilityReport capture] dictionaryRepresentation] ?: @{},
+        @"settingsContracts": NMSettingsContractSnapshot() ?: @{},
+        @"settingsContractValidation": NMSettingsContractValidationSnapshot() ?: @{},
+        @"settingsRuntimeInventory": NMSettingsRuntimeInventorySummary() ?: @{},
+        @"nativeSettingsBridge": [[NMNativeSettingsBridge sharedBridge] diagnosticSnapshot] ?: @{},
+        @"bridgeEvidence": @{
+            @"summary": NMSettingsBridgeEvidenceSummary() ?: @{},
+            @"recent": NMBridgeEvidenceSnapshot(100)
+        },
         @"settingsRuntime": NMRuntimeSettingsCapabilitySnapshot(),
         @"selfCheck": NMSelfCheckSummary(checks),
         @"lifecycle": @{
