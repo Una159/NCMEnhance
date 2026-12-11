@@ -1,6 +1,6 @@
 # NCMEnhance
 
-[![Build iOS tweak](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions/workflows/build.yml)
+[![Build iOS tweak](https://github.com/Una159/NCMEnhance/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Una159/NCMEnhance/actions/workflows/build.yml)
 ![Version](https://img.shields.io/badge/version-0.1.2-orange)
 ![Platform](https://img.shields.io/badge/platform-iOS-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -57,7 +57,7 @@ make package FINALPACKAGE=1
 make -C experimental/NaiWa package FINALPACKAGE=1
 ```
 
-GitHub Actions 提供自动构建及 DEB 产物归档。构建记录与对应产物可在 [Actions](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions) 查看。
+GitHub Actions 提供自动构建及 DEB 产物归档。构建记录与对应产物可在 [Actions](https://github.com/Una159/NCMEnhance/actions) 查看。
 
 ## 兼容性与反馈
 
