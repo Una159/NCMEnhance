@@ -7,8 +7,18 @@
 #import "Sources/Core/NMCompatibility.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMSidebarEntry.h"
+#import "Sources/Features/NMInternalAdFilter.h"
 #include <stdlib.h>
 
+
+%group NMInternalAdFilter
+%hook UIView
+- (void)didMoveToWindow {
+    %orig;
+    NMInternalAdFilterHandleView(self);
+}
+%end
+%end
 
 %group NMMenuEntry
 %hook UIViewController
@@ -34,6 +44,7 @@
         NMDiagnosticLog(@"diagnostic log=%@", [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"]);
         NMLogHostEnvironment();
         NMCompatibilityLogSnapshot();
+        %init(NMInternalAdFilter);
         %init(NMMenuEntry);
         if (NMLaunchAdCanInstall()) {
             %init(NMLaunchSkip);
