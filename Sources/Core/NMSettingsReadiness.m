@@ -3,6 +3,7 @@
 #import "NMSettingsContractValidator.h"
 #import "NMSettingsModelResolver.h"
 #import "NMSettingsSectionContract.h"
+#import "NMSettingsRuntimeDrift.h"
 #import "../Features/NMNativeSettingsProbe.h"
 
 @interface NMSettingsReadinessReport ()
@@ -17,6 +18,8 @@
 @property(nonatomic,assign,readwrite) BOOL configurationABICompatible;
 @property(nonatomic,assign,readwrite) BOOL modelConstructionVerified;
 @property(nonatomic,assign,readwrite) BOOL sectionMutationVerified;
+@property(nonatomic,assign,readwrite) BOOL runtimeDriftDetected;
+@property(nonatomic,assign,readwrite) BOOL highRiskRuntimeDrift;
 @property(nonatomic,assign,readwrite) BOOL readyForCellConstruction;
 @property(nonatomic,assign,readwrite) BOOL readyForNativeInsertion;
 @property(nonatomic,copy,readwrite) NSArray<NSString *> *evidence;
@@ -38,6 +41,8 @@
         @"configurationABICompatible": @(self.configurationABICompatible),
         @"modelConstructionVerified": @(self.modelConstructionVerified),
         @"sectionMutationVerified": @(self.sectionMutationVerified),
+        @"runtimeDriftDetected": @(self.runtimeDriftDetected),
+        @"highRiskRuntimeDrift": @(self.highRiskRuntimeDrift),
         @"readyForCellConstruction": @(self.readyForCellConstruction),
         @"readyForNativeInsertion": @(self.readyForNativeInsertion),
         @"evidence": self.evidence ?: @[],
@@ -126,6 +131,16 @@ NMSettingsReadinessReport *NMEvaluateSettingsReadiness(UIViewController *host,
     if(report.sectionMutationVerified) [evidence addObject:@"section mutation selector explicitly verified"];
     else [blockers addObject:@"section mutation selector is not explicitly verified"];
 
+    NSDictionary *drift=NMSettingsRuntimeDriftSummary();
+    NSString *driftSeverity=[drift[@"severity"] description] ?: @"none";
+    report.runtimeDriftDetected=[drift[@"available"] boolValue] && ![driftSeverity isEqualToString:@"none"];
+    report.highRiskRuntimeDrift=[drift[@"available"] boolValue] && [driftSeverity isEqualToString:@"high"];
+    if(report.highRiskRuntimeDrift) {
+        [blockers addObject:@"high-risk NetEase settings runtime drift detected; native insertion requires revalidation"];
+    } else if(report.runtimeDriftDetected) {
+        [evidence addObject:[NSString stringWithFormat:@"runtime drift=%@",driftSeverity]];
+    }
+
     report.readyForCellConstruction=
         report.knownHost &&
         report.listContainerObserved &&
@@ -133,7 +148,8 @@ NMSettingsReadinessReport *NMEvaluateSettingsReadiness(UIViewController *host,
         report.modelObserved &&
         report.initializerABICompatible &&
         report.configurationABICompatible &&
-        report.modelConstructionVerified;
+        report.modelConstructionVerified &&
+        !report.highRiskRuntimeDrift;
 
     report.readyForNativeInsertion=
         report.readyForCellConstruction &&
@@ -144,14 +160,15 @@ NMSettingsReadinessReport *NMEvaluateSettingsReadiness(UIViewController *host,
         @"probe": [probe dictionaryRepresentation] ?: @{},
         @"cellContract": [cell dictionaryRepresentation] ?: @{},
         @"models": [models dictionaryRepresentation] ?: @{},
-        @"section": [section dictionaryRepresentation] ?: @{}
+        @"section": [section dictionaryRepresentation] ?: @{},
+        @"runtimeDrift": drift ?: @{}
     };
     report.evidence=evidence;
     report.blockers=blockers;
 
     if(!host) report.state=NMSettingsReadinessStateUnavailable;
     else if(report.readyForNativeInsertion) report.state=NMSettingsReadinessStateVerified;
-    else if(!report.knownHost || !report.listContainerObserved) report.state=NMSettingsReadinessStateBlocked;
+    else if(!report.knownHost || !report.listContainerObserved || report.highRiskRuntimeDrift) report.state=NMSettingsReadinessStateBlocked;
     else if(report.nativeCellObserved && report.modelObserved && report.sectionContractObserved)
         report.state=NMSettingsReadinessStateCandidate;
     else report.state=NMSettingsReadinessStateObserving;
