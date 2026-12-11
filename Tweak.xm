@@ -24,7 +24,7 @@
 %end
 
 %group NMNativeSettingsEntry
-%hook NMSettingTabViewController
+%hook SettingViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     NMSettingsEntryAttach((UIViewController *)self);
@@ -48,7 +48,7 @@
         NMLogHostEnvironment();
         NMCompatibilityLogSnapshot();
         %init(NMInternalAdFilter);
-        if (NSClassFromString(@"NMSettingTabViewController")) {
+        if (NSClassFromString(@"BNUser.SettingViewController") || NSClassFromString(@"SettingViewController")) {
             %init(NMNativeSettingsEntry);
             NMDiagnosticLog(@"native settings host hook installed");
         }
