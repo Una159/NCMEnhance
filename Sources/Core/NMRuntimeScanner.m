@@ -1,0 +1,6 @@
+#import "NMRuntimeScanner.h"
+#import "NMDiagnostics.h"
+#import <objc/runtime.h>
+#include <stdlib.h>
+static BOOL Candidate(NSString*n){NSString*l=n.lowercaseString;for(NSString*t in @[@"splash",@"banner",@"advert",@"commercial",@"launch",@"adview",@"admanager",@"adservice",@"admodel",@"adloader",@"adrequest",@"adcontroller"])if([l containsString:t])return YES;return[n hasSuffix:@"Ad"]||[n containsString:@"ADView"]||[n containsString:@"AdConfig"]||[n containsString:@"AdSDK"];}
+void NMScanAdClasses(NSString*p){unsigned int count=0;Class*classes=objc_copyClassList(&count);if(!classes)return;NSString*prefix=[NSBundle.mainBundle.bundlePath stringByAppendingString:@"/"];NSMutableArray<NSString*>*found=[NSMutableArray array];for(unsigned int i=0;i<count;i++){Class c=classes[i];const char*image=class_getImageName(c),*raw=class_getName(c);if(!image||!raw)continue;NSString*path=[NSString stringWithUTF8String:image];if(![path hasPrefix:prefix])continue;NSString*n=[NSString stringWithUTF8String:raw];if(Candidate(n))[found addObject:n];}free(classes);[found sortUsingSelector:@selector(compare:)];NSUInteger limit=MIN((NSUInteger)100,found.count);NMDiagnosticLog(@"%@ ad candidate classes: %lu/%lu",p,(unsigned long)limit,(unsigned long)found.count);for(NSUInteger i=0;i<limit;i++)NMDiagnosticLog(@"candidate: %@",found[i]);}
