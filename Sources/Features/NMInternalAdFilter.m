@@ -1,5 +1,6 @@
 #import "NMInternalAdFilter.h"
 #import "../Core/NMDiagnostics.h"
+#import "../Core/NMPreferences.h"
 #import <objc/runtime.h>
 
 static NSSet<NSString *> *NMInternalAdViewClasses(void) {
@@ -37,7 +38,7 @@ static NSSet<NSString *> *NMInternalAdViewClasses(void) {
 }
 
 void NMInternalAdFilterHandleView(UIView *view) {
-    if (!view || !view.window) return;
+    if (!view || !view.window || !NMPreferenceBool(NMPreferenceInternalAdFilter, YES)) return;
     NSString *name = NSStringFromClass(view.class);
     if (![NMInternalAdViewClasses() containsObject:name]) return;
     view.hidden = YES;
