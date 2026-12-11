@@ -34,10 +34,10 @@ static void NMScanAdClasses(NSString *phase) {
     free(classes);
     [found sortUsingSelector:@selector(compare:)];
     NSUInteger limit = MIN((NSUInteger)100, found.count);
-    NSLog(@"[NeteaseCloudMusicTweak] %@ ad candidate classes: %lu/%lu", phase,
+    NSLog(@"[NCMEnhance] %@ ad candidate classes: %lu/%lu", phase,
           (unsigned long)limit, (unsigned long)found.count);
     for (NSUInteger i = 0; i < limit; i++) {
-        NSLog(@"[NeteaseCloudMusicTweak] candidate: %@", found[i]);
+        NSLog(@"[NCMEnhance] candidate: %@", found[i]);
     }
 }
 
@@ -95,7 +95,7 @@ static void NMQueueLaunchSkip(UIView *view) {
         // Mark before invoking the native action to prevent re-entrant layout.
         objc_setAssociatedObject(strongView, &NMSkipStateKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         ((void (*)(id, SEL))objc_msgSend)(strongView, skipSEL);
-        NSLog(@"[NeteaseCloudMusicTweak] native launch skip invoked (%@)", NSStringFromClass(cls));
+        NSLog(@"[NCMEnhance] native launch skip invoked (%@)", NSStringFromClass(cls));
     });
 }
 
@@ -134,8 +134,8 @@ static void NMQueueLaunchSkip(UIView *view) {
             [(NSClassFromString(name) ? present : missing) addObject:name];
         }
 
-        NSLog(@"[NeteaseCloudMusicTweak] loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
-        NSLog(@"[NeteaseCloudMusicTweak] host class probe present=%@ missing=%@", present, missing);
+        NSLog(@"[NCMEnhance] loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
+        NSLog(@"[NCMEnhance] host class probe present=%@ missing=%@", present, missing);
         Class launchView = NSClassFromString(@"NMLaunchAdSubBaseView");
         if (launchView && [launchView isSubclassOfClass:UIView.class] &&
             NMMethodMatches(launchView, @selector(layoutSubviews), "v", 2) &&
@@ -143,9 +143,9 @@ static void NMQueueLaunchSkip(UIView *view) {
             NMMethodMatches(launchView, NSSelectorFromString(@"topRightSkipBtn"), "@", 2) &&
             NMMethodMatches(launchView, NSSelectorFromString(@"delegate"), "@", 2)) {
             %init(NMLaunchSkip);
-            NSLog(@"[NeteaseCloudMusicTweak] verified launch skip hook installed");
+            NSLog(@"[NCMEnhance] verified launch skip hook installed");
         } else {
-            NSLog(@"[NeteaseCloudMusicTweak] launch skip unavailable; diagnostic fallback");
+            NSLog(@"[NCMEnhance] launch skip unavailable; diagnostic fallback");
         }
         NMScanAdClasses(@"startup");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
