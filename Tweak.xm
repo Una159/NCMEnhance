@@ -144,7 +144,8 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
     BOOL menuLike = NMViewContainsText(root, @"经典模式") && NMViewContainsText(root, @"设置");
     NSString *className = NSStringFromClass(controller.class).lowercaseString;
     BOOL classLike = [className containsString:@"setting"] || [className containsString:@"drawer"] ||
-                     [className containsString:@"sidebar"] || [className containsString:@"menu"];
+                     [className containsString:@"sidebar"] || [className containsString:@"menu"] ||
+                     [className containsString:@"menavibar"] || [className containsString:@"bnuser"];
     if (!menuLike && !classLike) {
         if ([className containsString:@"setting"] || [className containsString:@"menu"]) {
             NMDiagnosticLog(@"sidebar candidate rejected class=%@ subviews=%lu", NSStringFromClass(controller.class), (unsigned long)root.subviews.count);
@@ -206,6 +207,11 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
 
         NSArray<NSString *> *candidateClasses = @[
             @"NMSettingTabViewController",
+            @"_TtC6BNUser16SettingFrameView",
+            @"_TtC6BNUser18BNSettingFrameView",
+            @"_TtC6BNUser16SettingArrowCell",
+            @"_TtC6BNUser21SettingViewController",
+            @"_TtC6BNUser9MeNaviBar",
             @"NMRCTPageViewController",
             @"NMTabBarController",
             @"NMMainViewController",
