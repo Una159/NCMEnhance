@@ -1,6 +1,7 @@
 #import "NMEnhanceSettingsController.h"
 #import "NMSettingsDataSource.h"
 #import "NMDiagnosticsViewController.h"
+#import "NMExperienceStatisticsViewController.h"
 #import "NMRuntimeInspectorViewController.h"
 #import "NMEventLogViewController.h"
 #import "NMSelfCheckViewController.h"
@@ -67,6 +68,7 @@
     UIViewController *controller=nil;
     switch(item.kind){
         case NMSettingsItemKindFeature:return;
+        case NMSettingsItemKindExperienceStatistics:controller=[[NMExperienceStatisticsViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindDiagnostics:controller=[[NMDiagnosticsViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindRuntimeInspector:controller=[[NMRuntimeInspectorViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindSelfCheck:controller=[[NMSelfCheckViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;

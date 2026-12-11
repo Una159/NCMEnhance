@@ -70,6 +70,12 @@
         footer:@"功能按宿主能力启用；不会修改会员、支付、账号或内容权限。"
         items:featureItems];
 
+    NMSettingsSection *statistics=[[NMSettingsSection alloc]
+        initWithIdentifier:@"statistics"
+        title:@"运行统计"
+        footer:@"仅统计当前网易云进程中 NCMEnhance 实际处理的界面，不上传数据。"
+        items:@[[NMSettingsItem actionItem:NMSettingsItemKindExperienceStatistics title:@"广告与弹窗清理统计" detail:@"查看各 Runtime Class 的实际命中次数"]]];
+
     NSArray *engineeringItems=@[
         [NMSettingsItem actionItem:NMSettingsItemKindDiagnostics title:@"运行状态" detail:@"宿主、设备、Runtime 类与功能状态"],
         [NMSettingsItem actionItem:NMSettingsItemKindRuntimeInspector title:@"Runtime 能力" detail:@"查看设置控制器、Cell、Frame 等组件能力"],
@@ -93,7 +99,7 @@
         footer:@"NCMEnhance 专注于网易云音乐客户端体验增强与兼容性工程。"
         items:@[[NMSettingsItem actionItem:NMSettingsItemKindAbout title:@"NCMEnhance" detail:@"模块化 Runtime 增强插件"]]];
 
-    self.allSections=@[experience,engineering,about];
+    self.allSections=@[experience,statistics,engineering,about];
     [self applySearchQuery:self.query ?: @""];
 }
 
