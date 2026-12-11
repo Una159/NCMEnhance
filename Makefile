@@ -23,6 +23,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMExperienceSuppressionEngine.m \
     Sources/Core/NMExperienceClassCatalog.m \
     Sources/Core/NMInterfaceComponentContract.m \
+    Sources/Core/NMInterfaceVerificationStore.m \
     Sources/Core/NMSelfCheck.m \
     Sources/Core/NMHostLifecycleMonitor.m \
     Sources/Core/NMSettingsContractAnalyzer.m \
