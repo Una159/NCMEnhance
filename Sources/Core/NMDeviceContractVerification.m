@@ -1,0 +1,5 @@
+#import "NMDeviceContractVerification.h"
+#import "NMSettingsContractCandidate.h"
+#import "NMSettingsContractRegistry.h"
+#import "../Features/NMNativeSettingsEvidenceCollector.h"
+NSDictionary *NMDeviceContractVerificationSnapshot(void){NMSettingsContractCandidate *c=NMBuildSettingsContractCandidate();NSDictionary *device=[[NMNativeSettingsEvidenceCollector sharedCollector] snapshot];BOOL captured=[device[@"available"] boolValue]||device[@"hostClass"]!=nil;NMSettingsContractProfile *p=NMSettingsContractProfileForCurrentRuntime();NMDeviceContractVerificationState state=NMDeviceContractVerificationStateWaiting;if(p.verified)state=NMDeviceContractVerificationStateVerified;else if(c.blockers.count)state=captured?NMDeviceContractVerificationStateBlocked:NMDeviceContractVerificationStateWaiting;else state=captured?NMDeviceContractVerificationStateCandidateReady:NMDeviceContractVerificationStateEvidenceCaptured;return @{@"state":@(state),@"candidate":[c dictionaryRepresentation],@"deviceEvidenceCaptured":@(captured),@"verifiedProfile":p?[p dictionaryRepresentation]:@{}};}

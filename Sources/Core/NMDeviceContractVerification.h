@@ -1,0 +1,3 @@
+#import <Foundation/Foundation.h>
+typedef NS_ENUM(NSUInteger,NMDeviceContractVerificationState){NMDeviceContractVerificationStateWaiting=0,NMDeviceContractVerificationStateEvidenceCaptured,NMDeviceContractVerificationStateCandidateReady,NMDeviceContractVerificationStateBlocked,NMDeviceContractVerificationStateVerified};
+FOUNDATION_EXPORT NSDictionary *NMDeviceContractVerificationSnapshot(void);
