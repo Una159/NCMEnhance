@@ -4,6 +4,7 @@
 #import "Sources/Core/NMDiagnostics.h"
 #import "Sources/Core/NMRuntimeScanner.h"
 #import "Sources/Core/NMHostEnvironment.h"
+#import "Sources/Core/NMCompatibility.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMSidebarEntry.h"
 #include <stdlib.h>
@@ -32,6 +33,7 @@
         if (!NMHostIsSupported()) return;
         NMDiagnosticLog(@"diagnostic log=%@", [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"]);
         NMLogHostEnvironment();
+        NMCompatibilityLogSnapshot();
         %init(NMMenuEntry);
         if (NMLaunchAdCanInstall()) {
             %init(NMLaunchSkip);
