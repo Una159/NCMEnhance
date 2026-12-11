@@ -8,6 +8,7 @@
 #import "NMExperienceSuppressionStats.h"
 #import "NMExperienceSuppressionEngine.h"
 #import "NMExperienceClassCatalog.h"
+#import "NMInterfaceComponentContract.h"
 #import "NMSelfCheck.h"
 #import "NMHostLifecycleMonitor.h"
 #import "NMCompatibilityReport.h"
@@ -119,7 +120,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @15,
+        @"schema": @16,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -136,6 +137,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"experienceSuppression": NMExperienceSuppressionStatistics() ?: @{},
         @"experienceSuppressionEngine": [[NMExperienceSuppressionEngine sharedEngine] snapshot] ?: @{},
         @"experienceClassCoverage": NMExperienceClassCoverageSnapshot() ?: @{},
+        @"interfaceComponentContract": NMInterfaceComponentContractSnapshot() ?: @{},
         @"compatibility": NMCompatibilityMatrixSnapshot(),
         @"compatibilityReport": [[NMCompatibilityReport capture] dictionaryRepresentation] ?: @{},
         @"settingsContracts": NMSettingsContractSnapshot() ?: @{},
