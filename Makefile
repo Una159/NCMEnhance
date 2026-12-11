@@ -14,18 +14,26 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMHostEnvironment.m \
     Sources/Core/NMCompatibility.m \
     Sources/Core/NMCompatibilityMatrix.m \
+    Sources/Core/NMCompatibilityReport.m \
     Sources/Core/NMPreferences.m \
     Sources/Core/NMFeatureRegistry.m \
     Sources/Core/NMEventStore.m \
+    Sources/Core/NMSelfCheck.m \
+    Sources/Core/NMHostLifecycleMonitor.m \
+    Sources/Core/NMSettingsContractAnalyzer.m \
     Sources/Features/NMLaunchAd.m \
     Sources/Features/NMInternalAdFilter.m \
     Sources/Features/NMPopupSuppression.m \
     Sources/Features/NMSettingsEntry.m \
     Sources/Features/NMSettingsHostAdapter.m \
+    Sources/Features/NMNativeSettingsProbe.m \
     Sources/Settings/NMSettingsDataSource.m \
     Sources/Settings/NMDiagnosticsViewController.m \
     Sources/Settings/NMRuntimeInspectorViewController.m \
     Sources/Settings/NMEventLogViewController.m \
+    Sources/Settings/NMSelfCheckViewController.m \
+    Sources/Settings/NMSettingsProbeViewController.m \
+    Sources/Settings/NMHostLifecycleViewController.m \
     Sources/Settings/NMEnhanceSettingsController.m
 
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall

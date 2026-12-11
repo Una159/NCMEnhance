@@ -1,112 +1,50 @@
 #import "NMSettingsDataSource.h"
-
 @interface NMSettingsItem ()
 @property(nonatomic,assign,readwrite) NMSettingsItemKind kind;
 @property(nonatomic,copy,readwrite) NSString *title;
 @property(nonatomic,copy,readwrite) NSString *detail;
 @property(nonatomic,strong,readwrite) NMFeatureDescriptor *feature;
 @end
-
 @implementation NMSettingsItem
 + (instancetype)featureItem:(NMFeatureDescriptor *)feature {
-    NMSettingsItem *item = [NMSettingsItem new];
-    item.kind = NMSettingsItemKindFeature;
-    item.title = feature.title;
-    item.detail = feature.featureDescription;
-    item.feature = feature;
-    return item;
+    NMSettingsItem *item=[NMSettingsItem new]; item.kind=NMSettingsItemKindFeature; item.title=feature.title; item.detail=feature.featureDescription; item.feature=feature; return item;
 }
 + (instancetype)actionItem:(NMSettingsItemKind)kind title:(NSString *)title detail:(NSString *)detail {
-    NMSettingsItem *item = [NMSettingsItem new];
-    item.kind = kind;
-    item.title = title;
-    item.detail = detail;
-    return item;
+    NMSettingsItem *item=[NMSettingsItem new]; item.kind=kind; item.title=title; item.detail=detail; return item;
 }
 @end
-
 @interface NMSettingsSection ()
-@property(nonatomic,copy,readwrite) NSString *identifier;
-@property(nonatomic,copy,readwrite) NSString *title;
-@property(nonatomic,copy,readwrite) NSString *footer;
-@property(nonatomic,copy,readwrite) NSArray<NMSettingsItem *> *items;
+@property(nonatomic,copy,readwrite) NSString *identifier; @property(nonatomic,copy,readwrite) NSString *title; @property(nonatomic,copy,readwrite) NSString *footer; @property(nonatomic,copy,readwrite) NSArray<NMSettingsItem *> *items;
 @end
-
 @implementation NMSettingsSection
 - (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title footer:(NSString *)footer items:(NSArray<NMSettingsItem *> *)items {
-    self = [super init];
-    if (!self) return nil;
-    _identifier = [identifier copy];
-    _title = [title copy];
-    _footer = [footer copy];
-    _items = [items copy] ?: @[];
-    return self;
+    self=[super init]; if(!self)return nil; _identifier=[identifier copy]; _title=[title copy]; _footer=[footer copy]; _items=[items copy]?:@[]; return self;
 }
 @end
-
 @interface NMSettingsDataSource ()
-@property(nonatomic,copy,readwrite) NSArray<NMSettingsSection *> *sections;
-@property(nonatomic,copy,readwrite) NSString *query;
-@property(nonatomic,copy) NSArray<NMSettingsSection *> *allSections;
+@property(nonatomic,copy,readwrite) NSArray<NMSettingsSection *> *sections; @property(nonatomic,copy,readwrite) NSString *query; @property(nonatomic,copy) NSArray<NMSettingsSection *> *allSections;
 @end
-
 @implementation NMSettingsDataSource
-- (instancetype)init {
-    self = [super init];
-    if (!self) return nil;
-    [self reload];
-    return self;
-}
+- (instancetype)init { self=[super init]; if(self)[self reload]; return self; }
 - (void)reload {
-    NSMutableArray *featureItems = [NSMutableArray array];
-    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        [featureItems addObject:[NMSettingsItem featureItem:feature]];
-    }
-    NMSettingsSection *experience = [[NMSettingsSection alloc]
-        initWithIdentifier:@"experience" title:@"体验优化"
-        footer:@"功能按宿主能力启用；不会修改会员、支付、账号或内容权限。"
-        items:featureItems];
-    NMSettingsSection *engineering = [[NMSettingsSection alloc]
-        initWithIdentifier:@"engineering" title:@"工程诊断"
-        footer:@"用于网易云版本适配、Runtime 验证与真机问题定位。"
-        items:@[
-            [NMSettingsItem actionItem:NMSettingsItemKindDiagnostics title:@"运行状态" detail:@"宿主、设备、Runtime 类与功能状态"],
-            [NMSettingsItem actionItem:NMSettingsItemKindRuntimeInspector title:@"Runtime 能力" detail:@"查看设置控制器、Cell、Frame 等组件能力"],
-            [NMSettingsItem actionItem:NMSettingsItemKindEventLog title:@"事件记录" detail:@"查看本次进程中的插件运行事件"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"生成结构化兼容性快照"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"合并快照、事件统计与运行日志"],
-        ]];
-    NMSettingsSection *about = [[NMSettingsSection alloc]
-        initWithIdentifier:@"about" title:@"关于"
-        footer:@"NCMEnhance 专注于网易云音乐客户端体验增强与兼容性工程。"
-        items:@[[NMSettingsItem actionItem:NMSettingsItemKindAbout title:@"NCMEnhance" detail:@"模块化运行时增强插件"]]];
-    self.allSections = @[experience, engineering, about];
-    [self applySearchQuery:self.query ?: @""];
+    NSMutableArray *featureItems=[NSMutableArray array]; for(NMFeatureDescriptor *f in NMAllFeatures())[featureItems addObject:[NMSettingsItem featureItem:f]];
+    NMSettingsSection *experience=[[NMSettingsSection alloc]initWithIdentifier:@"experience" title:@"体验优化" footer:@"功能按宿主能力启用；不会修改会员、支付、账号或内容权限。" items:featureItems];
+    NMSettingsSection *engineering=[[NMSettingsSection alloc]initWithIdentifier:@"engineering" title:@"工程诊断" footer:@"用于网易云版本适配、Runtime 验证与真机问题定位。" items:@[
+        [NMSettingsItem actionItem:NMSettingsItemKindDiagnostics title:@"运行状态" detail:@"宿主、设备、Runtime 类与功能状态"],
+        [NMSettingsItem actionItem:NMSettingsItemKindRuntimeInspector title:@"Runtime 能力" detail:@"查看设置控制器、Cell、Frame 等组件能力"],
+        [NMSettingsItem actionItem:NMSettingsItemKindSelfCheck title:@"工程自检" detail:@"检查宿主、功能注册、原生组件和运行环境"],
+        [NMSettingsItem actionItem:NMSettingsItemKindSettingsProbe title:@"设置宿主探测" detail:@"扫描当前网易云设置页真实视图层级和 Cell"],
+        [NMSettingsItem actionItem:NMSettingsItemKindEventLog title:@"事件记录" detail:@"查看本次进程中的插件运行事件"],
+        [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"生成结构化兼容性快照"],
+        [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"合并快照、事件统计与运行日志"]
+    ]];
+    NMSettingsSection *about=[[NMSettingsSection alloc]initWithIdentifier:@"about" title:@"关于" footer:@"NCMEnhance 专注于网易云音乐客户端体验增强与兼容性工程。" items:@[[NMSettingsItem actionItem:NMSettingsItemKindAbout title:@"NCMEnhance" detail:@"模块化运行时增强插件"]]];
+    self.allSections=@[experience,engineering,about]; [self applySearchQuery:self.query?:@""];
 }
 - (void)applySearchQuery:(NSString *)query {
-    self.query = [query copy] ?: @"";
-    NSString *needle = [self.query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (needle.length == 0) { self.sections = self.allSections; return; }
-    NSMutableArray *result = [NSMutableArray array];
-    for (NMSettingsSection *section in self.allSections) {
-        NSMutableArray *items = [NSMutableArray array];
-        for (NMSettingsItem *item in section.items) {
-            BOOL titleMatch = [item.title rangeOfString:needle options:NSCaseInsensitiveSearch].location != NSNotFound;
-            BOOL detailMatch = [item.detail rangeOfString:needle options:NSCaseInsensitiveSearch].location != NSNotFound;
-            BOOL identifierMatch = item.feature && [item.feature.identifier rangeOfString:needle options:NSCaseInsensitiveSearch].location != NSNotFound;
-            if (titleMatch || detailMatch || identifierMatch) [items addObject:item];
-        }
-        if (items.count) [result addObject:[[NMSettingsSection alloc] initWithIdentifier:section.identifier title:section.title footer:section.footer items:items]];
-    }
-    self.sections = result;
+    self.query=[query copy]?:@""; NSString *needle=[self.query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; if(!needle.length){self.sections=self.allSections;return;}
+    NSMutableArray *result=[NSMutableArray array]; for(NMSettingsSection *section in self.allSections){NSMutableArray *items=[NSMutableArray array];for(NMSettingsItem *item in section.items){BOOL a=[item.title rangeOfString:needle options:NSCaseInsensitiveSearch].location!=NSNotFound;BOOL b=[item.detail rangeOfString:needle options:NSCaseInsensitiveSearch].location!=NSNotFound;BOOL c=item.feature&&[item.feature.identifier rangeOfString:needle options:NSCaseInsensitiveSearch].location!=NSNotFound;if(a||b||c)[items addObject:item];}if(items.count)[result addObject:[[NMSettingsSection alloc]initWithIdentifier:section.identifier title:section.title footer:section.footer items:items]];} self.sections=result;
 }
-- (NMSettingsSection *)sectionAtIndex:(NSInteger)section {
-    if (section < 0 || section >= (NSInteger)self.sections.count) return nil;
-    return self.sections[(NSUInteger)section];
-}
-- (NMSettingsItem *)itemAtIndexPath:(NSIndexPath *)indexPath {
-    NMSettingsSection *section = [self sectionAtIndex:indexPath.section];
-    if (!section || indexPath.row < 0 || indexPath.row >= (NSInteger)section.items.count) return nil;
-    return section.items[(NSUInteger)indexPath.row];
-}
+- (NMSettingsSection *)sectionAtIndex:(NSInteger)section { return section>=0&&section<(NSInteger)self.sections.count?self.sections[(NSUInteger)section]:nil; }
+- (NMSettingsItem *)itemAtIndexPath:(NSIndexPath *)indexPath { NMSettingsSection *s=[self sectionAtIndex:indexPath.section];return s&&indexPath.row>=0&&indexPath.row<(NSInteger)s.items.count?s.items[(NSUInteger)indexPath.row]:nil; }
 @end

@@ -5,6 +5,8 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindFeature = 0,
     NMSettingsItemKindDiagnostics,
     NMSettingsItemKindRuntimeInspector,
+    NMSettingsItemKindSelfCheck,
+    NMSettingsItemKindSettingsProbe,
     NMSettingsItemKindEventLog,
     NMSettingsItemKindExportJSON,
     NMSettingsItemKindExportReport,
@@ -25,10 +27,7 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
 @property(nonatomic,copy,readonly) NSString *title;
 @property(nonatomic,copy,readonly) NSString *footer;
 @property(nonatomic,copy,readonly) NSArray<NMSettingsItem *> *items;
-- (instancetype)initWithIdentifier:(NSString *)identifier
-                             title:(NSString *)title
-                            footer:(NSString *)footer
-                             items:(NSArray<NMSettingsItem *> *)items;
+- (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title footer:(NSString *)footer items:(NSArray<NMSettingsItem *> *)items;
 @end
 
 @interface NMSettingsDataSource : NSObject

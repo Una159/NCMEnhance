@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+@class NMNativeSettingsProbeResult;
 
 typedef NS_ENUM(NSUInteger, NMSettingsHostKind) {
     NMSettingsHostKindUnknown = 0,
@@ -10,6 +11,7 @@ typedef NS_ENUM(NSUInteger, NMSettingsHostKind) {
 @property(nonatomic,weak,readonly) UIViewController *host;
 @property(nonatomic,assign,readonly) NMSettingsHostKind kind;
 @property(nonatomic,copy,readonly) NSString *runtimeClassName;
+@property(nonatomic,strong,readonly) NMNativeSettingsProbeResult *lastProbeResult;
 + (instancetype)adapterForHost:(UIViewController *)host;
 + (Class)preferredSettingsControllerClass;
 + (NSArray<NSString *> *)knownSettingsControllerClassNames;
@@ -17,5 +19,6 @@ typedef NS_ENUM(NSUInteger, NMSettingsHostKind) {
 - (void)markAttached;
 - (BOOL)isAttached;
 - (void)openEnhanceSettings;
+- (NMNativeSettingsProbeResult *)probeNativeSettings;
 - (NSDictionary<NSString *,id> *)diagnosticDictionary;
 @end

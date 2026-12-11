@@ -2,19 +2,19 @@
 #import "NMSettingsHostAdapter.h"
 #import "../Settings/NMEnhanceSettingsController.h"
 #import "../Core/NMDiagnostics.h"
+#import "../Core/NMHostLifecycleMonitor.h"
+#import "../Core/NMEventStore.h"
 
 void NMSettingsEntryOpen(UIViewController *host) {
     if (!host) return;
-
+    NMHostLifecycleRecord(host, @"openEnhanceSettings");
     NMEnhanceSettingsController *controller =
         [[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-
     UINavigationController *navigation = host.navigationController;
     if (navigation) {
         [navigation pushViewController:controller animated:YES];
         return;
     }
-
     UINavigationController *wrapper =
         [[UINavigationController alloc] initWithRootViewController:controller];
     wrapper.modalPresentationStyle = UIModalPresentationPageSheet;
@@ -23,16 +23,23 @@ void NMSettingsEntryOpen(UIViewController *host) {
 
 void NMSettingsEntryAttach(UIViewController *host) {
     if (!host || !host.viewIfLoaded.window) return;
+    NMHostLifecycleRecord(host, @"settingsHostVisible");
 
     NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter adapterForHost:host];
-    if (![adapter isSupportedHost] || [adapter isAttached]) return;
+    if (![adapter isSupportedHost]) {
+        NMEventRecord(NMEventLevelWarning, @"settings.host", @"unsupported settings host",
+                      @{@"class": NSStringFromClass(host.class)});
+        return;
+    }
 
-    [adapter markAttached];
-    NMDiagnosticLog(@"settings host attached class=%@ details=%@",
-                    NSStringFromClass(host.class),
-                    [adapter diagnosticDictionary]);
+    if (![adapter isAttached]) {
+        [adapter markAttached];
+        NMDiagnosticLog(@"settings host attached class=%@ details=%@",
+                        NSStringFromClass(host.class),
+                        [adapter diagnosticDictionary]);
+    }
 
-    // Native SettingArrowCell insertion is intentionally kept separate from
-    // host discovery. We only mark a verified host here; the model bridge can
-    // be enabled once its initializer/section assembly contract is confirmed.
+    if (!adapter.lastProbeResult) {
+        [adapter probeNativeSettings];
+    }
 }

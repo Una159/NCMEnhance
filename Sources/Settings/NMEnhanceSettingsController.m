@@ -3,10 +3,14 @@
 #import "NMDiagnosticsViewController.h"
 #import "NMRuntimeInspectorViewController.h"
 #import "NMEventLogViewController.h"
+#import "NMSelfCheckViewController.h"
+#import "NMSettingsProbeViewController.h"
+#import "NMHostLifecycleViewController.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMEventStore.h"
+#import "../Features/NMNativeSettingsProbe.h"
 
 @interface NMEnhanceSettingsController () <UISearchResultsUpdating>
 @property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
@@ -16,147 +20,83 @@
 @implementation NMEnhanceSettingsController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"NCMEnhance";
-    self.settingsDataSource = [NMSettingsDataSource new];
-    self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
-    [self configureSearch];
-    NMEventRecord(NMEventLevelInfo, @"settings", @"settings controller opened", nil);
-}
-- (void)configureSearch {
-    UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
-    search.obscuresBackgroundDuringPresentation = NO;
-    search.searchResultsUpdater = self;
-    search.searchBar.placeholder = @"搜索功能";
-    self.settingsSearchController = search;
-    self.navigationItem.searchController = search;
-    self.navigationItem.hidesSearchBarWhenScrolling = YES;
-    self.definesPresentationContext = YES;
+    self.title=@"NCMEnhance";
+    self.settingsDataSource=[NMSettingsDataSource new];
+    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
+    UISearchController *search=[[UISearchController alloc]initWithSearchResultsController:nil];
+    search.obscuresBackgroundDuringPresentation=NO;
+    search.searchResultsUpdater=self;
+    search.searchBar.placeholder=@"搜索功能";
+    self.settingsSearchController=search;
+    self.navigationItem.searchController=search;
+    self.navigationItem.hidesSearchBarWhenScrolling=YES;
+    self.definesPresentationContext=YES;
+    NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
-    [self.settingsDataSource applySearchQuery:searchController.searchBar.text ?: @""];
+    [self.settingsDataSource applySearchQuery:searchController.searchBar.text?:@""];
     [self.tableView reloadData];
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.settingsDataSource.sections.count; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return [self.settingsDataSource sectionAtIndex:section].items.count;
-}
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return [self.settingsDataSource sectionAtIndex:section].title;
-}
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return [self.settingsDataSource sectionAtIndex:section].footer;
-}
-- (UITableViewCell *)featureCellForTableView:(UITableView *)tableView item:(NMSettingsItem *)item {
-    static NSString *identifier = @"NMFeatureCell";
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
-    NMFeatureDescriptor *feature = item.feature;
-    cell.textLabel.text = item.title;
-    cell.detailTextLabel.text = item.detail;
-    cell.detailTextLabel.numberOfLines = 2;
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    cell.accessoryType = UITableViewCellAccessoryNone;
-    UISwitch *toggle = [UISwitch new];
-    toggle.on = NMFeatureIsEnabled(feature);
-    toggle.enabled = feature.availability != NMFeatureAvailabilityUnavailable;
-    toggle.accessibilityIdentifier = feature.identifier;
-    [toggle addTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
-    cell.accessoryView = toggle;
-    cell.textLabel.textColor = toggle.enabled ? UIColor.labelColor : UIColor.secondaryLabelColor;
-    cell.detailTextLabel.textColor = toggle.enabled ? UIColor.secondaryLabelColor : UIColor.tertiaryLabelColor;
-    return cell;
-}
-- (UITableViewCell *)actionCellForTableView:(UITableView *)tableView item:(NMSettingsItem *)item {
-    static NSString *identifier = @"NMActionCell";
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
-    cell.textLabel.text = item.title;
-    cell.detailTextLabel.text = item.detail;
-    cell.detailTextLabel.numberOfLines = 2;
-    cell.textLabel.textColor = UIColor.labelColor;
-    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
-    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    cell.accessoryView = nil;
-    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    return cell;
-}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.settingsDataSource.sections.count;}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].items.count;}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].title;}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].footer;}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    NMSettingsItem *item = [self.settingsDataSource itemAtIndexPath:indexPath];
-    return item.kind == NMSettingsItemKindFeature
-        ? [self featureCellForTableView:tableView item:item]
-        : [self actionCellForTableView:tableView item:item];
+    NMSettingsItem *item=[self.settingsDataSource itemAtIndexPath:indexPath];
+    UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.textLabel.text=item.title; cell.detailTextLabel.text=item.detail; cell.detailTextLabel.numberOfLines=2;
+    if(item.kind==NMSettingsItemKindFeature){
+        UISwitch *toggle=[UISwitch new]; toggle.on=NMFeatureIsEnabled(item.feature);
+        toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable;
+        toggle.accessibilityIdentifier=item.feature.identifier;
+        [toggle addTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    }else cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
 }
 - (void)featureSwitchChanged:(UISwitch *)sender {
-    NMFeatureDescriptor *feature = NMFeatureWithIdentifier(sender.accessibilityIdentifier);
-    if (!feature) return;
-    NMSetFeatureEnabled(feature, sender.on);
-    NMEventRecord(NMEventLevelInfo, @"feature", @"preference changed",
-                  @{@"identifier": feature.identifier, @"enabled": @(sender.on)});
+    NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
+    NMSetFeatureEnabled(feature,sender.on);
+    NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(sender.on)});
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NMSettingsItem *item = [self.settingsDataSource itemAtIndexPath:indexPath];
-    switch (item.kind) {
-        case NMSettingsItemKindFeature: break;
-        case NMSettingsItemKindDiagnostics: [self openDiagnostics]; break;
-        case NMSettingsItemKindRuntimeInspector: [self openRuntimeInspector]; break;
-        case NMSettingsItemKindEventLog: [self openEventLog]; break;
-        case NMSettingsItemKindExportJSON: [self exportJSON]; break;
-        case NMSettingsItemKindExportReport: [self exportReport]; break;
-        case NMSettingsItemKindAbout: [self showAbout]; break;
+    NMSettingsItem *item=[self.settingsDataSource itemAtIndexPath:indexPath];
+    UIViewController *controller=nil;
+    switch(item.kind){
+        case NMSettingsItemKindFeature:return;
+        case NMSettingsItemKindDiagnostics:controller=[[NMDiagnosticsViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindRuntimeInspector:controller=[[NMRuntimeInspectorViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindSelfCheck:controller=[[NMSelfCheckViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindSettingsProbe:{
+            UIViewController *host=self.navigationController.viewControllers.firstObject ?: self;
+            NMNativeSettingsProbeResult *probe=NMProbeNativeSettingsHost(host);
+            controller=[[NMSettingsProbeViewController alloc]initWithProbeResult:probe]; break;
+        }
+        case NMSettingsItemKindLifecycle:controller=[[NMHostLifecycleViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindEventLog:controller=[[NMEventLogViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
+        case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;
+        case NMSettingsItemKindAbout:[self showAbout];return;
     }
+    if(controller)[self.navigationController pushViewController:controller animated:YES];
 }
-- (void)openDiagnostics {
-    NMDiagnosticsViewController *controller = [[NMDiagnosticsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    [self.navigationController pushViewController:controller animated:YES];
-}
-- (void)openRuntimeInspector {
-    NMRuntimeInspectorViewController *controller = [[NMRuntimeInspectorViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    [self.navigationController pushViewController:controller animated:YES];
-}
-- (void)openEventLog {
-    NMEventLogViewController *controller = [[NMEventLogViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    [self.navigationController pushViewController:controller animated:YES];
-}
-- (void)exportJSON {
-    NSError *error = nil;
-    NSString *path = NMDiagnosticWriteSnapshot([NMDiagnosticSnapshot capture], &error);
-    [self presentExportAtPath:path error:error];
-}
-- (void)exportReport {
-    NSError *error = nil;
-    NSString *path = NMDiagnosticWriteCombinedReport([NMDiagnosticSnapshot capture], &error);
-    [self presentExportAtPath:path error:error];
-}
-- (void)presentExportAtPath:(NSString *)path error:(NSError *)error {
-    if (path.length == 0) {
-        NMEventRecord(NMEventLevelError, @"export", @"diagnostic export failed",
-                      @{@"error": error.localizedDescription ?: @"unknown"});
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"导出失败"
-                                                                       message:error.localizedDescription ?: @"无法生成诊断文件"
-                                                                preferredStyle:UIAlertControllerStyleAlert];
+- (void)exportDiagnostic:(BOOL)combined {
+    NSError *error=nil; NMDiagnosticSnapshot *snapshot=[NMDiagnosticSnapshot capture];
+    NSString *path=combined?NMDiagnosticWriteCombinedReport(snapshot,&error):NMDiagnosticWriteSnapshot(snapshot,&error);
+    if(!path.length){
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败" message:error.localizedDescription?:@"无法生成诊断文件" preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-        return;
+        [self presentViewController:alert animated:YES completion:nil]; return;
     }
-    NMEventRecord(NMEventLevelInfo, @"export", @"diagnostic export created", @{@"path": path});
-    NSURL *url = [NSURL fileURLWithPath:path];
-    UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
-    if (activity.popoverPresentationController) {
-        activity.popoverPresentationController.sourceView = self.view;
-        activity.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
-    }
+    UIActivityViewController *activity=[[UIActivityViewController alloc]initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
+    if(activity.popoverPresentationController){activity.popoverPresentationController.sourceView=self.view;activity.popoverPresentationController.sourceRect=self.view.bounds;}
     [self presentViewController:activity animated:YES completion:nil];
-    NMDiagnosticLog(@"diagnostic export path=%@", path);
 }
 - (void)showAbout {
-    NSDictionary *info = NSBundle.mainBundle.infoDictionary ?: @{};
-    NSString *hostVersion = [info[@"CFBundleShortVersionString"] description] ?: @"unknown";
-    NSString *message = [NSString stringWithFormat:
-        @"网易云音乐 %@\n\nNCMEnhance 采用模块化运行时适配。功能状态以当前宿主版本实际可用性为准。",
-        hostVersion];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"NCMEnhance" message:message preferredStyle:UIAlertControllerStyleAlert];
+    NSString *version=[NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] description]?:@"unknown";
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"NCMEnhance" message:[NSString stringWithFormat:@"网易云音乐 %@\n\n模块化 Runtime 适配与体验增强。",version] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }

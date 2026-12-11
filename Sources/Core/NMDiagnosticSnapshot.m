@@ -4,6 +4,8 @@
 #import "NMFeatureRegistry.h"
 #import "NMRuntimeIntrospection.h"
 #import "NMEventStore.h"
+#import "NMSelfCheck.h"
+#import "NMHostLifecycleMonitor.h"
 #import <UIKit/UIKit.h>
 #import <sys/utsname.h>
 
@@ -15,13 +17,8 @@ static NSString *NMDeviceMachine(void) {
 
 static NSArray<NSString *> *NMObservedClassNames(void) {
     NSMutableOrderedSet *names = [NSMutableOrderedSet orderedSetWithArray:@[
-        @"NMLaunchAdSubBaseView",
-        @"SettingArrowCellModel",
-        @"SettingSwitchCellModel",
-        @"SettingCellModel",
-        @"NMTabBarController",
-        @"NMMainViewController",
-        @"NMAppDelegate"
+        @"NMLaunchAdSubBaseView", @"SettingArrowCellModel", @"SettingSwitchCellModel",
+        @"SettingCellModel", @"NMTabBarController", @"NMMainViewController", @"NMAppDelegate"
     ]];
     [names addObjectsFromArray:NMRuntimeClassCandidatesForSettings()];
     [names addObjectsFromArray:NMRuntimeClassCandidatesForSettingsCell()];
@@ -30,10 +27,8 @@ static NSArray<NSString *> *NMObservedClassNames(void) {
 }
 
 static NSString *NMClassStateLabel(NSString *name) {
-    Class cls = NSClassFromString(name);
-    if (!cls) return @"unavailable";
-    NMCompatibilityState state = NMCompatibilityStateForClass(name);
-    return state == NMCompatibilityStateVerified ? @"verified" : @"observed";
+    if (!NSClassFromString(name)) return @"unavailable";
+    return NMCompatibilityStateForClass(name) == NMCompatibilityStateVerified ? @"verified" : @"observed";
 }
 
 @interface NMDiagnosticSnapshot ()
@@ -59,15 +54,15 @@ static NSString *NMClassStateLabel(NSString *name) {
     snapshot.deviceModel = NMDeviceMachine();
     snapshot.capturedAt = [NSDate date];
 
-    NSMutableDictionary *classStates = [NSMutableDictionary dictionary];
-    for (NSString *name in NMObservedClassNames()) classStates[name] = NMClassStateLabel(name);
-    snapshot.classStates = classStates;
+    NSMutableDictionary *classes = [NSMutableDictionary dictionary];
+    for (NSString *name in NMObservedClassNames()) classes[name] = NMClassStateLabel(name);
+    snapshot.classStates = classes;
 
-    NSMutableDictionary *featureStates = [NSMutableDictionary dictionary];
+    NSMutableDictionary *features = [NSMutableDictionary dictionary];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        featureStates[feature.identifier] = @(NMFeatureIsEnabled(feature));
+        features[feature.identifier] = @(NMFeatureIsEnabled(feature));
     }
-    snapshot.featureStates = featureStates;
+    snapshot.featureStates = features;
     return snapshot;
 }
 
@@ -79,8 +74,14 @@ static NSString *NMClassStateLabel(NSString *name) {
     NSMutableArray *events = [NSMutableArray array];
     for (NMEvent *event in NMEventRecent(100)) [events addObject:[event dictionaryRepresentation]];
 
+    NSMutableArray *lifecycle = [NSMutableArray array];
+    for (NMHostLifecycleSnapshot *snapshot in NMHostLifecycleRecent(60)) {
+        [lifecycle addObject:[snapshot dictionaryRepresentation]];
+    }
+
+    NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @2,
+        @"schema": @3,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -95,6 +96,11 @@ static NSString *NMClassStateLabel(NSString *name) {
         @"features": self.featureStates ?: @{},
         @"compatibility": NMCompatibilityMatrixSnapshot(),
         @"settingsRuntime": NMRuntimeSettingsCapabilitySnapshot(),
+        @"selfCheck": NMSelfCheckSummary(checks),
+        @"lifecycle": @{
+            @"summary": NMHostLifecycleSummary(),
+            @"recent": lifecycle
+        },
         @"events": @{
             @"statistics": NMEventStatistics(),
             @"recent": events
@@ -110,12 +116,9 @@ static NSString *NMClassStateLabel(NSString *name) {
 
 - (NSString *)textReport {
     NSMutableString *text = [NSMutableString string];
-    [text appendString:@"NCMEnhance Diagnostic Report\n"];
-    [text appendString:@"===========================\n"];
-    [text appendFormat:@"Bundle: %@\n", self.bundleIdentifier];
-    [text appendFormat:@"App: %@ (%@)\n", self.appVersion, self.buildVersion];
-    [text appendFormat:@"iOS: %@\n", self.systemVersion];
-    [text appendFormat:@"Device: %@\n\n", self.deviceModel];
+    [text appendString:@"NCMEnhance Diagnostic Report\n===========================\n"];
+    [text appendFormat:@"Bundle: %@\nApp: %@ (%@)\niOS: %@\nDevice: %@\n\n",
+     self.bundleIdentifier, self.appVersion, self.buildVersion, self.systemVersion, self.deviceModel];
 
     [text appendString:@"Runtime classes\n"];
     for (NSString *name in [[self.classStates allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
@@ -124,8 +127,7 @@ static NSString *NMClassStateLabel(NSString *name) {
 
     [text appendString:@"\nFeatures\n"];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        [text appendFormat:@"- %@: %@ / %@\n",
-         feature.identifier,
+        [text appendFormat:@"- %@: %@ / %@\n", feature.identifier,
          NMFeatureIsEnabled(feature) ? @"enabled" : @"disabled",
          NMFeatureAvailabilityTitle(feature.availability)];
     }
@@ -135,11 +137,24 @@ static NSString *NMClassStateLabel(NSString *name) {
         [text appendFormat:@"- %@: %@\n", capability.identifier, NMCapabilityStateTitle(capability.state)];
     }
 
+    NSDictionary *selfCheck = NMSelfCheckSummary(NMRunSelfChecks());
+    [text appendString:@"\nSelf check\n"];
+    [text appendFormat:@"- passed: %@\n- failed: %@\n- warnings: %@\n",
+     selfCheck[@"passed"], selfCheck[@"failed"], selfCheck[@"warnings"]];
+
+    NSDictionary *lifecycle = NMHostLifecycleSummary();
+    [text appendString:@"\nHost lifecycle\n"];
+    [text appendFormat:@"- total: %@\n", lifecycle[@"total"]];
+    for (NMHostLifecycleSnapshot *item in NMHostLifecycleRecent(20)) {
+        [text appendFormat:@"- %@ %@ visible=%@ views=%lu\n",
+         item.controllerClass, item.event, item.visible ? @"YES" : @"NO",
+         (unsigned long)item.descendantViewCount];
+    }
+
     NSDictionary *stats = NMEventStatistics();
     [text appendString:@"\nEvents\n"];
-    [text appendFormat:@"- total: %@\n", stats[@"total"]];
-    [text appendFormat:@"- warning: %@\n", stats[@"warning"]];
-    [text appendFormat:@"- error: %@\n", stats[@"error"]];
+    [text appendFormat:@"- total: %@\n- warning: %@\n- error: %@\n",
+     stats[@"total"], stats[@"warning"], stats[@"error"]];
     for (NMEvent *event in NMEventRecent(30)) {
         [text appendFormat:@"- [%@] %@\n", event.category, event.message];
     }
@@ -150,45 +165,31 @@ static NSString *NMClassStateLabel(NSString *name) {
 NSString *NMDiagnosticLogPath(void) {
     return [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"];
 }
-
 NSString *NMDiagnosticExportDirectory(void) {
     NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-Exports"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:directory
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
+    [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
     return directory;
 }
-
 static NSString *NMDiagnosticTimestamp(void) {
     NSDateFormatter *formatter = [NSDateFormatter new];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     formatter.dateFormat = @"yyyyMMdd-HHmmss";
     return [formatter stringFromDate:[NSDate date]];
 }
-
 NSString *NMDiagnosticWriteSnapshot(NMDiagnosticSnapshot *snapshot, NSError **error) {
     if (!snapshot) snapshot = [NMDiagnosticSnapshot capture];
     NSData *data = [snapshot JSONData:error];
     if (!data) return nil;
-    NSString *filename = [NSString stringWithFormat:@"NCMEnhance-%@.json", NMDiagnosticTimestamp()];
-    NSString *path = [NMDiagnosticExportDirectory() stringByAppendingPathComponent:filename];
-    if (![data writeToFile:path options:NSDataWritingAtomic error:error]) return nil;
-    return path;
+    NSString *path = [NMDiagnosticExportDirectory() stringByAppendingPathComponent:
+                      [NSString stringWithFormat:@"NCMEnhance-%@.json", NMDiagnosticTimestamp()]];
+    return [data writeToFile:path options:NSDataWritingAtomic error:error] ? path : nil;
 }
-
 NSString *NMDiagnosticWriteCombinedReport(NMDiagnosticSnapshot *snapshot, NSError **error) {
     if (!snapshot) snapshot = [NMDiagnosticSnapshot capture];
     NSMutableString *report = [[snapshot textReport] mutableCopy];
-    NSString *log = [NSString stringWithContentsOfFile:NMDiagnosticLogPath()
-                                              encoding:NSUTF8StringEncoding
-                                                 error:nil];
-    if (log.length > 0) {
-        [report appendString:@"\nRuntime log\n-----------\n"];
-        [report appendString:log];
-    }
-    NSString *filename = [NSString stringWithFormat:@"NCMEnhance-%@.txt", NMDiagnosticTimestamp()];
-    NSString *path = [NMDiagnosticExportDirectory() stringByAppendingPathComponent:filename];
-    if (![report writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:error]) return nil;
-    return path;
+    NSString *log = [NSString stringWithContentsOfFile:NMDiagnosticLogPath() encoding:NSUTF8StringEncoding error:nil];
+    if (log.length) [report appendFormat:@"\nRuntime log\n-----------\n%@", log];
+    NSString *path = [NMDiagnosticExportDirectory() stringByAppendingPathComponent:
+                      [NSString stringWithFormat:@"NCMEnhance-%@.txt", NMDiagnosticTimestamp()]];
+    return [report writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:error] ? path : nil;
 }
