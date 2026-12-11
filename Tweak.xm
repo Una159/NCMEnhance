@@ -88,34 +88,34 @@ static BOOL NMAutoSkipEnabled(void) {
     return !value || value.boolValue;
 }
 
-static void NMQueueLaunchSkip(UIView *view) {
+static void NMTryLaunchSkip(UIView *view, NSUInteger retry) {
     if (![NSThread isMainThread] || !NMAutoSkipEnabled() || !view.window ||
-        objc_getAssociatedObject(view, &NMSkipStateKey)) return;
-    objc_setAssociatedObject(view, &NMSkipStateKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weakView = view;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UIView *strongView = weakView;
-        if (!strongView) return;
-        // Clear pending state. A later layout can retry if the skip button isn't ready.
-        objc_setAssociatedObject(strongView, &NMSkipStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (!NMAutoSkipEnabled() || !strongView.window || strongView.hidden ||
-            UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
-        SEL buttonSEL = NSSelectorFromString(@"topRightSkipBtn");
-        SEL delegateSEL = NSSelectorFromString(@"delegate");
-        SEL skipSEL = NSSelectorFromString(@"skipAction");
-        Class cls = object_getClass(strongView);
-        if (!NMMethodMatches(cls, buttonSEL, "@", 2) ||
-            !NMMethodMatches(cls, delegateSEL, "@", 2) ||
-            !NMMethodMatches(cls, skipSEL, "v", 2)) return;
-        id (*getObject)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
-        id button = getObject(strongView, buttonSEL);
-        if (![button isKindOfClass:UIControl.class] || !NMSkipControlVisible(button) ||
-            !getObject(strongView, delegateSEL)) return;
-        // Mark before invoking the native action to prevent re-entrant layout.
-        objc_setAssociatedObject(strongView, &NMSkipStateKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        ((void (*)(id, SEL))objc_msgSend)(strongView, skipSEL);
-        NMDiagnosticLog(@"native launch skip invoked (%@)", NSStringFromClass(cls));
-    });
+        [objc_getAssociatedObject(view, &NMSkipStateKey) isEqual:@2]) return;
+    SEL buttonSEL = NSSelectorFromString(@"topRightSkipBtn");
+    SEL delegateSEL = NSSelectorFromString(@"delegate");
+    SEL skipSEL = NSSelectorFromString(@"skipAction");
+    Class cls = object_getClass(view);
+    id (*getObject)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
+    id button = NMMethodMatches(cls, buttonSEL, "@", 2) ? getObject(view, buttonSEL) : nil;
+    id delegate = NMMethodMatches(cls, delegateSEL, "@", 2) ? getObject(view, delegateSEL) : nil;
+    if (NMMethodMatches(cls, skipSEL, "v", 2) && [button isKindOfClass:UIControl.class] &&
+        NMSkipControlVisible(button) && delegate) {
+        objc_setAssociatedObject(view, &NMSkipStateKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ((void (*)(id, SEL))objc_msgSend)(view, skipSEL);
+        NMDiagnosticLog(@"native launch skip invoked immediately (%@ retry=%lu)", NSStringFromClass(cls), (unsigned long)retry);
+        return;
+    }
+    if (retry < 6) {
+        __weak UIView *weakView = view;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.025 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIView *strongView = weakView;
+            if (strongView) NMTryLaunchSkip(strongView, retry + 1);
+        });
+    }
+}
+
+static void NMQueueLaunchSkip(UIView *view) {
+    NMTryLaunchSkip(view, 0);
 }
 
 static char NMMenuEntryKey;
@@ -138,42 +138,44 @@ static void NMShowSettings(UIViewController *host) {
     [host presentViewController:alert animated:YES completion:nil];
 }
 
+static UIView *NMFindSettingsAnchor(UIView *view) {
+    if (NMViewContainsText(view, @"设置") && view.superview && view.bounds.size.height > 30 && view.bounds.size.height < 100) return view;
+    for (UIView *subview in view.subviews) {
+        UIView *found = NMFindSettingsAnchor(subview);
+        if (found) return found;
+    }
+    return nil;
+}
+
 static void NMTryInstallMenuEntry(UIViewController *controller) {
     UIView *root = controller.view;
     if (!root.window || objc_getAssociatedObject(root, &NMMenuEntryKey)) return;
-    BOOL menuLike = NMViewContainsText(root, @"经典模式") && NMViewContainsText(root, @"设置");
-    NSString *className = NSStringFromClass(controller.class).lowercaseString;
-    BOOL classLike = [className containsString:@"setting"] || [className containsString:@"drawer"] ||
-                     [className containsString:@"sidebar"] || [className containsString:@"menu"] ||
-                     [className containsString:@"menavibar"] || [className containsString:@"bnuser"];
-    if (!menuLike && !classLike) {
-        if ([className containsString:@"setting"] || [className containsString:@"menu"]) {
-            NMDiagnosticLog(@"sidebar candidate rejected class=%@ subviews=%lu", NSStringFromClass(controller.class), (unsigned long)root.subviews.count);
-        }
-        return;
-    }
-    NMDiagnosticLog(@"sidebar candidate accepted class=%@ menuLike=%d classLike=%d", NSStringFromClass(controller.class), menuLike, classLike);
+    if (!NMViewContainsText(root, @"经典模式") || !NMViewContainsText(root, @"设置")) return;
+    UIView *anchor = NMFindSettingsAnchor(root);
+    if (!anchor || !anchor.superview) return;
 
+    UIView *container = anchor.superview;
     UIButton *entry = [UIButton buttonWithType:UIButtonTypeSystem];
     entry.translatesAutoresizingMaskIntoConstraints = NO;
-    entry.layer.cornerRadius = 12.0;
-    entry.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    entry.layer.cornerRadius = anchor.layer.cornerRadius ?: 12.0;
+    entry.backgroundColor = anchor.backgroundColor ?: UIColor.secondarySystemBackgroundColor;
     [entry setTitle:@"NCMEnhance" forState:UIControlStateNormal];
-    [entry setTitleColor:[UIColor labelColor] forState:UIControlStateNormal];
-    entry.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    [entry setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+    entry.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     [entry addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
         NMShowSettings(controller);
     }] forControlEvents:UIControlEventTouchUpInside];
+    [container addSubview:entry];
 
-    [root addSubview:entry];
+    CGFloat width = MAX(96.0, MIN(150.0, anchor.bounds.size.width));
     [NSLayoutConstraint activateConstraints:@[
-        [entry.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:30],
-        [entry.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-30],
-        [entry.bottomAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.bottomAnchor constant:-64],
-        [entry.heightAnchor constraintEqualToConstant:48]
+        [entry.centerYAnchor constraintEqualToAnchor:anchor.centerYAnchor],
+        [entry.trailingAnchor constraintEqualToAnchor:anchor.leadingAnchor constant:-8],
+        [entry.widthAnchor constraintEqualToConstant:width],
+        [entry.heightAnchor constraintEqualToAnchor:anchor.heightAnchor]
     ]];
     objc_setAssociatedObject(root, &NMMenuEntryKey, entry, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NMDiagnosticLog(@"sidebar entry installed in %@", NSStringFromClass(controller.class));
+    NMDiagnosticLog(@"sidebar native-row entry installed class=%@ anchor=%@", NSStringFromClass(controller.class), NSStringFromClass(anchor.class));
 }
 
 %group NMMenuEntry
