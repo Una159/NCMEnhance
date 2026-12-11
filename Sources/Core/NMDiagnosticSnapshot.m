@@ -1,6 +1,9 @@
 #import "NMDiagnosticSnapshot.h"
 #import "NMCompatibility.h"
+#import "NMCompatibilityMatrix.h"
 #import "NMFeatureRegistry.h"
+#import "NMRuntimeIntrospection.h"
+#import "NMEventStore.h"
 #import <UIKit/UIKit.h>
 #import <sys/utsname.h>
 
@@ -11,28 +14,26 @@ static NSString *NMDeviceMachine(void) {
 }
 
 static NSArray<NSString *> *NMObservedClassNames(void) {
-    return @[
+    NSMutableOrderedSet *names = [NSMutableOrderedSet orderedSetWithArray:@[
         @"NMLaunchAdSubBaseView",
-        @"BNUser.SettingViewController",
-        @"_TtC6BNUser21SettingViewController",
-        @"_TtC6BNUser16SettingFrameView",
-        @"_TtC6BNUser18BNSettingFrameView",
-        @"_TtC6BNUser16SettingArrowCell",
         @"SettingArrowCellModel",
         @"SettingSwitchCellModel",
         @"SettingCellModel",
         @"NMTabBarController",
         @"NMMainViewController",
         @"NMAppDelegate"
-    ];
+    ]];
+    [names addObjectsFromArray:NMRuntimeClassCandidatesForSettings()];
+    [names addObjectsFromArray:NMRuntimeClassCandidatesForSettingsCell()];
+    [names addObjectsFromArray:NMRuntimeClassCandidatesForSettingsFrame()];
+    return names.array;
 }
 
 static NSString *NMClassStateLabel(NSString *name) {
     Class cls = NSClassFromString(name);
     if (!cls) return @"unavailable";
     NMCompatibilityState state = NMCompatibilityStateForClass(name);
-    if (state == NMCompatibilityStateVerified) return @"verified";
-    return @"observed";
+    return state == NMCompatibilityStateVerified ? @"verified" : @"observed";
 }
 
 @interface NMDiagnosticSnapshot ()
@@ -47,7 +48,6 @@ static NSString *NMClassStateLabel(NSString *name) {
 @end
 
 @implementation NMDiagnosticSnapshot
-
 + (instancetype)capture {
     NMDiagnosticSnapshot *snapshot = [NMDiagnosticSnapshot new];
     NSBundle *bundle = NSBundle.mainBundle;
@@ -60,9 +60,7 @@ static NSString *NMClassStateLabel(NSString *name) {
     snapshot.capturedAt = [NSDate date];
 
     NSMutableDictionary *classStates = [NSMutableDictionary dictionary];
-    for (NSString *name in NMObservedClassNames()) {
-        classStates[name] = NMClassStateLabel(name);
-    }
+    for (NSString *name in NMObservedClassNames()) classStates[name] = NMClassStateLabel(name);
     snapshot.classStates = classStates;
 
     NSMutableDictionary *featureStates = [NSMutableDictionary dictionary];
@@ -77,8 +75,12 @@ static NSString *NMClassStateLabel(NSString *name) {
     NSDateFormatter *formatter = [NSDateFormatter new];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     formatter.dateFormat = @"yyyy-MM-dd'T'HH:mm:ssZZZZZ";
+
+    NSMutableArray *events = [NSMutableArray array];
+    for (NMEvent *event in NMEventRecent(100)) [events addObject:[event dictionaryRepresentation]];
+
     return @{
-        @"schema": @1,
+        @"schema": @2,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -90,7 +92,13 @@ static NSString *NMClassStateLabel(NSString *name) {
             @"machine": self.deviceModel ?: @"unknown"
         },
         @"classes": self.classStates ?: @{},
-        @"features": self.featureStates ?: @{}
+        @"features": self.featureStates ?: @{},
+        @"compatibility": NMCompatibilityMatrixSnapshot(),
+        @"settingsRuntime": NMRuntimeSettingsCapabilitySnapshot(),
+        @"events": @{
+            @"statistics": NMEventStatistics(),
+            @"recent": events
+        }
     };
 }
 
@@ -110,8 +118,7 @@ static NSString *NMClassStateLabel(NSString *name) {
     [text appendFormat:@"Device: %@\n\n", self.deviceModel];
 
     [text appendString:@"Runtime classes\n"];
-    NSArray *classNames = [[self.classStates allKeys] sortedArrayUsingSelector:@selector(compare:)];
-    for (NSString *name in classNames) {
+    for (NSString *name in [[self.classStates allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
         [text appendFormat:@"- %@: %@\n", name, self.classStates[name]];
     }
 
@@ -121,6 +128,20 @@ static NSString *NMClassStateLabel(NSString *name) {
          feature.identifier,
          NMFeatureIsEnabled(feature) ? @"enabled" : @"disabled",
          NMFeatureAvailabilityTitle(feature.availability)];
+    }
+
+    [text appendString:@"\nCompatibility\n"];
+    for (NMCapability *capability in NMCompatibilityCapabilities()) {
+        [text appendFormat:@"- %@: %@\n", capability.identifier, NMCapabilityStateTitle(capability.state)];
+    }
+
+    NSDictionary *stats = NMEventStatistics();
+    [text appendString:@"\nEvents\n"];
+    [text appendFormat:@"- total: %@\n", stats[@"total"]];
+    [text appendFormat:@"- warning: %@\n", stats[@"warning"]];
+    [text appendFormat:@"- error: %@\n", stats[@"error"]];
+    for (NMEvent *event in NMEventRecent(30)) {
+        [text appendFormat:@"- [%@] %@\n", event.category, event.message];
     }
     return text;
 }

@@ -4,6 +4,8 @@
 typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindFeature = 0,
     NMSettingsItemKindDiagnostics,
+    NMSettingsItemKindRuntimeInspector,
+    NMSettingsItemKindEventLog,
     NMSettingsItemKindExportJSON,
     NMSettingsItemKindExportReport,
     NMSettingsItemKindAbout,
