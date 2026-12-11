@@ -2,5 +2,6 @@
 NSString * const NMPreferenceAutoSkipLaunchAd = @"UNA.AutoSkipLaunchAd";
 NSString * const NMPreferenceInternalAdFilter = @"NCMEnhance.InternalAdFilter";
 NSString * const NMPreferencePopupSuppression = @"NCMEnhance.PopupSuppression";
+NSString * const NMPreferenceAdaptiveSettingsAppearance = @"NCMEnhance.AdaptiveSettingsAppearance";
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) { id value=[NSUserDefaults.standardUserDefaults objectForKey:key]; return value ? [value boolValue] : defaultValue; }
 void NMSetPreferenceBool(NSString *key, BOOL value) { [NSUserDefaults.standardUserDefaults setBool:value forKey:key]; }

@@ -14,6 +14,7 @@
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMEventStore.h"
+#import "../Core/NMPreferences.h"
 #import "../Features/NMNativeSettingsProbe.h"
 
 @interface NMEnhanceSettingsController () <UISearchResultsUpdating>
@@ -42,7 +43,20 @@
     self.navigationItem.titleView=categories;
     self.navigationItem.hidesSearchBarWhenScrolling=YES;
     self.definesPresentationContext=YES;
+    [self applyAdaptiveAppearance];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
+}
+- (void)applyAdaptiveAppearance {
+    if(!NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES))return;
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.separatorInset=UIEdgeInsetsMake(0,20,0,16);
+    self.tableView.estimatedRowHeight=64.0;
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if(previousTraitCollection.userInterfaceStyle!=self.traitCollection.userInterfaceStyle){[self applyAdaptiveAppearance];[self.tableView reloadData];}
 }
 - (void)categoryChanged:(UISegmentedControl *)sender {
     NMFeatureCategory category=(NMFeatureCategory)MAX(0, sender.selectedSegmentIndex);
@@ -64,6 +78,7 @@
     NMSettingsItem *item=[self.settingsDataSource itemAtIndexPath:indexPath];
     UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.textLabel.text=item.title; cell.detailTextLabel.text=item.detail; cell.detailTextLabel.numberOfLines=2;
+    if(NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES)){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
     if(item.kind==NMSettingsItemKindFeature){
         UISwitch *toggle=[UISwitch new]; toggle.on=NMFeatureIsEnabled(item.feature);
         toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable;
@@ -76,6 +91,7 @@
 - (void)featureSwitchChanged:(UISwitch *)sender {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
     NMSetFeatureEnabled(feature,sender.on);
+    if([feature.identifier isEqualToString:@"interface.adaptive_settings"]){[self applyAdaptiveAppearance];[self.tableView reloadData];}
     NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(sender.on)});
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

@@ -73,7 +73,16 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
 
-        features = @[launch, ads, popups];
+        NMFeatureDescriptor *appearance=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.adaptive_settings"
+            title:@"自适应设置外观"
+            featureDescription:@"设置页跟随网易云与系统深浅色，并优化原生信息层级。"
+            preferenceKey:NMPreferenceAdaptiveSettingsAppearance
+            defaultEnabled:YES
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
+        features = @[launch, ads, popups, appearance];
     });
     return features;
 }

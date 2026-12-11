@@ -4,3 +4,4 @@ FOUNDATION_EXPORT NSString * const NMPreferenceInternalAdFilter;
 FOUNDATION_EXPORT NSString * const NMPreferencePopupSuppression;
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue);
 void NMSetPreferenceBool(NSString *key, BOOL value);
+FOUNDATION_EXPORT NSString * const NMPreferenceAdaptiveSettingsAppearance;
