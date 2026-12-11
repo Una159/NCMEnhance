@@ -35,6 +35,8 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMNativeSettingsTransaction.m \
     Sources/Core/NMNativeMutationPlan.m \
     Sources/Core/NMNativeInvocationGuard.m \
+    Sources/Core/NMNativeOwnershipContract.m \
+    Sources/Core/NMNativeInvocationAdapter.m \
     Sources/Features/NMLaunchAd.m \
     Sources/Features/NMInternalAdFilter.m \
     Sources/Features/NMPopupSuppression.m \

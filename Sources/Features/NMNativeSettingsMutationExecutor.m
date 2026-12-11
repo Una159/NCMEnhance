@@ -5,6 +5,7 @@
 #import "../Core/NMEventStore.h"
 #import "../Core/NMNativeMutationPlan.h"
 #import "../Core/NMNativeInvocationGuard.h"
+#import "../Core/NMNativeInvocationAdapter.h"
 @interface NMNativeSettingsMutationExecutor() @property(nonatomic,copy) NSDictionary *lastAttempt; @end
 @implementation NMNativeSettingsMutationExecutor
 + (instancetype)sharedExecutor{static id x;static dispatch_once_t once;dispatch_once(&once,^{x=[self new];});return x;}
@@ -18,6 +19,9 @@
  NSDictionary *initGuard=[NMNativeInvocationGuard validateClass:profile.cellClass selector:profile.initializerSelector expectedObjectArguments:NSMakeRange(0,3) requireObjectReturn:YES];
  attempt[@"initializerGuard"]=initGuard;
  if(plan.state!=NMNativeMutationPlanStateExecutable || ![initGuard[@"safe"] boolValue]){attempt[@"result"]=@"rejected";attempt[@"reason"]=@"mutation plan failed ABI/runtime validation";self.lastAttempt=attempt;NMRecordSettingsBridgeEvidence(@"mutation.plan",NSStringFromClass(host.class),profile.sectionMutationSelector,@"",attempt);return NO;}
+ NSString *adapterReason=nil;BOOL adapterReady=[NMNativeInvocationAdapter canExecutePlan:plan host:host reason:&adapterReason];
+ attempt[@"invocationAdapter"]=[NMNativeInvocationAdapter prepareInvocationForPlan:plan host:host];
+ if(!adapterReady){attempt[@"result"]=@"gated";attempt[@"reason"]=adapterReason?:@"invocation ownership contract not ready";self.lastAttempt=attempt;NMRecordSettingsBridgeEvidence(@"mutation.ownership",NSStringFromClass(host.class),profile.sectionMutationSelector,@"",attempt);return NO;}
  // The transaction layer is now executable, but the actual selector invocation
  // remains fail-closed until device evidence identifies the exact model object
  // constructor and section mutation argument ownership.

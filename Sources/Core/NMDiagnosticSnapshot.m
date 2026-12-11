@@ -18,6 +18,7 @@
 #import "NMRuntimeCompatibilityBaseline.h"
 #import "NMNativeSettingsTransaction.h"
 #import "NMNativeMutationPlan.h"
+#import "NMNativeInvocationAdapter.h"
 #import "NMSettingsContractRegistry.h"
 #import "../Features/NMNativeSettingsMutationExecutor.h"
 #import "../Features/NMNativeSettingsBridge.h"
@@ -109,7 +110,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @9,
+        @"schema": @10,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -136,6 +137,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"nativeSettingsTransactions": NMNativeSettingsTransactionSummary() ?: @{},
         @"nativeSettingsMutationExecutor": [[NMNativeSettingsMutationExecutor sharedExecutor] diagnosticSnapshot] ?: @{},
         @"nativeMutationPlan": [NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime()) dictionaryRepresentation] ?: @{},
+        @"nativeInvocationAdapter": [NMNativeInvocationAdapter prepareInvocationForPlan:NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime()) host:nil] ?: @{},
         @"settingsProbe": NMNativeSettingsProbeSummary() ?: @{},
         @"settingsModels": NMSettingsModelResolutionSnapshot() ?: @{},
         @"settingsSections": NMSettingsSectionContractSnapshot() ?: @{},
