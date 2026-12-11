@@ -8,6 +8,7 @@
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMSidebarEntry.h"
 #import "Sources/Features/NMInternalAdFilter.h"
+#import "Sources/Features/NMPopupSuppression.h"
 #include <stdlib.h>
 
 
@@ -16,6 +17,7 @@
 - (void)didMoveToWindow {
     %orig;
     NMInternalAdFilterHandleView(self);
+    NMPopupSuppressionHandleView(self);
 }
 %end
 %end
