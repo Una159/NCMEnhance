@@ -43,8 +43,10 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
 @interface NMSettingsDataSource : NSObject
 @property(nonatomic,copy,readonly) NSArray<NMSettingsSection *> *sections;
 @property(nonatomic,copy,readonly) NSString *query;
+@property(nonatomic,assign,readonly) NMFeatureCategory selectedCategory;
 - (void)reload;
 - (void)applySearchQuery:(NSString *)query;
+- (void)applyFeatureCategory:(NMFeatureCategory)category;
 - (NMSettingsSection *)sectionAtIndex:(NSInteger)section;
 - (NMSettingsItem *)itemAtIndexPath:(NSIndexPath *)indexPath;
 @end

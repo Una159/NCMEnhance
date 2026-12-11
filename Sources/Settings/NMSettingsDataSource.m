@@ -49,24 +49,25 @@
 @property(nonatomic,copy,readwrite) NSArray<NMSettingsSection *> *sections;
 @property(nonatomic,copy,readwrite) NSString *query;
 @property(nonatomic,copy) NSArray<NMSettingsSection *> *allSections;
+@property(nonatomic,assign,readwrite) NMFeatureCategory selectedCategory;
 @end
 
 @implementation NMSettingsDataSource
 - (instancetype)init {
     self=[super init];
-    if(self)[self reload];
+    if(self){_selectedCategory=NMFeatureCategoryExperience;[self reload];}
     return self;
 }
 
 - (void)reload {
     NSMutableArray *featureItems=[NSMutableArray array];
     for(NMFeatureDescriptor *feature in NMAllFeatures()) {
-        [featureItems addObject:[NMSettingsItem featureItem:feature]];
+        if(feature.category==self.selectedCategory)[featureItems addObject:[NMSettingsItem featureItem:feature]];
     }
 
     NMSettingsSection *experience=[[NMSettingsSection alloc]
         initWithIdentifier:@"experience"
-        title:@"体验优化"
+        title:NMFeatureCategoryTitle(self.selectedCategory)
         footer:@"功能按宿主能力启用；不会修改会员、支付、账号或内容权限。"
         items:featureItems];
 
@@ -101,6 +102,11 @@
 
     self.allSections=@[experience,statistics,engineering,about];
     [self applySearchQuery:self.query ?: @""];
+}
+
+- (void)applyFeatureCategory:(NMFeatureCategory)category {
+    self.selectedCategory=category;
+    [self reload];
 }
 
 - (void)applySearchQuery:(NSString *)query {
