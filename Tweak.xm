@@ -99,6 +99,62 @@ static void NMQueueLaunchSkip(UIView *view) {
     });
 }
 
+static char NMMenuEntryKey;
+
+static BOOL NMViewContainsText(UIView *view, NSString *text) {
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) return YES;
+    if ([view isKindOfClass:UIButton.class]) {
+        UIButton *button = (UIButton *)view;
+        if ([button.currentTitle isEqualToString:text] || [button.titleLabel.text isEqualToString:text]) return YES;
+    }
+    for (UIView *subview in view.subviews) if (NMViewContainsText(subview, text)) return YES;
+    return NO;
+}
+
+static void NMShowSettings(UIViewController *host) {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"NCMEnhance"
+        message:@"插件已加载\n开屏体验优化：已启用"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:nil]];
+    [host presentViewController:alert animated:YES completion:nil];
+}
+
+static void NMTryInstallMenuEntry(UIViewController *controller) {
+    UIView *root = controller.view;
+    if (!root.window || objc_getAssociatedObject(root, &NMMenuEntryKey)) return;
+    if (!NMViewContainsText(root, @"经典模式") || !NMViewContainsText(root, @"设置")) return;
+
+    UIButton *entry = [UIButton buttonWithType:UIButtonTypeSystem];
+    entry.translatesAutoresizingMaskIntoConstraints = NO;
+    entry.layer.cornerRadius = 12.0;
+    entry.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    [entry setTitle:@"NCMEnhance" forState:UIControlStateNormal];
+    [entry setTitleColor:[UIColor labelColor] forState:UIControlStateNormal];
+    entry.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    [entry addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        NMShowSettings(controller);
+    }] forControlEvents:UIControlEventTouchUpInside];
+
+    [root addSubview:entry];
+    [NSLayoutConstraint activateConstraints:@[
+        [entry.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:30],
+        [entry.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-30],
+        [entry.bottomAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.bottomAnchor constant:-8],
+        [entry.heightAnchor constraintEqualToConstant:48]
+    ]];
+    objc_setAssociatedObject(root, &NMMenuEntryKey, entry, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSLog(@"[NCMEnhance] sidebar entry installed in %@", NSStringFromClass(controller.class));
+}
+
+%group NMMenuEntry
+%hook UIViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    NMTryInstallMenuEntry(self);
+}
+%end
+%end
+
 %group NMLaunchSkip
 %hook NMLaunchAdSubBaseView
 - (void)layoutSubviews {
@@ -136,6 +192,7 @@ static void NMQueueLaunchSkip(UIView *view) {
 
         NSLog(@"[NCMEnhance] loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
         NSLog(@"[NCMEnhance] host class probe present=%@ missing=%@", present, missing);
+        %init(NMMenuEntry);
         Class launchView = NSClassFromString(@"NMLaunchAdSubBaseView");
         if (launchView && [launchView isSubclassOfClass:UIView.class] &&
             NMMethodMatches(launchView, @selector(layoutSubviews), "v", 2) &&
