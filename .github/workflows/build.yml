@@ -33,13 +33,31 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
       - name: Build rootless package
         run: make package FINALPACKAGE=1
+      - name: Export injectable bundle
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/inject
+          DYLIB="$(find .theos -type f -name 'NeteaseCloudMusicTweak.dylib' -print -quit)"
+          test -n "$DYLIB"
+          cp "$DYLIB" artifacts/inject/NCMEnhance.dylib
+          cp NeteaseCloudMusicTweak.plist artifacts/inject/NCMEnhance.plist
+          file artifacts/inject/NCMEnhance.dylib
+          ldid -e artifacts/inject/NCMEnhance.dylib >/dev/null
       - name: Build isolated NaiWa prototype
         run: make -C experimental/NaiWa package FINALPACKAGE=1
-      - name: Upload packages
+      - name: Upload install packages
         uses: actions/upload-artifact@v4
         with:
           name: NCMEnhance-rootless
           path: |
             packages/*.deb
             experimental/NaiWa/packages/*.deb
+          if-no-files-found: error
+      - name: Upload injectable dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: NCMEnhance-injectable
+          path: |
+            artifacts/inject/NCMEnhance.dylib
+            artifacts/inject/NCMEnhance.plist
           if-no-files-found: error
