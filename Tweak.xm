@@ -5,12 +5,25 @@
 #import "Sources/Core/NMRuntimeScanner.h"
 #import "Sources/Core/NMHostEnvironment.h"
 #import "Sources/Core/NMCompatibility.h"
+#import "Sources/Core/NMSettingsProbe.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMSidebarEntry.h"
 #import "Sources/Features/NMInternalAdFilter.h"
 #import "Sources/Features/NMPopupSuppression.h"
 #include <stdlib.h>
 
+
+%group NMSettingsProbe
+%hook BNSettingFrameView
+- (void)didMoveToWindow { %orig; NMSettingsProbeRecordView((UIView *)self, @"didMoveToWindow"); }
+%end
+%hook SettingFrameView
+- (void)didMoveToWindow { %orig; NMSettingsProbeRecordView((UIView *)self, @"didMoveToWindow"); }
+%end
+%hook MeNaviBar
+- (void)didMoveToWindow { %orig; NMSettingsProbeRecordView((UIView *)self, @"didMoveToWindow"); }
+%end
+%end
 
 %group NMInternalAdFilter
 %hook UIView
@@ -46,6 +59,7 @@
         NMDiagnosticLog(@"diagnostic log=%@", [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"]);
         NMLogHostEnvironment();
         NMCompatibilityLogSnapshot();
+        %init(NMSettingsProbe);
         %init(NMInternalAdFilter);
         %init(NMMenuEntry);
         if (NMLaunchAdCanInstall()) {
