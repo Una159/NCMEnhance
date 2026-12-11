@@ -3,6 +3,8 @@
 #import "../Core/NMSettingsContractRegistry.h"
 #import "../Core/NMRuntimeFingerprint.h"
 #import "../Core/NMEventStore.h"
+#import "../Core/NMNativeMutationPlan.h"
+#import "../Core/NMNativeInvocationGuard.h"
 @interface NMNativeSettingsMutationExecutor() @property(nonatomic,copy) NSDictionary *lastAttempt; @end
 @implementation NMNativeSettingsMutationExecutor
 + (instancetype)sharedExecutor{static id x;static dispatch_once_t once;dispatch_once(&once,^{x=[self new];});return x;}
@@ -11,6 +13,11 @@
  NSMutableDictionary *attempt=[NSMutableDictionary dictionary];attempt[@"fingerprint"]=NMRuntimeFingerprintIdentifier()?:@"";attempt[@"profile"]=profile?[profile dictionaryRepresentation]:@{};
  if(!profile.verified){attempt[@"result"]=@"rejected";attempt[@"reason"]=@"no verified runtime-scoped contract profile";self.lastAttempt=attempt;return NO;}
  if(![profile.fingerprint isEqualToString:NMRuntimeFingerprintIdentifier()]){attempt[@"result"]=@"rejected";attempt[@"reason"]=@"contract fingerprint mismatch";self.lastAttempt=attempt;return NO;}
+ NMNativeMutationPlan *plan=NMBuildNativeMutationPlan(profile);
+ attempt[@"plan"]=[plan dictionaryRepresentation];
+ NSDictionary *initGuard=[NMNativeInvocationGuard validateClass:profile.cellClass selector:profile.initializerSelector expectedObjectArguments:NSMakeRange(0,3) requireObjectReturn:YES];
+ attempt[@"initializerGuard"]=initGuard;
+ if(plan.state!=NMNativeMutationPlanStateExecutable || ![initGuard[@"safe"] boolValue]){attempt[@"result"]=@"rejected";attempt[@"reason"]=@"mutation plan failed ABI/runtime validation";self.lastAttempt=attempt;NMRecordSettingsBridgeEvidence(@"mutation.plan",NSStringFromClass(host.class),profile.sectionMutationSelector,@"",attempt);return NO;}
  // The transaction layer is now executable, but the actual selector invocation
  // remains fail-closed until device evidence identifies the exact model object
  // constructor and section mutation argument ownership.
