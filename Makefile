@@ -24,6 +24,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMSettingsContractValidator.m \
     Sources/Core/NMSettingsModelResolver.m \
     Sources/Core/NMSettingsSectionContract.m \
+    Sources/Core/NMSettingsReadiness.m \
     Sources/Core/NMSettingsRuntimeInventory.m \
     Sources/Features/NMLaunchAd.m \
     Sources/Features/NMInternalAdFilter.m \
