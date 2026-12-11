@@ -4,6 +4,8 @@
 #import "NMFeatureRegistry.h"
 #import "NMRuntimeIntrospection.h"
 #import "NMEventStore.h"
+#import "NMExperienceSurfacePolicy.h"
+#import "NMExperienceSuppressionStats.h"
 #import "NMSelfCheck.h"
 #import "NMHostLifecycleMonitor.h"
 #import "NMCompatibilityReport.h"
@@ -103,7 +105,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @6,
+        @"schema": @7,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -116,6 +118,8 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         },
         @"classes": self.classStates ?: @{},
         @"features": self.featureStates ?: @{},
+        @"experiencePolicy": NMExperienceSurfacePolicySnapshot() ?: @{},
+        @"experienceSuppression": NMExperienceSuppressionStatistics() ?: @{},
         @"compatibility": NMCompatibilityMatrixSnapshot(),
         @"compatibilityReport": [[NMCompatibilityReport capture] dictionaryRepresentation] ?: @{},
         @"settingsContracts": NMSettingsContractSnapshot() ?: @{},
