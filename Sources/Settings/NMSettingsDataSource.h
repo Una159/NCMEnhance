@@ -10,6 +10,8 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindSettingsProbe,
     NMSettingsItemKindLifecycle,
     NMSettingsItemKindBridgeEvidence,
+    NMSettingsItemKindContractVerification,
+    NMSettingsItemKindExportNativeVerification,
     NMSettingsItemKindEventLog,
     NMSettingsItemKindExportJSON,
     NMSettingsItemKindExportReport,

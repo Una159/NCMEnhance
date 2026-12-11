@@ -8,6 +8,8 @@
 #import "NMSettingsProbeViewController.h"
 #import "NMHostLifecycleViewController.h"
 #import "NMBridgeEvidenceViewController.h"
+#import "NMContractVerificationViewController.h"
+#import "../Core/NMNativeSettingsVerificationReport.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
@@ -79,6 +81,8 @@
         }
         case NMSettingsItemKindLifecycle:controller=[[NMHostLifecycleViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindBridgeEvidence:controller=[[NMBridgeEvidenceViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindContractVerification:controller=[[NMContractVerificationViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
+        case NMSettingsItemKindExportNativeVerification:{NSError *error=nil;NSString *path=NMWriteNativeSettingsMinimalVerificationReport(&error);if(path.length){UIActivityViewController *a=[[UIActivityViewController alloc]initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];if(a.popoverPresentationController){a.popoverPresentationController.sourceView=self.view;a.popoverPresentationController.sourceRect=self.view.bounds;}[self presentViewController:a animated:YES completion:nil];}return;}
         case NMSettingsItemKindEventLog:controller=[[NMEventLogViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
         case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;

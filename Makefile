@@ -42,6 +42,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMSettingsActionContract.m \
     Sources/Core/NMSettingsContractCandidate.m \
     Sources/Core/NMDeviceContractVerification.m \
+    Sources/Core/NMNativeSettingsVerificationReport.m \
     Sources/Features/NMLaunchAd.m \
     Sources/Features/NMInternalAdFilter.m \
     Sources/Features/NMPopupSuppression.m \
@@ -61,6 +62,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMSettingsProbeViewController.m \
     Sources/Settings/NMHostLifecycleViewController.m \
     Sources/Settings/NMBridgeEvidenceViewController.m \
+    Sources/Settings/NMContractVerificationViewController.m \
     Sources/Settings/NMEnhanceSettingsController.m
 
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall
