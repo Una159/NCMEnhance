@@ -1,4 +1,4 @@
-name: Build iOS tweak
+name: Build NCMEnhance
 on:
   push:
     branches: [main]
@@ -18,7 +18,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, plistlib
           p = pathlib.Path('.')
-          assert json.loads((p/'MobileCompiler.json').read_text())['name'] == 'NeteaseCloudMusicTweak'
+          assert json.loads((p/'MobileCompiler.json').read_text())['name'] == 'NCMEnhance'
           for f in ('NeteaseCloudMusicTweak.plist', 'LocalLogosTest.plist'):
               assert plistlib.loads((p/f).read_bytes())['Filter']['Bundles'] == ['com.netease.cloudmusic']
           assert (p/'Tweak.xm').is_file()
@@ -38,7 +38,7 @@ jobs:
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: NeteaseCloudMusicTweak-rootless
+          name: NCMEnhance-rootless
           path: |
             packages/*.deb
             experimental/NaiWa/packages/*.deb
