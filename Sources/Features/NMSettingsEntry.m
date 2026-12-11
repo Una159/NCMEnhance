@@ -1,21 +1,38 @@
 #import "NMSettingsEntry.h"
+#import "NMSettingsHostAdapter.h"
 #import "../Settings/NMEnhanceSettingsController.h"
 #import "../Core/NMDiagnostics.h"
-#import <objc/runtime.h>
 
-static char kNMSettingsEntryInstalledKey;
+void NMSettingsEntryOpen(UIViewController *host) {
+    if (!host) return;
 
-void NMSettingsEntryOpen(UIViewController *host){
-    if(!host)return;
-    NMEnhanceSettingsController *controller=[[NMEnhanceSettingsController alloc]initWithStyle:UITableViewStyleInsetGrouped];
-    UINavigationController *navigation=host.navigationController;
-    if(navigation){[navigation pushViewController:controller animated:YES];return;}
-    UINavigationController *wrapper=[[UINavigationController alloc]initWithRootViewController:controller];
+    NMEnhanceSettingsController *controller =
+        [[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+
+    UINavigationController *navigation = host.navigationController;
+    if (navigation) {
+        [navigation pushViewController:controller animated:YES];
+        return;
+    }
+
+    UINavigationController *wrapper =
+        [[UINavigationController alloc] initWithRootViewController:controller];
+    wrapper.modalPresentationStyle = UIModalPresentationPageSheet;
     [host presentViewController:wrapper animated:YES completion:nil];
 }
 
-void NMSettingsEntryAttach(UIViewController *host){
-    if(!host||!host.view.window||objc_getAssociatedObject(host,&kNMSettingsEntryInstalledKey))return;
-    objc_setAssociatedObject(host,&kNMSettingsEntryInstalledKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NMDiagnosticLog(@"BNUser settings host ready class=%@; native entry bridge pending",NSStringFromClass(host.class));
+void NMSettingsEntryAttach(UIViewController *host) {
+    if (!host || !host.viewIfLoaded.window) return;
+
+    NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter adapterForHost:host];
+    if (![adapter isSupportedHost] || [adapter isAttached]) return;
+
+    [adapter markAttached];
+    NMDiagnosticLog(@"settings host attached class=%@ details=%@",
+                    NSStringFromClass(host.class),
+                    [adapter diagnosticDictionary]);
+
+    // Native SettingArrowCell insertion is intentionally kept separate from
+    // host discovery. We only mark a verified host here; the model bridge can
+    // be enabled once its initializer/section assembly contract is confirmed.
 }

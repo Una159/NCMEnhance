@@ -1,16 +1,188 @@
 #import "NMEnhanceSettingsController.h"
+#import "NMSettingsDataSource.h"
+#import "NMDiagnosticsViewController.h"
+#import "../Core/NMFeatureRegistry.h"
+#import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
-#import "../Core/NMPreferences.h"
-typedef NS_ENUM(NSInteger,NMSettingsRow){NMSettingsRowLaunch=0,NMSettingsRowAds,NMSettingsRowPopups};
+
+@interface NMEnhanceSettingsController () <UISearchResultsUpdating>
+@property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
+@property(nonatomic,strong) UISearchController *settingsSearchController;
+@end
+
 @implementation NMEnhanceSettingsController
-- (void)viewDidLoad{[super viewDidLoad];self.title=@"NCMEnhance";self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;}
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return 2;}
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return section==0?3:1;}
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return section==0?@"体验优化":@"工程诊断";}
-- (NSString *)keyForRow:(NSInteger)row{if(row==NMSettingsRowLaunch)return NMPreferenceAutoSkipLaunchAd;if(row==NMSettingsRowAds)return NMPreferenceInternalAdFilter;return NMPreferencePopupSuppression;}
-- (NSString *)titleForRow:(NSInteger)row{if(row==NMSettingsRowLaunch)return @"自动跳过开屏广告";if(row==NMSettingsRowAds)return @"内部广告组件清理";return @"干扰弹窗清理";}
-- (NSString *)detailForRow:(NSInteger)row{if(row==NMSettingsRowLaunch)return @"调用已验证的网易云原生跳过逻辑";if(row==NMSettingsRowAds)return @"仅过滤已确认的广告视图类";return @"仅抑制已确认的营销与功能引导弹窗";}
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath{UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"NCMEnhanceCell"];if(!cell)cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"NCMEnhanceCell"];cell.accessoryView=nil;cell.accessoryType=UITableViewCellAccessoryNone;if(indexPath.section==0){cell.textLabel.text=[self titleForRow:indexPath.row];cell.detailTextLabel.text=[self detailForRow:indexPath.row];UISwitch *toggle=[UISwitch new];toggle.tag=indexPath.row;toggle.on=NMPreferenceBool([self keyForRow:indexPath.row],YES);[toggle addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;}else{cell.textLabel.text=@"运行诊断";cell.detailTextLabel.text=@"记录宿主版本、兼容性与已命中的组件";cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}return cell;}
-- (void)toggleChanged:(UISwitch *)sender{NSString *key=[self keyForRow:sender.tag];NMSetPreferenceBool(key,sender.on);NMDiagnosticLog(@"preference changed key=%@ enabled=%d",key,sender.on);}
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath{[tableView deselectRowAtIndexPath:indexPath animated:YES];if(indexPath.section==1){UIAlertController *a=[UIAlertController alertControllerWithTitle:@"NCMEnhance" message:@"诊断日志已启用。运行信息会记录到 NCMEnhance-diagnostic.log。" preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:nil]];[self presentViewController:a animated:YES completion:nil];}}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"NCMEnhance";
+    self.settingsDataSource = [NMSettingsDataSource new];
+    self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [self configureSearch];
+}
+
+- (void)configureSearch {
+    UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
+    search.obscuresBackgroundDuringPresentation = NO;
+    search.searchResultsUpdater = self;
+    search.searchBar.placeholder = @"搜索功能";
+    self.settingsSearchController = search;
+    self.navigationItem.searchController = search;
+    self.navigationItem.hidesSearchBarWhenScrolling = YES;
+    self.definesPresentationContext = YES;
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
+    [self.settingsDataSource applySearchQuery:searchController.searchBar.text ?: @""];
+    [self.tableView reloadData];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return self.settingsDataSource.sections.count;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return [self.settingsDataSource sectionAtIndex:section].items.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return [self.settingsDataSource sectionAtIndex:section].title;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return [self.settingsDataSource sectionAtIndex:section].footer;
+}
+
+- (UITableViewCell *)featureCellForTableView:(UITableView *)tableView item:(NMSettingsItem *)item {
+    static NSString *identifier = @"NMFeatureCell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
+
+    NMFeatureDescriptor *feature = item.feature;
+    cell.textLabel.text = item.title;
+    cell.detailTextLabel.text = item.detail;
+    cell.detailTextLabel.numberOfLines = 2;
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+
+    UISwitch *toggle = [UISwitch new];
+    toggle.on = NMFeatureIsEnabled(feature);
+    toggle.enabled = feature.availability != NMFeatureAvailabilityUnavailable;
+    toggle.accessibilityIdentifier = feature.identifier;
+    [toggle addTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView = toggle;
+
+    if (feature.availability == NMFeatureAvailabilityUnavailable) {
+        cell.textLabel.textColor = UIColor.secondaryLabelColor;
+        cell.detailTextLabel.textColor = UIColor.tertiaryLabelColor;
+    } else {
+        cell.textLabel.textColor = UIColor.labelColor;
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    }
+    return cell;
+}
+
+- (UITableViewCell *)actionCellForTableView:(UITableView *)tableView item:(NMSettingsItem *)item {
+    static NSString *identifier = @"NMActionCell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
+    cell.textLabel.text = item.title;
+    cell.detailTextLabel.text = item.detail;
+    cell.detailTextLabel.numberOfLines = 2;
+    cell.textLabel.textColor = UIColor.labelColor;
+    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NMSettingsItem *item = [self.settingsDataSource itemAtIndexPath:indexPath];
+    if (item.kind == NMSettingsItemKindFeature) {
+        return [self featureCellForTableView:tableView item:item];
+    }
+    return [self actionCellForTableView:tableView item:item];
+}
+
+- (void)featureSwitchChanged:(UISwitch *)sender {
+    NMFeatureDescriptor *feature = NMFeatureWithIdentifier(sender.accessibilityIdentifier);
+    if (!feature) return;
+    NMSetFeatureEnabled(feature, sender.on);
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NMSettingsItem *item = [self.settingsDataSource itemAtIndexPath:indexPath];
+    switch (item.kind) {
+        case NMSettingsItemKindFeature:
+            break;
+        case NMSettingsItemKindDiagnostics:
+            [self openDiagnostics];
+            break;
+        case NMSettingsItemKindExportJSON:
+            [self exportJSON];
+            break;
+        case NMSettingsItemKindExportReport:
+            [self exportReport];
+            break;
+        case NMSettingsItemKindAbout:
+            [self showAbout];
+            break;
+    }
+}
+
+- (void)openDiagnostics {
+    NMDiagnosticsViewController *controller =
+        [[NMDiagnosticsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    [self.navigationController pushViewController:controller animated:YES];
+}
+
+- (void)exportJSON {
+    NSError *error = nil;
+    NSString *path = NMDiagnosticWriteSnapshot([NMDiagnosticSnapshot capture], &error);
+    [self presentExportAtPath:path error:error];
+}
+
+- (void)exportReport {
+    NSError *error = nil;
+    NSString *path = NMDiagnosticWriteCombinedReport([NMDiagnosticSnapshot capture], &error);
+    [self presentExportAtPath:path error:error];
+}
+
+- (void)presentExportAtPath:(NSString *)path error:(NSError *)error {
+    if (path.length == 0) {
+        NSString *message = error.localizedDescription ?: @"无法生成诊断文件";
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"导出失败"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+
+    NSURL *url = [NSURL fileURLWithPath:path];
+    UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[url]
+                                                                          applicationActivities:nil];
+    if (activity.popoverPresentationController) {
+        activity.popoverPresentationController.sourceView = self.view;
+        activity.popoverPresentationController.sourceRect =
+            CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    }
+    [self presentViewController:activity animated:YES completion:nil];
+    NMDiagnosticLog(@"diagnostic export path=%@", path);
+}
+
+- (void)showAbout {
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary ?: @{};
+    NSString *hostVersion = [info[@"CFBundleShortVersionString"] description] ?: @"unknown";
+    NSString *message = [NSString stringWithFormat:
+        @"网易云音乐 %@\n\nNCMEnhance 采用模块化运行时适配。功能状态以当前宿主版本实际可用性为准。",
+        hostVersion];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"NCMEnhance"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
 @end

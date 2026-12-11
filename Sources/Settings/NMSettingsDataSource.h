@@ -1,0 +1,39 @@
+#import <Foundation/Foundation.h>
+#import "../Core/NMFeatureRegistry.h"
+
+typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
+    NMSettingsItemKindFeature = 0,
+    NMSettingsItemKindDiagnostics,
+    NMSettingsItemKindExportJSON,
+    NMSettingsItemKindExportReport,
+    NMSettingsItemKindAbout,
+};
+
+@interface NMSettingsItem : NSObject
+@property(nonatomic,assign,readonly) NMSettingsItemKind kind;
+@property(nonatomic,copy,readonly) NSString *title;
+@property(nonatomic,copy,readonly) NSString *detail;
+@property(nonatomic,strong,readonly) NMFeatureDescriptor *feature;
++ (instancetype)featureItem:(NMFeatureDescriptor *)feature;
++ (instancetype)actionItem:(NMSettingsItemKind)kind title:(NSString *)title detail:(NSString *)detail;
+@end
+
+@interface NMSettingsSection : NSObject
+@property(nonatomic,copy,readonly) NSString *identifier;
+@property(nonatomic,copy,readonly) NSString *title;
+@property(nonatomic,copy,readonly) NSString *footer;
+@property(nonatomic,copy,readonly) NSArray<NMSettingsItem *> *items;
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                             title:(NSString *)title
+                            footer:(NSString *)footer
+                             items:(NSArray<NMSettingsItem *> *)items;
+@end
+
+@interface NMSettingsDataSource : NSObject
+@property(nonatomic,copy,readonly) NSArray<NMSettingsSection *> *sections;
+@property(nonatomic,copy,readonly) NSString *query;
+- (void)reload;
+- (void)applySearchQuery:(NSString *)query;
+- (NMSettingsSection *)sectionAtIndex:(NSInteger)section;
+- (NMSettingsItem *)itemAtIndexPath:(NSIndexPath *)indexPath;
+@end
