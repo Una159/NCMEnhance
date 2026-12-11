@@ -5,7 +5,7 @@ THEOS_PACKAGE_SCHEME ?= rootless
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = NeteaseCloudMusicTweak
-NeteaseCloudMusicTweak_FILES = Tweak.xm Sources/Core/NMDiagnostics.m Sources/Core/NMRuntimeScanner.m Sources/Core/NMHostEnvironment.m Sources/Features/NMLaunchAd.m Sources/Features/NMSidebarEntry.m
+NeteaseCloudMusicTweak_FILES = Tweak.xm Sources/Core/NMDiagnostics.m Sources/Core/NMRuntimeScanner.m Sources/Core/NMHostEnvironment.m Sources/Core/NMCompatibility.m Sources/Features/NMLaunchAd.m Sources/Features/NMSidebarEntry.m
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall
 NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit
 
