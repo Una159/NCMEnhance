@@ -3,6 +3,7 @@
 #import "../Core/NMPreferences.h"
 #import "../Core/NMExperienceSurfacePolicy.h"
 #import "../Core/NMExperienceSuppressionStats.h"
+#import "../Core/NMExperienceSuppressionEngine.h"
 #import <objc/runtime.h>
 
 static NSSet<NSString *> *NMInternalAdViewClasses(void) {
@@ -41,12 +42,7 @@ static NSSet<NSString *> *NMInternalAdViewClasses(void) {
 
 void NMInternalAdFilterHandleView(UIView *view) {
     if (!view || !view.window || !NMPreferenceBool(NMPreferenceInternalAdFilter, YES)) return;
-    NSString *name = NSStringFromClass(view.class);
-    NMExperienceSurfaceDecision *decision=NMEvaluateExperienceSurfaceClass(name);
-    if (![NMInternalAdViewClasses() containsObject:name] || !decision.suppress) return;
-    view.hidden = YES;
-    view.userInteractionEnabled = NO;
-    NMRecordExperienceSuppression(@"internal_ads",name);
-    NMRecordExperienceSurfaceDecision(decision);
-    NMDiagnosticLog(@"internal ad view hidden class=%@", name);
+    if ([[NMExperienceSuppressionEngine sharedEngine] suppressView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseWindowAttach]) {
+        NMDiagnosticLog(@"internal ad lifecycle suppression class=%@", NSStringFromClass(view.class));
+    }
 }

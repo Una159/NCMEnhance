@@ -3,6 +3,7 @@
 #import "../Core/NMPreferences.h"
 #import "../Core/NMExperienceSurfacePolicy.h"
 #import "../Core/NMExperienceSuppressionStats.h"
+#import "../Core/NMExperienceSuppressionEngine.h"
 
 static NSSet<NSString *> *NMSuppressedPopupClasses(void) {
     static NSSet<NSString *> *classes;
@@ -31,12 +32,7 @@ static NSSet<NSString *> *NMSuppressedPopupClasses(void) {
 
 void NMPopupSuppressionHandleView(UIView *view) {
     if (!view || !view.window || !NMPreferenceBool(NMPreferencePopupSuppression, YES)) return;
-    NSString *name = NSStringFromClass(view.class);
-    NMExperienceSurfaceDecision *decision=NMEvaluateExperienceSurfaceClass(name);
-    if (![NMSuppressedPopupClasses() containsObject:name] || !decision.suppress) return;
-    view.hidden = YES;
-    view.userInteractionEnabled = NO;
-    NMRecordExperienceSuppression(@"popup_suppression",name);
-    NMRecordExperienceSurfaceDecision(decision);
-    NMDiagnosticLog(@"nuisance popup suppressed class=%@", name);
+    if ([[NMExperienceSuppressionEngine sharedEngine] suppressView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseWindowAttach]) {
+        NMDiagnosticLog(@"nuisance popup lifecycle suppression class=%@", NSStringFromClass(view.class));
+    }
 }
