@@ -23,7 +23,7 @@
 %end
 
 %group NMNativeSettingsEntry
-%hook SettingViewController
+%hook BNUser_SettingViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     NMSettingsEntryAttach((UIViewController *)self);
@@ -47,8 +47,10 @@
         NMLogHostEnvironment();
         NMCompatibilityLogSnapshot();
         %init(NMInternalAdFilter);
-        if (NSClassFromString(@"BNUser.SettingViewController") || NSClassFromString(@"SettingViewController")) {
-            %init(NMNativeSettingsEntry);
+        Class settingsClass = NSClassFromString(@"BNUser.SettingViewController");
+        if (!settingsClass) settingsClass = NSClassFromString(@"_TtC6BNUser21SettingViewController");
+        if (settingsClass) {
+            %init(NMNativeSettingsEntry, BNUser_SettingViewController = settingsClass);
             NMDiagnosticLog(@"native settings host hook installed");
         }
         if (NMLaunchAdCanInstall()) {
