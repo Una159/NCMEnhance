@@ -32,6 +32,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMRuntimeFingerprint.m \
     Sources/Core/NMSettingsContractRegistry.m \
     Sources/Core/NMRuntimeCompatibilityBaseline.m \
+    Sources/Core/NMNativeSettingsTransaction.m \
     Sources/Features/NMLaunchAd.m \
     Sources/Features/NMInternalAdFilter.m \
     Sources/Features/NMPopupSuppression.m \
@@ -39,6 +40,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Features/NMSettingsHostAdapter.m \
     Sources/Features/NMNativeSettingsProbe.m \
     Sources/Features/NMNativeSettingsBridge.m \
+    Sources/Features/NMNativeSettingsMutationExecutor.m \
     Sources/Features/NMNativeSettingsBridgeEvidence.m \
     Sources/Settings/NMSettingsDataSource.m \
     Sources/Settings/NMDiagnosticsViewController.m \

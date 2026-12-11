@@ -16,6 +16,8 @@
 #import "NMRuntimeFingerprint.h"
 #import "NMSettingsContractRegistry.h"
 #import "NMRuntimeCompatibilityBaseline.h"
+#import "NMNativeSettingsTransaction.h"
+#import "../Features/NMNativeSettingsMutationExecutor.h"
 #import "../Features/NMNativeSettingsBridge.h"
 #import "../Features/NMNativeSettingsBridgeEvidence.h"
 #import "../Features/NMNativeSettingsProbe.h"
@@ -105,7 +107,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @7,
+        @"schema": @8,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -129,6 +131,8 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"runtimeFingerprint": [[NMCaptureRuntimeFingerprint() dictionaryRepresentation] copy] ?: @{},
         @"settingsContractRegistry": NMSettingsContractRegistrySnapshot() ?: @{},
         @"runtimeCompatibilityBaseline": NMRuntimeCompatibilityBaselineSnapshot() ?: @{},
+        @"nativeSettingsTransactions": NMNativeSettingsTransactionSummary() ?: @{},
+        @"nativeSettingsMutationExecutor": [[NMNativeSettingsMutationExecutor sharedExecutor] diagnosticSnapshot] ?: @{},
         @"settingsProbe": NMNativeSettingsProbeSummary() ?: @{},
         @"settingsModels": NMSettingsModelResolutionSnapshot() ?: @{},
         @"settingsSections": NMSettingsSectionContractSnapshot() ?: @{},

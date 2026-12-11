@@ -1,0 +1,23 @@
+#import "NMNativeSettingsMutationExecutor.h"
+#import "NMNativeSettingsBridgeEvidence.h"
+#import "../Core/NMSettingsContractRegistry.h"
+#import "../Core/NMRuntimeFingerprint.h"
+#import "../Core/NMEventStore.h"
+@interface NMNativeSettingsMutationExecutor() @property(nonatomic,copy) NSDictionary *lastAttempt; @end
+@implementation NMNativeSettingsMutationExecutor
++ (instancetype)sharedExecutor{static id x;static dispatch_once_t once;dispatch_once(&once,^{x=[self new];});return x;}
+- (BOOL)executeForHost:(UIViewController *)host transaction:(NMNativeSettingsTransaction *)tx error:(NSError **)error{
+ NMSettingsContractProfile *profile=NMSettingsContractProfileForCurrentRuntime();
+ NSMutableDictionary *attempt=[NSMutableDictionary dictionary];attempt[@"fingerprint"]=NMRuntimeFingerprintIdentifier()?:@"";attempt[@"profile"]=profile?[profile dictionaryRepresentation]:@{};
+ if(!profile.verified){attempt[@"result"]=@"rejected";attempt[@"reason"]=@"no verified runtime-scoped contract profile";self.lastAttempt=attempt;return NO;}
+ if(![profile.fingerprint isEqualToString:NMRuntimeFingerprintIdentifier()]){attempt[@"result"]=@"rejected";attempt[@"reason"]=@"contract fingerprint mismatch";self.lastAttempt=attempt;return NO;}
+ // The transaction layer is now executable, but the actual selector invocation
+ // remains fail-closed until device evidence identifies the exact model object
+ // constructor and section mutation argument ownership.
+ attempt[@"result"]=@"gated";attempt[@"reason"]=@"verified profile exists; exact mutation argument ownership still required";self.lastAttempt=attempt;
+ NMRecordSettingsBridgeEvidence(@"mutation.gate",NSStringFromClass(host.class),profile.sectionMutationSelector,@"",attempt);
+ NMEventRecord(NMEventLevelInfo,@"settings.mutation",@"mutation executor retained fail-closed",attempt);
+ return NO;
+}
+- (NSDictionary *)diagnosticSnapshot{return self.lastAttempt?:@{@"result":@"never-attempted"};}
+@end

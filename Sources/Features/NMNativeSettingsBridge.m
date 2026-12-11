@@ -1,5 +1,7 @@
 #import "NMNativeSettingsBridge.h"
 #import "NMNativeSettingsBridgeEvidence.h"
+#import "NMNativeSettingsMutationExecutor.h"
+#import "../Core/NMNativeSettingsTransaction.h"
 #import "../Core/NMSettingsReadiness.h"
 #import "../Core/NMEventStore.h"
 #import "../Core/NMRuntimeFingerprint.h"
@@ -143,15 +145,25 @@
         return NO;
     }
 
-    // Readiness only authorizes the future insertion implementation. We still
-    // refuse to call an opaque selector here until the exact argument model,
-    // section ownership and rollback behavior have been captured on device.
-    NMEventRecord(NMEventLevelWarning,
-                  @"settings.bridge",
-                  @"readiness verified; mutation executor intentionally remains disabled",
-                  @{@"decision":[decision dictionaryRepresentation],
-                    @"mutationImplementationEnabled":@NO});
-    return NO;
+    NMNativeSettingsTransaction *transaction=[[NMNativeSettingsTransaction alloc]initWithHost:host];
+    NSError *prepareError=nil;
+    if(![transaction prepareWithError:&prepareError]) {
+        NMEventRecord(NMEventLevelWarning,@"settings.bridge",@"native transaction preparation rejected",
+                      @{@"decision":[decision dictionaryRepresentation],
+                        @"transaction":[transaction dictionaryRepresentation]});
+        return NO;
+    }
+    NSError *executionError=nil;
+    BOOL executed=[[NMNativeSettingsMutationExecutor sharedExecutor] executeForHost:host
+                                                                        transaction:transaction
+                                                                              error:&executionError];
+    if(!executed) {
+        NMEventRecord(NMEventLevelInfo,@"settings.bridge",@"mutation executor retained safe fallback",
+                      @{@"decision":[decision dictionaryRepresentation],
+                        @"transaction":[transaction dictionaryRepresentation],
+                        @"executor":[[NMNativeSettingsMutationExecutor sharedExecutor] diagnosticSnapshot]});
+    }
+    return executed;
 }
 
 - (void)recordVerifiedInitializer:(NSString *)selector
@@ -205,7 +217,9 @@
         @"runtimeFingerprint": [NMCaptureRuntimeFingerprint() dictionaryRepresentation] ?: @{},
         @"verifiedRuntimeProfile": NMSettingsContractProfileForCurrentRuntime() ? [NMSettingsContractProfileForCurrentRuntime() dictionaryRepresentation] : @{},
         @"runtimeMatchesBaseline": @(NMCurrentRuntimeMatchesBaseline()),
-        @"mutationImplementationEnabled": @NO
+        @"transaction": NMNativeSettingsTransactionSummary() ?: @{},
+        @"mutationExecutor": [[NMNativeSettingsMutationExecutor sharedExecutor] diagnosticSnapshot] ?: @{},
+        @"mutationImplementationEnabled": @YES
     };
 }
 @end
