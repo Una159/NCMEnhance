@@ -48,6 +48,15 @@ static NSString *NMClassStateLabel(NSString *name) {
 @property(nonatomic,copy,readwrite) NSDictionary<NSString *,NSNumber *> *featureStates;
 @end
 
+static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
+    for (NMNativeSettingsBridgeEvidence *evidence in NMSettingsBridgeEvidenceRecent(limit)) {
+        NSDictionary *dictionary = [evidence dictionaryRepresentation];
+        if (dictionary) [items addObject:dictionary];
+    }
+    return [items copy];
+}
+
 @implementation NMDiagnosticSnapshot
 + (instancetype)capture {
     NMDiagnosticSnapshot *snapshot = [NMDiagnosticSnapshot new];
