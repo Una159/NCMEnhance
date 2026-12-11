@@ -74,7 +74,7 @@ static void NMQueueLaunchSkip(UIView *view) {
         objc_getAssociatedObject(view, &NMSkipStateKey)) return;
     objc_setAssociatedObject(view, &NMSkipStateKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakView = view;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIView *strongView = weakView;
         if (!strongView) return;
         // Clear pending state. A later layout can retry if the skip button isn't ready.
@@ -122,7 +122,11 @@ static void NMShowSettings(UIViewController *host) {
 static void NMTryInstallMenuEntry(UIViewController *controller) {
     UIView *root = controller.view;
     if (!root.window || objc_getAssociatedObject(root, &NMMenuEntryKey)) return;
-    if (!NMViewContainsText(root, @"经典模式") || !NMViewContainsText(root, @"设置")) return;
+    BOOL menuLike = NMViewContainsText(root, @"经典模式") && NMViewContainsText(root, @"设置");
+    NSString *className = NSStringFromClass(controller.class).lowercaseString;
+    BOOL classLike = [className containsString:@"setting"] || [className containsString:@"drawer"] ||
+                     [className containsString:@"sidebar"] || [className containsString:@"menu"];
+    if (!menuLike && !classLike) return;
 
     UIButton *entry = [UIButton buttonWithType:UIButtonTypeSystem];
     entry.translatesAutoresizingMaskIntoConstraints = NO;
@@ -139,7 +143,7 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
     [NSLayoutConstraint activateConstraints:@[
         [entry.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:30],
         [entry.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-30],
-        [entry.bottomAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.bottomAnchor constant:-8],
+        [entry.bottomAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.bottomAnchor constant:-64],
         [entry.heightAnchor constraintEqualToConstant:48]
     ]];
     objc_setAssociatedObject(root, &NMMenuEntryKey, entry, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
