@@ -5,7 +5,6 @@
 #import "Sources/Core/NMRuntimeScanner.h"
 #import "Sources/Core/NMHostEnvironment.h"
 #import "Sources/Core/NMCompatibility.h"
-#import "Sources/Core/NMSettingsProbe.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMInternalAdFilter.h"
 #import "Sources/Features/NMSettingsEntry.h"
