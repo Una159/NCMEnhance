@@ -3,6 +3,25 @@
 #import <objc/runtime.h>
 #include <stdlib.h>
 
+static void NMDiagnosticLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    NMDiagnosticLog(@"%@", message);
+    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [NSDate date], message];
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"];
+    NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        [data writeToFile:path atomically:YES];
+    } else {
+        NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+        [handle seekToEndOfFile];
+        [handle writeData:data];
+        [handle closeFile];
+    }
+}
+
 // Adapted from the supplied NeteaseObserver.m. Inspect class metadata only.
 // Avoid the old substring "ad" matching unrelated classes such as Upload.
 static BOOL NMAdCandidate(NSString *name) {
@@ -34,10 +53,10 @@ static void NMScanAdClasses(NSString *phase) {
     free(classes);
     [found sortUsingSelector:@selector(compare:)];
     NSUInteger limit = MIN((NSUInteger)100, found.count);
-    NSLog(@"[NCMEnhance] %@ ad candidate classes: %lu/%lu", phase,
+    NMDiagnosticLog(@"%@ ad candidate classes: %lu/%lu", phase,
           (unsigned long)limit, (unsigned long)found.count);
     for (NSUInteger i = 0; i < limit; i++) {
-        NSLog(@"[NCMEnhance] candidate: %@", found[i]);
+        NMDiagnosticLog(@"candidate: %@", found[i]);
     }
 }
 
@@ -95,7 +114,7 @@ static void NMQueueLaunchSkip(UIView *view) {
         // Mark before invoking the native action to prevent re-entrant layout.
         objc_setAssociatedObject(strongView, &NMSkipStateKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         ((void (*)(id, SEL))objc_msgSend)(strongView, skipSEL);
-        NSLog(@"[NCMEnhance] native launch skip invoked (%@)", NSStringFromClass(cls));
+        NMDiagnosticLog(@"native launch skip invoked (%@)", NSStringFromClass(cls));
     });
 }
 
@@ -126,7 +145,13 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
     NSString *className = NSStringFromClass(controller.class).lowercaseString;
     BOOL classLike = [className containsString:@"setting"] || [className containsString:@"drawer"] ||
                      [className containsString:@"sidebar"] || [className containsString:@"menu"];
-    if (!menuLike && !classLike) return;
+    if (!menuLike && !classLike) {
+        if ([className containsString:@"setting"] || [className containsString:@"menu"]) {
+            NMDiagnosticLog(@"sidebar candidate rejected class=%@ subviews=%lu", NSStringFromClass(controller.class), (unsigned long)root.subviews.count);
+        }
+        return;
+    }
+    NMDiagnosticLog(@"sidebar candidate accepted class=%@ menuLike=%d classLike=%d", NSStringFromClass(controller.class), menuLike, classLike);
 
     UIButton *entry = [UIButton buttonWithType:UIButtonTypeSystem];
     entry.translatesAutoresizingMaskIntoConstraints = NO;
@@ -147,7 +172,7 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
         [entry.heightAnchor constraintEqualToConstant:48]
     ]];
     objc_setAssociatedObject(root, &NMMenuEntryKey, entry, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NSLog(@"[NCMEnhance] sidebar entry installed in %@", NSStringFromClass(controller.class));
+    NMDiagnosticLog(@"sidebar entry installed in %@", NSStringFromClass(controller.class));
 }
 
 %group NMMenuEntry
@@ -194,8 +219,9 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
             [(NSClassFromString(name) ? present : missing) addObject:name];
         }
 
-        NSLog(@"[NCMEnhance] loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
-        NSLog(@"[NCMEnhance] host class probe present=%@ missing=%@", present, missing);
+        NMDiagnosticLog(@"diagnostic log=%@", [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"]);
+        NMDiagnosticLog(@"loaded in %@ %@ (%@)", bundleIdentifier, shortVersion, buildVersion);
+        NMDiagnosticLog(@"host class probe present=%@ missing=%@", present, missing);
         %init(NMMenuEntry);
         Class launchView = NSClassFromString(@"NMLaunchAdSubBaseView");
         if (launchView && [launchView isSubclassOfClass:UIView.class] &&
@@ -204,9 +230,9 @@ static void NMTryInstallMenuEntry(UIViewController *controller) {
             NMMethodMatches(launchView, NSSelectorFromString(@"topRightSkipBtn"), "@", 2) &&
             NMMethodMatches(launchView, NSSelectorFromString(@"delegate"), "@", 2)) {
             %init(NMLaunchSkip);
-            NSLog(@"[NCMEnhance] verified launch skip hook installed");
+            NMDiagnosticLog(@"verified launch skip hook installed");
         } else {
-            NSLog(@"[NCMEnhance] launch skip unavailable; diagnostic fallback");
+            NMDiagnosticLog(@"launch skip unavailable; diagnostic fallback");
         }
         NMScanAdClasses(@"startup");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
