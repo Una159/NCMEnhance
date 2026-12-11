@@ -1,8 +1,6 @@
 #import "NMNativeSettingsBridge.h"
-#import "NMNativeSettingsProbe.h"
 #import "NMNativeSettingsBridgeEvidence.h"
-#import "../Core/NMSettingsContractAnalyzer.h"
-#import "../Core/NMRuntimeIntrospection.h"
+#import "../Core/NMSettingsReadiness.h"
 #import "../Core/NMEventStore.h"
 
 @interface NMNativeSettingsBridgeDecision ()
@@ -14,9 +12,18 @@
 @property(nonatomic,copy,readwrite) NSArray<NSString *> *evidence;
 @property(nonatomic,copy,readwrite) NSArray<NSString *> *blockers;
 @end
+
 @implementation NMNativeSettingsBridgeDecision
 - (NSDictionary *)dictionaryRepresentation {
- return @{@"state":NMNativeSettingsBridgeStateTitle(self.state),@"mayConstructNativeCell":@(self.mayConstructNativeCell),@"mayMutateNativeSections":@(self.mayMutateNativeSections),@"shouldUseFallback":@(self.shouldUseFallback),@"reason":self.reason?:@"",@"evidence":self.evidence?:@[],@"blockers":self.blockers?:@[]};
+    return @{
+        @"state": NMNativeSettingsBridgeStateTitle(self.state),
+        @"mayConstructNativeCell": @(self.mayConstructNativeCell),
+        @"mayMutateNativeSections": @(self.mayMutateNativeSections),
+        @"shouldUseFallback": @(self.shouldUseFallback),
+        @"reason": self.reason ?: @"",
+        @"evidence": self.evidence ?: @[],
+        @"blockers": self.blockers ?: @[]
+    };
 }
 @end
 
@@ -25,72 +32,169 @@
 @property(nonatomic,copy) NSString *verifiedCellClass;
 @property(nonatomic,copy) NSString *verifiedModelClass;
 @property(nonatomic,copy) NSString *verifiedSectionMutationSelector;
-@property(nonatomic,strong) NSDictionary *lastDecision;
+@property(nonatomic,copy) NSDictionary *lastDecision;
+@property(nonatomic,copy) NSDictionary *lastReadiness;
 @end
 
 @implementation NMNativeSettingsBridge
-+ (instancetype)sharedBridge { static id bridge; static dispatch_once_t once; dispatch_once(&once,^{bridge=[self new];}); return bridge; }
 
-- (void)recordContract:(NMSettingsContract *)contract category:(NSString *)category {
- if(!contract.available)return;
- NMRecordSettingsBridgeEvidence(category,contract.resolvedClassName,@"",@"",@{@"risk":NMSettingsContractRiskTitle(contract.risk),@"safeCandidate":@(contract.safeForNativeInsertion),@"initializers":contract.initializers?:@[],@"configurationSelectors":contract.configurationSelectors?:@[]});
- for(NSString *selector in contract.initializers) NMRecordSettingsBridgeEvidence([category stringByAppendingString:@".initializer"],contract.resolvedClassName,selector,@"",@{});
- for(NSString *selector in contract.configurationSelectors) NMRecordSettingsBridgeEvidence([category stringByAppendingString:@".configuration"],contract.resolvedClassName,selector,@"",@{});
++ (instancetype)sharedBridge {
+    static NMNativeSettingsBridge *bridge;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ bridge=[NMNativeSettingsBridge new]; });
+    return bridge;
+}
+
+- (NMNativeSettingsBridgeState)bridgeStateForReadiness:(NMSettingsReadinessState)state {
+    switch(state) {
+        case NMSettingsReadinessStateUnavailable: return NMNativeSettingsBridgeStateUnavailable;
+        case NMSettingsReadinessStateObserving: return NMNativeSettingsBridgeStateObserving;
+        case NMSettingsReadinessStateCandidate: return NMNativeSettingsBridgeStateCandidate;
+        case NMSettingsReadinessStateBlocked: return NMNativeSettingsBridgeStateBlocked;
+        case NMSettingsReadinessStateVerified: return NMNativeSettingsBridgeStateVerified;
+    }
+    return NMNativeSettingsBridgeStateBlocked;
+}
+
+- (NSString *)reasonForReadiness:(NMSettingsReadinessReport *)readiness {
+    if(readiness.readyForNativeInsertion)
+        return @"host, cell, model, section and ABI contracts are explicitly verified";
+    if(readiness.readyForCellConstruction)
+        return @"native cell construction is verified; section mutation remains gated";
+    switch(readiness.state) {
+        case NMSettingsReadinessStateUnavailable:
+            return @"NetEase settings host is unavailable";
+        case NMSettingsReadinessStateBlocked:
+            return @"required NetEase settings runtime evidence is missing";
+        case NMSettingsReadinessStateCandidate:
+            return @"native components are observed but one or more invocation contracts remain unverified";
+        case NMSettingsReadinessStateObserving:
+            return @"collecting runtime evidence for the current NetEase settings implementation";
+        case NMSettingsReadinessStateVerified:
+            return @"native insertion contract verified";
+    }
+    return @"native settings bridge state is unknown";
+}
+
+- (void)recordReadinessEvidence:(NMSettingsReadinessReport *)readiness {
+    NSDictionary *snapshot=[readiness dictionaryRepresentation];
+    NMRecordSettingsBridgeEvidence(@"readiness",
+                                   readiness.hostClass,
+                                   @"",
+                                   @"",
+                                   snapshot);
+    for(NSString *entry in readiness.evidence) {
+        NMRecordSettingsBridgeEvidence(@"readiness.evidence",
+                                       readiness.hostClass,
+                                       @"",
+                                       @"",
+                                       @{@"message":entry});
+    }
+    for(NSString *entry in readiness.blockers) {
+        NMRecordSettingsBridgeEvidence(@"readiness.blocker",
+                                       readiness.hostClass,
+                                       @"",
+                                       @"",
+                                       @{@"message":entry});
+    }
 }
 
 - (NMNativeSettingsBridgeDecision *)evaluateHost:(UIViewController *)host {
- NMNativeSettingsBridgeDecision *decision=[NMNativeSettingsBridgeDecision new];
- NSMutableArray *evidence=[NSMutableArray array],*blockers=[NSMutableArray array];
- if(!host){decision.state=NMNativeSettingsBridgeStateUnavailable;decision.shouldUseFallback=YES;decision.reason=@"settings host is nil";decision.evidence=@[];decision.blockers=@[@"missing host"];return decision;}
- NSString *hostName=NSStringFromClass(host.class);
- [evidence addObject:[NSString stringWithFormat:@"host=%@",hostName]];
- NMRecordSettingsBridgeEvidence(@"host",hostName,@"",@"",@{@"visible":@(host.viewIfLoaded.window!=nil)});
- BOOL knownHost=NO;
- for(NSString *candidate in NMRuntimeClassCandidatesForSettings()){Class cls=NSClassFromString(candidate);if(cls&&[host isKindOfClass:cls]){knownHost=YES;break;}}
- if(!knownHost)[blockers addObject:@"host is not a verified NetEase settings controller"];
+    NMSettingsReadinessReport *readiness=
+        NMEvaluateSettingsReadiness(host,
+                                    self.verifiedInitializer,
+                                    self.verifiedCellClass,
+                                    self.verifiedModelClass,
+                                    self.verifiedSectionMutationSelector);
 
- NMNativeSettingsProbeResult *probe=NMProbeNativeSettingsHost(host);
- [evidence addObject:[NSString stringWithFormat:@"views=%lu",(unsigned long)probe.viewCount]];
- [evidence addObject:probe.hasCollectionView?@"collectionView=yes":@"collectionView=no"];
- [evidence addObject:probe.hasTableView?@"tableView=yes":@"tableView=no"];
- NMRecordSettingsBridgeEvidence(@"host.probe",hostName,@"",@"",@{@"views":@(probe.viewCount),@"table":@(probe.hasTableView),@"collection":@(probe.hasCollectionView),@"visibleCellClasses":probe.visibleCellClasses?:@[]});
- if(!probe.hasCollectionView&&!probe.hasTableView)[blockers addObject:@"no supported settings list container observed"];
+    NMNativeSettingsBridgeDecision *decision=[NMNativeSettingsBridgeDecision new];
+    decision.state=[self bridgeStateForReadiness:readiness.state];
+    decision.mayConstructNativeCell=readiness.readyForCellConstruction;
+    decision.mayMutateNativeSections=readiness.readyForNativeInsertion;
+    decision.shouldUseFallback=!readiness.readyForNativeInsertion;
+    decision.reason=[self reasonForReadiness:readiness];
+    decision.evidence=readiness.evidence ?: @[];
+    decision.blockers=readiness.blockers ?: @[];
 
- NMSettingsContract *cell=NMSettingsContractForRole(@"arrowCell");
- NMSettingsContract *frame=NMSettingsContractForRole(@"frameView");
- [self recordContract:cell category:@"contract.cell"];
- [self recordContract:frame category:@"contract.frame"];
- if(cell.available)[evidence addObject:[NSString stringWithFormat:@"cell=%@",cell.resolvedClassName]];else [blockers addObject:@"SettingArrowCell runtime class unavailable"];
- if(frame.available)[evidence addObject:[NSString stringWithFormat:@"frame=%@",frame.resolvedClassName]];else [blockers addObject:@"SettingFrameView runtime class unavailable"];
+    self.lastReadiness=[readiness dictionaryRepresentation];
+    self.lastDecision=[decision dictionaryRepresentation];
+    [self recordReadinessEvidence:readiness];
 
- BOOL initializerVerified=self.verifiedInitializer.length&&self.verifiedCellClass.length&&self.verifiedModelClass.length;
- BOOL sectionVerified=self.verifiedSectionMutationSelector.length;
- if(initializerVerified)[evidence addObject:[NSString stringWithFormat:@"verified initializer=%@",self.verifiedInitializer]];else [blockers addObject:@"native cell initializer/model contract not verified"];
- if(sectionVerified)[evidence addObject:[NSString stringWithFormat:@"verified section mutation=%@",self.verifiedSectionMutationSelector]];else [blockers addObject:@"native section mutation contract not verified"];
- decision.mayConstructNativeCell=knownHost&&cell.available&&initializerVerified;
- decision.mayMutateNativeSections=decision.mayConstructNativeCell&&frame.available&&sectionVerified;
- decision.shouldUseFallback=!decision.mayMutateNativeSections;
- if(!knownHost||!cell.available||!frame.available){decision.state=NMNativeSettingsBridgeStateBlocked;decision.reason=@"required NetEase runtime components are unavailable";}
- else if(decision.mayMutateNativeSections){decision.state=NMNativeSettingsBridgeStateVerified;decision.reason=@"all native insertion contracts were explicitly verified";}
- else if(cell.safeForNativeInsertion||frame.safeForNativeInsertion){decision.state=NMNativeSettingsBridgeStateCandidate;decision.reason=@"runtime candidates exist but invocation contracts remain unverified";}
- else {decision.state=NMNativeSettingsBridgeStateObserving;decision.reason=@"collecting runtime evidence; native mutation remains disabled";}
- decision.evidence=evidence;decision.blockers=blockers;self.lastDecision=[decision dictionaryRepresentation];
- NMRecordSettingsBridgeEvidence(@"gate",hostName,@"",@"",[decision dictionaryRepresentation]);
- NMEventRecord(decision.state==NMNativeSettingsBridgeStateBlocked?NMEventLevelWarning:NMEventLevelInfo,@"settings.bridge",@"native settings bridge evaluated",[decision dictionaryRepresentation]);
- return decision;
+    NMEventLevel level=decision.state==NMNativeSettingsBridgeStateBlocked
+        ? NMEventLevelWarning : NMEventLevelInfo;
+    NMEventRecord(level,
+                  @"settings.bridge",
+                  @"native settings readiness evaluated",
+                  @{@"decision":self.lastDecision ?: @{},
+                    @"readiness":self.lastReadiness ?: @{}});
+    return decision;
 }
+
 - (BOOL)attachToHostIfVerified:(UIViewController *)host {
- NMNativeSettingsBridgeDecision *decision=[self evaluateHost:host];
- if(!decision.mayMutateNativeSections){NMEventRecord(NMEventLevelInfo,@"settings.bridge",@"native insertion skipped; fallback retained",[decision dictionaryRepresentation]);return NO;}
- NMEventRecord(NMEventLevelWarning,@"settings.bridge",@"contracts verified but mutation implementation remains gated",nil);return NO;
+    NMNativeSettingsBridgeDecision *decision=[self evaluateHost:host];
+    if(!decision.mayMutateNativeSections) {
+        NMEventRecord(NMEventLevelInfo,
+                      @"settings.bridge",
+                      @"native insertion skipped; safe fallback retained",
+                      [decision dictionaryRepresentation]);
+        return NO;
+    }
+
+    // Readiness only authorizes the future insertion implementation. We still
+    // refuse to call an opaque selector here until the exact argument model,
+    // section ownership and rollback behavior have been captured on device.
+    NMEventRecord(NMEventLevelWarning,
+                  @"settings.bridge",
+                  @"readiness verified; mutation executor intentionally remains disabled",
+                  @{@"decision":[decision dictionaryRepresentation],
+                    @"mutationImplementationEnabled":@NO});
+    return NO;
 }
-- (void)recordVerifiedInitializer:(NSString *)selector cellClass:(NSString *)cellClass modelClass:(NSString *)modelClass {
- if(!selector.length||!cellClass.length||!modelClass.length)return;self.verifiedInitializer=[selector copy];self.verifiedCellClass=[cellClass copy];self.verifiedModelClass=[modelClass copy];
- NMRecordSettingsBridgeEvidence(@"verified.initializer",cellClass,selector,@"",@{@"modelClass":modelClass});
+
+- (void)recordVerifiedInitializer:(NSString *)selector
+                        cellClass:(NSString *)cellClass
+                       modelClass:(NSString *)modelClass {
+    if(!selector.length || !cellClass.length || !modelClass.length) return;
+    self.verifiedInitializer=[selector copy];
+    self.verifiedCellClass=[cellClass copy];
+    self.verifiedModelClass=[modelClass copy];
+    NMRecordSettingsBridgeEvidence(@"verified.initializer",
+                                   cellClass,
+                                   selector,
+                                   @"",
+                                   @{@"modelClass":modelClass});
 }
+
 - (void)recordVerifiedSectionMutationSelector:(NSString *)selector {
- if(!selector.length)return;self.verifiedSectionMutationSelector=[selector copy];NMRecordSettingsBridgeEvidence(@"verified.section",@"",selector,@"",@{});
+    if(!selector.length) return;
+    self.verifiedSectionMutationSelector=[selector copy];
+    NMRecordSettingsBridgeEvidence(@"verified.section",
+                                   @"",
+                                   selector,
+                                   @"",
+                                   @{});
 }
-- (NSDictionary *)diagnosticSnapshot {return @{@"verifiedInitializer":self.verifiedInitializer?:@"",@"verifiedCellClass":self.verifiedCellClass?:@"",@"verifiedModelClass":self.verifiedModelClass?:@"",@"verifiedSectionMutationSelector":self.verifiedSectionMutationSelector?:@"",@"lastDecision":self.lastDecision?:@{},@"mutationImplementationEnabled":@NO};}
+
+- (NSDictionary *)diagnosticSnapshot {
+    return @{
+        @"verifiedInitializer": self.verifiedInitializer ?: @"",
+        @"verifiedCellClass": self.verifiedCellClass ?: @"",
+        @"verifiedModelClass": self.verifiedModelClass ?: @"",
+        @"verifiedSectionMutationSelector": self.verifiedSectionMutationSelector ?: @"",
+        @"lastDecision": self.lastDecision ?: @{},
+        @"lastReadiness": self.lastReadiness ?: @{},
+        @"mutationImplementationEnabled": @NO
+    };
+}
 @end
-NSString *NMNativeSettingsBridgeStateTitle(NMNativeSettingsBridgeState state){switch(state){case NMNativeSettingsBridgeStateUnavailable:return @"Unavailable";case NMNativeSettingsBridgeStateObserving:return @"Observing";case NMNativeSettingsBridgeStateCandidate:return @"Candidate";case NMNativeSettingsBridgeStateVerified:return @"Verified";case NMNativeSettingsBridgeStateBlocked:return @"Blocked";}return @"Unknown";}
+
+NSString *NMNativeSettingsBridgeStateTitle(NMNativeSettingsBridgeState state) {
+    switch(state) {
+        case NMNativeSettingsBridgeStateUnavailable:return @"Unavailable";
+        case NMNativeSettingsBridgeStateObserving:return @"Observing";
+        case NMNativeSettingsBridgeStateCandidate:return @"Candidate";
+        case NMNativeSettingsBridgeStateVerified:return @"Verified";
+        case NMNativeSettingsBridgeStateBlocked:return @"Blocked";
+    }
+    return @"Unknown";
+}
