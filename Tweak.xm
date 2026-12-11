@@ -8,7 +8,7 @@ static void NMDiagnosticLog(NSString *format, ...) {
     va_start(args, format);
     NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
-    NMDiagnosticLog(@"%@", message);
+    NSLog(@"[NCMEnhance] %@", message);
     NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [NSDate date], message];
     NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"];
     NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
