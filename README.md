@@ -1,11 +1,11 @@
-# NeteaseCloudMusic-Tweak
+# NCMEnhance
 
 [![Build iOS tweak](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions/workflows/build.yml)
 ![Version](https://img.shields.io/badge/version-0.1.2-orange)
 ![Platform](https://img.shields.io/badge/platform-iOS-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-面向网易云音乐 iOS 客户端的轻量化体验增强项目，基于 Objective-C、Logos 与 Theos 构建。项目以运行稳定性、版本兼容性及可维护性为设计目标。
+**NCMEnhance** 是面向网易云音乐 iOS 客户端的轻量化体验增强项目，基于 Objective-C、Logos 与 Theos 构建。项目以运行稳定性、版本兼容性和可维护性为主要设计目标。
 
 ## 功能
 
@@ -33,14 +33,14 @@
 
 ```text
 .
-├── Tweak.xm                       # 主模块
-├── Makefile                       # Theos 构建配置
-├── control                        # 软件包元数据
+├── Tweak.xm                        # 主模块
+├── Makefile                        # Theos 构建配置
+├── control                         # 软件包元数据
 ├── NeteaseCloudMusicTweak.plist    # 目标应用过滤配置
 ├── MobileCompiler.json             # 移动端编译配置
-├── experimental/NaiWa/            # 独立界面实验模块
-├── examples/                      # 示例代码
-└── .github/workflows/build.yml    # CI 构建流程
+├── experimental/NaiWa/             # 独立界面实验模块
+├── examples/                       # 示例代码
+└── .github/workflows/build.yml     # CI 构建流程
 ```
 
 ## 构建
@@ -59,9 +59,9 @@ make -C experimental/NaiWa package FINALPACKAGE=1
 
 GitHub Actions 提供自动构建及 DEB 产物归档。构建记录与对应产物可在 [Actions](https://github.com/Una159/NeteaseCloudMusic-Tweak/actions) 查看。
 
-## 问题反馈
+## 兼容性与反馈
 
-提交 Issue 时建议附上应用版本、iOS 版本、插件版本、问题复现步骤及相关日志。请勿提交包含账号信息或个人数据的日志。
+提交 Issue 时建议附上应用版本、iOS 版本、NCMEnhance 版本、问题复现步骤及相关日志。请勿提交包含账号信息或个人数据的日志。
 
 ## License
 
