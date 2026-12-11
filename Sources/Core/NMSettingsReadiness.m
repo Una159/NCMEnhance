@@ -4,6 +4,8 @@
 #import "NMSettingsModelResolver.h"
 #import "NMSettingsSectionContract.h"
 #import "NMSettingsRuntimeDrift.h"
+#import "NMRuntimeFingerprint.h"
+#import "NMSettingsContractRegistry.h"
 #import "../Features/NMNativeSettingsProbe.h"
 
 @interface NMSettingsReadinessReport ()
@@ -20,6 +22,8 @@
 @property(nonatomic,assign,readwrite) BOOL sectionMutationVerified;
 @property(nonatomic,assign,readwrite) BOOL runtimeDriftDetected;
 @property(nonatomic,assign,readwrite) BOOL highRiskRuntimeDrift;
+@property(nonatomic,assign,readwrite) BOOL fingerprintComplete;
+@property(nonatomic,assign,readwrite) BOOL verifiedProfileMatched;
 @property(nonatomic,assign,readwrite) BOOL readyForCellConstruction;
 @property(nonatomic,assign,readwrite) BOOL readyForNativeInsertion;
 @property(nonatomic,copy,readwrite) NSArray<NSString *> *evidence;
@@ -43,6 +47,8 @@
         @"sectionMutationVerified": @(self.sectionMutationVerified),
         @"runtimeDriftDetected": @(self.runtimeDriftDetected),
         @"highRiskRuntimeDrift": @(self.highRiskRuntimeDrift),
+        @"fingerprintComplete": @(self.fingerprintComplete),
+        @"verifiedProfileMatched": @(self.verifiedProfileMatched),
         @"readyForCellConstruction": @(self.readyForCellConstruction),
         @"readyForNativeInsertion": @(self.readyForNativeInsertion),
         @"evidence": self.evidence ?: @[],
@@ -141,6 +147,18 @@ NMSettingsReadinessReport *NMEvaluateSettingsReadiness(UIViewController *host,
         [evidence addObject:[NSString stringWithFormat:@"runtime drift=%@",driftSeverity]];
     }
 
+    NMRuntimeFingerprint *fingerprint=NMCaptureRuntimeFingerprint();
+    NMSettingsContractProfile *profile=NMSettingsContractProfileForCurrentRuntime();
+    report.fingerprintComplete=fingerprint.complete;
+    report.verifiedProfileMatched=profile.verified &&
+        [profile.fingerprint isEqualToString:fingerprint.identifier];
+    if(!report.fingerprintComplete)
+        [blockers addObject:@"runtime fingerprint is incomplete"];
+    if(profile && !report.verifiedProfileMatched)
+        [blockers addObject:@"verified contract profile does not match current runtime fingerprint"];
+    if(report.verifiedProfileMatched)
+        [evidence addObject:[NSString stringWithFormat:@"verified runtime profile=%@",fingerprint.identifier]];
+
     report.readyForCellConstruction=
         report.knownHost &&
         report.listContainerObserved &&
@@ -149,19 +167,23 @@ NMSettingsReadinessReport *NMEvaluateSettingsReadiness(UIViewController *host,
         report.initializerABICompatible &&
         report.configurationABICompatible &&
         report.modelConstructionVerified &&
-        !report.highRiskRuntimeDrift;
+        !report.highRiskRuntimeDrift &&
+        report.fingerprintComplete;
 
     report.readyForNativeInsertion=
         report.readyForCellConstruction &&
         report.sectionContractObserved &&
-        report.sectionMutationVerified;
+        report.sectionMutationVerified &&
+        (!profile || report.verifiedProfileMatched);
 
     report.components=@{
         @"probe": [probe dictionaryRepresentation] ?: @{},
         @"cellContract": [cell dictionaryRepresentation] ?: @{},
         @"models": [models dictionaryRepresentation] ?: @{},
         @"section": [section dictionaryRepresentation] ?: @{},
-        @"runtimeDrift": drift ?: @{}
+        @"runtimeDrift": drift ?: @{},
+        @"runtimeFingerprint": [fingerprint dictionaryRepresentation] ?: @{},
+        @"verifiedProfile": profile ? [profile dictionaryRepresentation] : @{}
     };
     report.evidence=evidence;
     report.blockers=blockers;

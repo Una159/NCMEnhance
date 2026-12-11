@@ -22,6 +22,8 @@ typedef NS_ENUM(NSUInteger, NMSettingsReadinessState) {
 @property(nonatomic,assign,readonly) BOOL sectionMutationVerified;
 @property(nonatomic,assign,readonly) BOOL runtimeDriftDetected;
 @property(nonatomic,assign,readonly) BOOL highRiskRuntimeDrift;
+@property(nonatomic,assign,readonly) BOOL fingerprintComplete;
+@property(nonatomic,assign,readonly) BOOL verifiedProfileMatched;
 @property(nonatomic,assign,readonly) BOOL readyForCellConstruction;
 @property(nonatomic,assign,readonly) BOOL readyForNativeInsertion;
 @property(nonatomic,copy,readonly) NSArray<NSString *> *evidence;

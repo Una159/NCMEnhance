@@ -2,6 +2,9 @@
 #import "NMNativeSettingsBridgeEvidence.h"
 #import "../Core/NMSettingsReadiness.h"
 #import "../Core/NMEventStore.h"
+#import "../Core/NMRuntimeFingerprint.h"
+#import "../Core/NMSettingsContractRegistry.h"
+#import "../Core/NMRuntimeCompatibilityBaseline.h"
 
 @interface NMNativeSettingsBridgeDecision ()
 @property(nonatomic,assign,readwrite) NMNativeSettingsBridgeState state;
@@ -158,6 +161,14 @@
     self.verifiedInitializer=[selector copy];
     self.verifiedCellClass=[cellClass copy];
     self.verifiedModelClass=[modelClass copy];
+    if(self.verifiedSectionMutationSelector.length) {
+        NMRegisterVerifiedSettingsContract(NMCaptureRuntimeFingerprint(),
+                                           self.verifiedInitializer,
+                                           self.verifiedCellClass,
+                                           self.verifiedModelClass,
+                                           self.verifiedSectionMutationSelector);
+        NMCaptureCurrentRuntimeBaseline();
+    }
     NMRecordSettingsBridgeEvidence(@"verified.initializer",
                                    cellClass,
                                    selector,
@@ -168,6 +179,14 @@
 - (void)recordVerifiedSectionMutationSelector:(NSString *)selector {
     if(!selector.length) return;
     self.verifiedSectionMutationSelector=[selector copy];
+    if(self.verifiedInitializer.length && self.verifiedCellClass.length && self.verifiedModelClass.length) {
+        NMRegisterVerifiedSettingsContract(NMCaptureRuntimeFingerprint(),
+                                           self.verifiedInitializer,
+                                           self.verifiedCellClass,
+                                           self.verifiedModelClass,
+                                           self.verifiedSectionMutationSelector);
+        NMCaptureCurrentRuntimeBaseline();
+    }
     NMRecordSettingsBridgeEvidence(@"verified.section",
                                    @"",
                                    selector,
@@ -183,6 +202,9 @@
         @"verifiedSectionMutationSelector": self.verifiedSectionMutationSelector ?: @"",
         @"lastDecision": self.lastDecision ?: @{},
         @"lastReadiness": self.lastReadiness ?: @{},
+        @"runtimeFingerprint": [NMCaptureRuntimeFingerprint() dictionaryRepresentation] ?: @{},
+        @"verifiedRuntimeProfile": NMSettingsContractProfileForCurrentRuntime() ? [NMSettingsContractProfileForCurrentRuntime() dictionaryRepresentation] : @{},
+        @"runtimeMatchesBaseline": @(NMCurrentRuntimeMatchesBaseline()),
         @"mutationImplementationEnabled": @NO
     };
 }
