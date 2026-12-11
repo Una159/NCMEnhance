@@ -12,6 +12,9 @@
 #import "NMSettingsRuntimeInventory.h"
 #import "../Features/NMNativeSettingsBridge.h"
 #import "../Features/NMNativeSettingsBridgeEvidence.h"
+#import "../Features/NMNativeSettingsProbe.h"
+#import "NMSettingsModelResolver.h"
+#import "NMSettingsSectionContract.h"
 #import <UIKit/UIKit.h>
 #import <sys/utsname.h>
 
@@ -96,7 +99,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @4,
+        @"schema": @5,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -114,6 +117,9 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"settingsContracts": NMSettingsContractSnapshot() ?: @{},
         @"settingsContractValidation": NMSettingsContractValidationSnapshot() ?: @{},
         @"settingsRuntimeInventory": NMSettingsRuntimeInventorySummary() ?: @{},
+        @"settingsProbe": NMNativeSettingsProbeSummary() ?: @{},
+        @"settingsModels": NMSettingsModelResolutionSnapshot() ?: @{},
+        @"settingsSections": NMSettingsSectionContractSnapshot() ?: @{},
         @"nativeSettingsBridge": [[NMNativeSettingsBridge sharedBridge] diagnosticSnapshot] ?: @{},
         @"bridgeEvidence": @{
             @"summary": NMSettingsBridgeEvidenceSummary() ?: @{},

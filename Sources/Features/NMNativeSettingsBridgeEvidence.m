@@ -1,6 +1,7 @@
 #import "NMNativeSettingsBridgeEvidence.h"
 
 static const NSUInteger kNMBridgeEvidenceLimit = 200;
+static const void *kNMEvidenceQueueSpecific = &kNMEvidenceQueueSpecific;
 static NSMutableArray<NMNativeSettingsBridgeEvidence *> *NMEvidenceItems(void) {
     static NSMutableArray *items;
     static dispatch_once_t onceToken;
@@ -10,8 +11,14 @@ static NSMutableArray<NMNativeSettingsBridgeEvidence *> *NMEvidenceItems(void) {
 static dispatch_queue_t NMEvidenceQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ queue=dispatch_queue_create("com.una159.ncmenhance.bridge-evidence", DISPATCH_QUEUE_SERIAL); });
+    dispatch_once(&onceToken, ^{\n        queue=dispatch_queue_create("com.una159.ncmenhance.bridge-evidence", DISPATCH_QUEUE_SERIAL);\n        dispatch_queue_set_specific(queue, kNMEvidenceQueueSpecific, (void *)kNMEvidenceQueueSpecific, NULL);\n    });
     return queue;
+}
+
+static void NMEvidenceSync(dispatch_block_t block) {
+    if(!block) return;
+    if(dispatch_get_specific(kNMEvidenceQueueSpecific)) block();
+    else dispatch_sync(NMEvidenceQueue(), block);
 }
 
 @interface NMNativeSettingsBridgeEvidence ()
@@ -58,7 +65,7 @@ void NMRecordSettingsBridgeEvidence(NSString *category,
 
 NSArray<NMNativeSettingsBridgeEvidence *> *NMSettingsBridgeEvidenceRecent(NSUInteger limit) {
     __block NSArray *result=@[];
-    dispatch_sync(NMEvidenceQueue(), ^{
+    NMEvidenceSync(^{
         NSArray *items=[NMEvidenceItems() copy];
         if(limit==0 || !items.count){result=@[];return;}
         NSUInteger count=MIN(limit,items.count);
@@ -70,7 +77,7 @@ NSArray<NMNativeSettingsBridgeEvidence *> *NMSettingsBridgeEvidenceRecent(NSUInt
 
 NSDictionary *NMSettingsBridgeEvidenceSummary(void) {
     __block NSDictionary *summary=@{};
-    dispatch_sync(NMEvidenceQueue(), ^{
+    NMEvidenceSync(^{
         NSMutableDictionary *categories=[NSMutableDictionary dictionary];
         NSMutableSet *classes=[NSMutableSet set];
         NSMutableSet *selectors=[NSMutableSet set];
@@ -90,5 +97,5 @@ NSDictionary *NMSettingsBridgeEvidenceSummary(void) {
 }
 
 void NMSettingsBridgeEvidenceClear(void) {
-    dispatch_sync(NMEvidenceQueue(), ^{ [NMEvidenceItems() removeAllObjects]; });
+    NMEvidenceSync(^{ [NMEvidenceItems() removeAllObjects]; });
 }
