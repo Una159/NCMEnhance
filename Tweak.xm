@@ -8,6 +8,7 @@
 #import "Sources/Core/NMSettingsProbe.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMInternalAdFilter.h"
+#import "Sources/Features/NMSettingsEntry.h"
 #import "Sources/Features/NMPopupSuppression.h"
 #include <stdlib.h>
 
@@ -18,6 +19,15 @@
     %orig;
     NMInternalAdFilterHandleView(self);
     NMPopupSuppressionHandleView(self);
+}
+%end
+%end
+
+%group NMNativeSettingsEntry
+%hook NMSettingTabViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    NMSettingsEntryAttach((UIViewController *)self);
 }
 %end
 %end
@@ -38,6 +48,10 @@
         NMLogHostEnvironment();
         NMCompatibilityLogSnapshot();
         %init(NMInternalAdFilter);
+        if (NSClassFromString(@"NMSettingTabViewController")) {
+            %init(NMNativeSettingsEntry);
+            NMDiagnosticLog(@"native settings host hook installed");
+        }
         if (NMLaunchAdCanInstall()) {
             %init(NMLaunchSkip);
             NMDiagnosticLog(@"verified launch skip hook installed");
