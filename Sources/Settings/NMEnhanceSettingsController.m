@@ -19,6 +19,7 @@
 @interface NMEnhanceSettingsController () <UISearchResultsUpdating>
 @property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
 @property(nonatomic,strong) UISearchController *settingsSearchController;
+@property(nonatomic,strong) UISegmentedControl *categoryControl;
 @end
 
 @implementation NMEnhanceSettingsController
@@ -34,9 +35,20 @@
     search.searchBar.placeholder=@"搜索功能";
     self.settingsSearchController=search;
     self.navigationItem.searchController=search;
+    UISegmentedControl *categories=[[UISegmentedControl alloc]initWithItems:@[@"体验",@"界面",@"诊断"]];
+    categories.selectedSegmentIndex=0;
+    [categories addTarget:self action:@selector(categoryChanged:) forControlEvents:UIControlEventValueChanged];
+    self.categoryControl=categories;
+    self.navigationItem.titleView=categories;
     self.navigationItem.hidesSearchBarWhenScrolling=YES;
     self.definesPresentationContext=YES;
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
+}
+- (void)categoryChanged:(UISegmentedControl *)sender {
+    NMFeatureCategory category=(NMFeatureCategory)MAX(0, sender.selectedSegmentIndex);
+    [self.settingsDataSource applyFeatureCategory:category];
+    [self.settingsDataSource applySearchQuery:self.settingsSearchController.searchBar.text?:@""];
+    [self.tableView reloadData];
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
     [self.settingsDataSource applySearchQuery:searchController.searchBar.text?:@""];
@@ -44,6 +56,8 @@
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.settingsDataSource.sections.count;}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].items.count;}
+- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section { NMSettingsSection *s=[self.settingsDataSource sectionAtIndex:section]; if(s.items.count)return nil; UILabel *label=[UILabel new]; label.text=@"当前分类暂无可用功能"; label.textAlignment=NSTextAlignmentCenter; label.textColor=UIColor.secondaryLabelColor; label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; return label; }
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section { return [self.settingsDataSource sectionAtIndex:section].items.count?UITableViewAutomaticDimension:52.0; }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].title;}
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].footer;}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
