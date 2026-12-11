@@ -22,6 +22,8 @@
 #import "NMSettingsModelConstructionContract.h"
 #import "NMSettingsSectionObjectShape.h"
 #import "NMSettingsSectionContract.h"
+#import "NMSettingsActionContract.h"
+#import "../Features/NMNativeSettingsEvidenceCollector.h"
 #import "NMSettingsContractRegistry.h"
 #import "../Features/NMNativeSettingsMutationExecutor.h"
 #import "../Features/NMNativeSettingsBridge.h"
@@ -113,7 +115,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @11,
+        @"schema": @12,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -142,6 +144,8 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"nativeMutationPlan": [NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime()) dictionaryRepresentation] ?: @{},
         @"nativeInvocationAdapter": [NMNativeInvocationAdapter prepareInvocationForPlan:NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime()) host:nil] ?: @{},
         @"arrowModelConstruction": NMSettingsArrowModelConstructionSnapshot() ?: @{},
+        @"arrowActionContract": [NMResolveSettingsActionContract(@"SettingArrowCellModel") dictionaryRepresentation] ?: @{},
+        @"deviceSettingsEvidence": [[NMNativeSettingsEvidenceCollector sharedCollector] snapshot] ?: @{},
         @"sectionObjectShapes": NMSettingsSectionContractSnapshot() ?: @{},
         @"settingsProbe": NMNativeSettingsProbeSummary() ?: @{},
         @"settingsModels": NMSettingsModelResolutionSnapshot() ?: @{},

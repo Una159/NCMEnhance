@@ -4,6 +4,7 @@
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMHostLifecycleMonitor.h"
 #import "../Core/NMEventStore.h"
+#import "NMNativeSettingsEvidenceCollector.h"
 
 void NMSettingsEntryOpen(UIViewController *host) {
     if (!host) return;
@@ -42,4 +43,5 @@ void NMSettingsEntryAttach(UIViewController *host) {
     if (!adapter.lastProbeResult) {
         [adapter probeNativeSettings];
     }
+    [[NMNativeSettingsEvidenceCollector sharedCollector] observeSettingsHost:host];
 }

@@ -39,6 +39,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMNativeInvocationAdapter.m \
     Sources/Core/NMSettingsModelConstructionContract.m \
     Sources/Core/NMSettingsSectionObjectShape.m \
+    Sources/Core/NMSettingsActionContract.m \
     Sources/Features/NMLaunchAd.m \
     Sources/Features/NMInternalAdFilter.m \
     Sources/Features/NMPopupSuppression.m \
@@ -48,6 +49,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Features/NMNativeSettingsBridge.m \
     Sources/Features/NMNativeSettingsMutationExecutor.m \
     Sources/Features/NMNativeSettingsBridgeEvidence.m \
+    Sources/Features/NMNativeSettingsEvidenceCollector.m \
     Sources/Settings/NMSettingsDataSource.m \
     Sources/Settings/NMDiagnosticsViewController.m \
     Sources/Settings/NMExperienceStatisticsViewController.m \
