@@ -84,6 +84,7 @@
         [NMSettingsItem actionItem:NMSettingsItemKindSettingsProbe title:@"设置宿主探测" detail:@"扫描网易云设置页真实视图层级和可见 Cell"],
         [NMSettingsItem actionItem:NMSettingsItemKindLifecycle title:@"宿主生命周期" detail:@"查看设置控制器出现、消失与视图层级变化"],
         [NMSettingsItem actionItem:NMSettingsItemKindBridgeEvidence title:@"Bridge Evidence" detail:@"查看原生 Cell、Model、Selector 与 ABI 验证证据"],
+        [NMSettingsItem actionItem:NMSettingsItemKindInterfaceVerification title:@"主界面组件验证" detail:@"查看稳定 Runtime 候选并记录真机批准状态"],
         [NMSettingsItem actionItem:NMSettingsItemKindEventLog title:@"事件记录" detail:@"查看本次进程中的插件运行事件"],
         [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"生成结构化兼容性与 Bridge 快照"],
         [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"合并快照、Bridge Evidence、事件与运行日志"]
