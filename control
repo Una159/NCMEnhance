@@ -1,8 +1,8 @@
 Package: com.una159.neteasecloudmusic-tweak
-Name: NetEase Cloud Music Tweak (Launch Skip Beta)
+Name: NCMEnhance
 Version: 0.1.2
 Architecture: iphoneos-arm64
 Maintainer: Una159
 Section: Tweaks
 Depends: firmware (>= 15.0)
-Description: NetEase Cloud Music native launch skip beta and runtime diagnostics.
+Description: NCMEnhance for NetEase Cloud Music iOS — launch experience enhancements and runtime compatibility diagnostics.
