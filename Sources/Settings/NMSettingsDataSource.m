@@ -1,4 +1,5 @@
 #import "NMSettingsDataSource.h"
+#import <UIKit/UIKit.h>
 
 @interface NMSettingsItem ()
 @property(nonatomic,assign,readwrite) NMSettingsItemKind kind;
