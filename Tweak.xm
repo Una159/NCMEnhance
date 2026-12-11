@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #import "Sources/Core/NMDiagnostics.h"
 #import "Sources/Features/NMLaunchAd.h"
+#import "Sources/Features/NMSidebarEntry.h"
 #include <stdlib.h>
 
 
@@ -48,71 +49,11 @@ static void NMScanAdClasses(NSString *phase) {
 #import <objc/message.h>
 #include <string.h>
 
-static char NMMenuEntryKey;
-
-static BOOL NMViewContainsText(UIView *view, NSString *text) {
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) return YES;
-    if ([view isKindOfClass:UIButton.class]) {
-        UIButton *button = (UIButton *)view;
-        if ([button.currentTitle isEqualToString:text] || [button.titleLabel.text isEqualToString:text]) return YES;
-    }
-    for (UIView *subview in view.subviews) if (NMViewContainsText(subview, text)) return YES;
-    return NO;
-}
-
-static void NMShowSettings(UIViewController *host) {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"NCMEnhance"
-        message:@"插件已加载\n开屏体验优化：已启用"
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:nil]];
-    [host presentViewController:alert animated:YES completion:nil];
-}
-
-static UIView *NMFindSettingsAnchor(UIView *view) {
-    if (NMViewContainsText(view, @"设置") && view.superview && view.bounds.size.height > 30 && view.bounds.size.height < 100) return view;
-    for (UIView *subview in view.subviews) {
-        UIView *found = NMFindSettingsAnchor(subview);
-        if (found) return found;
-    }
-    return nil;
-}
-
-static void NMTryInstallMenuEntry(UIViewController *controller) {
-    UIView *root = controller.view;
-    if (!root.window || objc_getAssociatedObject(root, &NMMenuEntryKey)) return;
-    if (!NMViewContainsText(root, @"经典模式") || !NMViewContainsText(root, @"设置")) return;
-    UIView *anchor = NMFindSettingsAnchor(root);
-    if (!anchor || !anchor.superview) return;
-
-    UIView *container = anchor.superview;
-    UIButton *entry = [UIButton buttonWithType:UIButtonTypeSystem];
-    entry.translatesAutoresizingMaskIntoConstraints = NO;
-    entry.layer.cornerRadius = anchor.layer.cornerRadius ?: 12.0;
-    entry.backgroundColor = anchor.backgroundColor ?: UIColor.secondarySystemBackgroundColor;
-    [entry setTitle:@"NCMEnhance" forState:UIControlStateNormal];
-    [entry setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
-    entry.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    [entry addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-        NMShowSettings(controller);
-    }] forControlEvents:UIControlEventTouchUpInside];
-    [container addSubview:entry];
-
-    CGFloat width = MAX(96.0, MIN(150.0, anchor.bounds.size.width));
-    [NSLayoutConstraint activateConstraints:@[
-        [entry.centerYAnchor constraintEqualToAnchor:anchor.centerYAnchor],
-        [entry.trailingAnchor constraintEqualToAnchor:anchor.leadingAnchor constant:-8],
-        [entry.widthAnchor constraintEqualToConstant:width],
-        [entry.heightAnchor constraintEqualToAnchor:anchor.heightAnchor]
-    ]];
-    objc_setAssociatedObject(root, &NMMenuEntryKey, entry, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NMDiagnosticLog(@"sidebar native-row entry installed class=%@ anchor=%@", NSStringFromClass(controller.class), NSStringFromClass(anchor.class));
-}
-
 %group NMMenuEntry
 %hook UIViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    NMTryInstallMenuEntry(self);
+    NMSidebarInspectController(self);
 }
 %end
 %end
