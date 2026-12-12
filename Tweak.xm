@@ -81,6 +81,10 @@
 
 %group NMLaunchSkip
 %hook NMLaunchAdSubBaseView
+- (void)didMoveToWindow {
+    %orig;
+    NMLaunchAdHandleView((UIView *)self);
+}
 - (void)layoutSubviews {
     %orig;
     NMLaunchAdHandleView((UIView *)self);
