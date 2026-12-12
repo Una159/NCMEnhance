@@ -11,7 +11,10 @@ static NSMutableArray<NMNativeSettingsBridgeEvidence *> *NMEvidenceItems(void) {
 static dispatch_queue_t NMEvidenceQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{\n        queue=dispatch_queue_create("com.una159.ncmenhance.bridge-evidence", DISPATCH_QUEUE_SERIAL);\n        dispatch_queue_set_specific(queue, kNMEvidenceQueueSpecific, (void *)kNMEvidenceQueueSpecific, NULL);\n    });
+    dispatch_once(&onceToken, ^{
+        queue=dispatch_queue_create("com.una159.ncmenhance.bridge-evidence", DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_set_specific(queue, kNMEvidenceQueueSpecific, (void *)kNMEvidenceQueueSpecific, NULL);
+    });
     return queue;
 }
 
