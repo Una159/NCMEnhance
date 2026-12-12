@@ -113,7 +113,7 @@ static NSDictionary *NMCollectionSnapshot(UICollectionView *collection) {
 }
 
 NMNativeSettingsProbeResult *NMProbeNativeSettingsHost(UIViewController *host) {
-    NSAssert(NSThread.isMainThread, @"settings hierarchy probe must run on main thread");
+    NSCAssert(NSThread.isMainThread, @"settings hierarchy probe must run on main thread");
     NMNativeSettingsProbeResult *result=[NMNativeSettingsProbeResult new];
     result.capturedAt=[NSDate date];
     result.hostClass=host?NSStringFromClass(host.class):@"";
