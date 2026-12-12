@@ -30,6 +30,7 @@
     %orig;
     NMInternalAdFilterReassertView(self);
     NMPopupSuppressionReassertView(self);
+    NMInterfaceVisualAdapterRefresh(self);
 }
 %end
 %end

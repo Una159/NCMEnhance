@@ -35,6 +35,7 @@
 #import "../Features/NMNativeSettingsBridge.h"
 #import "../Features/NMNativeSettingsBridgeEvidence.h"
 #import "../Features/NMNativeSettingsProbe.h"
+#import "../Features/NMInterfaceVisualAdapter.h"
 #import "NMSettingsModelResolver.h"
 #import "NMSettingsSectionContract.h"
 #import <UIKit/UIKit.h>
@@ -121,7 +122,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @17,
+        @"schema": @18,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -140,6 +141,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"experienceClassCoverage": NMExperienceClassCoverageSnapshot() ?: @{},
         @"interfaceComponentContract": NMInterfaceComponentContractSnapshot() ?: @{},
         @"interfaceVerification": NMInterfaceVerificationSnapshot() ?: @{},
+        @"interfaceVisualAdapter": NMInterfaceVisualAdapterSnapshot() ?: @{},
         @"compatibility": NMCompatibilityMatrixSnapshot(),
         @"compatibilityReport": [[NMCompatibilityReport capture] dictionaryRepresentation] ?: @{},
         @"settingsContracts": NMSettingsContractSnapshot() ?: @{},

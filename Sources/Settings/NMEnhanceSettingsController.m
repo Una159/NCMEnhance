@@ -48,12 +48,12 @@
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
 }
 - (void)applyAdaptiveAppearance {
-    if(!NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES))return;
-    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.tableView.separatorInset=UIEdgeInsetsMake(0,20,0,16);
-    self.tableView.estimatedRowHeight=64.0;
-    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    BOOL enabled=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
+    self.view.backgroundColor=enabled?UIColor.systemGroupedBackgroundColor:UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor=enabled?UIColor.systemGroupedBackgroundColor:UIColor.systemBackgroundColor;
+    self.tableView.separatorInset=enabled?UIEdgeInsetsMake(0,20,0,16):UIEdgeInsetsZero;
+    self.tableView.estimatedRowHeight=enabled?64.0:44.0;
+    self.tableView.rowHeight=enabled?UITableViewAutomaticDimension:44.0;
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
@@ -79,7 +79,7 @@
     NMSettingsItem *item=[self.settingsDataSource itemAtIndexPath:indexPath];
     UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.textLabel.text=item.title; cell.detailTextLabel.text=item.detail; cell.detailTextLabel.numberOfLines=2;
-    if(NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES)){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
+    if(NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES)){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}else{cell.backgroundColor=UIColor.systemBackgroundColor;cell.textLabel.font=[UIFont systemFontOfSize:17.0];cell.detailTextLabel.font=[UIFont systemFontOfSize:12.0];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
     if(item.kind==NMSettingsItemKindFeature){
         UISwitch *toggle=[UISwitch new]; toggle.on=NMFeatureIsEnabled(item.feature);
         toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable;

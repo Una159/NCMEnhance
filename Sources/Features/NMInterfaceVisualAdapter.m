@@ -2,7 +2,97 @@
 #import "../Core/NMPreferences.h"
 #import "../Core/NMInterfaceVerificationStore.h"
 #import <objc/runtime.h>
-static const void *NMVisualMarker=&NMVisualMarker;static NSUInteger appliedCount;
-static NSString *NMRole(NSString *n){NSString *s=n.lowercaseString;if([s containsString:@"tab"])return @"tab";if([s containsString:@"navigation"])return @"navigation";if([s containsString:@"search"])return @"search";if([s containsString:@"playbar"])return @"playbar";if([s containsString:@"player"])return @"player";return nil;}
-void NMInterfaceVisualAdapterApply(UIView *view){if(!view||!view.window||!NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO))return;NSString *name=NSStringFromClass(view.class),*role=NMRole(name);if(!role||!NMInterfaceVerificationIsApproved(name,role))return;if([objc_getAssociatedObject(view,NMVisualMarker) boolValue])return;objc_setAssociatedObject(view,NMVisualMarker,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);view.layer.cornerCurve=kCACornerCurveContinuous;view.layer.masksToBounds=NO;if([role isEqualToString:@"tab"]||[role isEqualToString:@"playbar"]){view.layer.cornerRadius=MIN(18.0,MAX(10.0,CGRectGetHeight(view.bounds)*0.22));}appliedCount++;}
-NSDictionary *NMInterfaceVisualAdapterSnapshot(void){return @{@"applied":@(appliedCount),@"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),@"policy":@"approved-components-only"};}
+
+@interface NMInterfaceVisualState : NSObject
+@property(nonatomic,assign) CGFloat cornerRadius;
+@property(nonatomic,assign) CACornerCurve cornerCurve;
+@property(nonatomic,assign) BOOL masksToBounds;
+@property(nonatomic,copy) NSString *role;
+@property(nonatomic,copy) NSString *runtimeClass;
+@end
+@implementation NMInterfaceVisualState @end
+
+static const void *NMVisualStateKey=&NMVisualStateKey;
+static NSUInteger appliedCount, restoredCount, refreshedCount;
+
+static NSString *NMRole(NSString *name) {
+    NSString *value=name.lowercaseString;
+    if([value containsString:@"tab"]) return @"tab";
+    if([value containsString:@"navigation"]) return @"navigation";
+    if([value containsString:@"search"]) return @"search";
+    if([value containsString:@"playbar"]) return @"playbar";
+    if([value containsString:@"player"]) return @"player";
+    return nil;
+}
+
+static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
+    if(!view || !view.window || !NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)) return NO;
+    NSString *name=NSStringFromClass(view.class);
+    NSString *role=NMRole(name);
+    if(!role || !NMInterfaceVerificationIsApproved(name,role)) return NO;
+    if(roleOut) *roleOut=role;
+    return YES;
+}
+
+static void NMApplyApprovedStyle(UIView *view, NSString *role) {
+    view.layer.cornerCurve=kCACornerCurveContinuous;
+    view.layer.masksToBounds=NO;
+    if([role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"]) {
+        view.layer.cornerRadius=MIN(18.0,MAX(10.0,CGRectGetHeight(view.bounds)*0.22));
+    }
+}
+
+void NMInterfaceVisualAdapterRestore(UIView *view) {
+    if(!view) return;
+    NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
+    if(!state) return;
+    view.layer.cornerRadius=state.cornerRadius;
+    view.layer.cornerCurve=state.cornerCurve;
+    view.layer.masksToBounds=state.masksToBounds;
+    objc_setAssociatedObject(view,NMVisualStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    restoredCount++;
+}
+
+void NMInterfaceVisualAdapterApply(UIView *view) {
+    NSString *role=nil;
+    if(!NMVisualAdapterApproved(view,&role)) {
+        NMInterfaceVisualAdapterRestore(view);
+        return;
+    }
+    NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
+    if(!state) {
+        state=[NMInterfaceVisualState new];
+        state.cornerRadius=view.layer.cornerRadius;
+        state.cornerCurve=view.layer.cornerCurve;
+        state.masksToBounds=view.layer.masksToBounds;
+        state.role=role;
+        state.runtimeClass=NSStringFromClass(view.class);
+        objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        appliedCount++;
+    }
+    NMApplyApprovedStyle(view,role);
+}
+
+void NMInterfaceVisualAdapterRefresh(UIView *view) {
+    if(!view) return;
+    NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
+    if(!state) return;
+    NSString *role=nil;
+    if(!NMVisualAdapterApproved(view,&role)) {
+        NMInterfaceVisualAdapterRestore(view);
+        return;
+    }
+    NMApplyApprovedStyle(view,role);
+    refreshedCount++;
+}
+
+NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
+    return @{
+        @"applied":@(appliedCount),
+        @"restored":@(restoredCount),
+        @"refreshed":@(refreshedCount),
+        @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),
+        @"policy":@"approved-components-only",
+        @"reversible":@YES
+    };
+}
