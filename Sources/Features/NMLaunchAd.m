@@ -4,9 +4,77 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #include <string.h>
-static char kState;
-static BOOL Match(Class c,SEL s,const char*r,unsigned int n){Method m=class_getInstanceMethod(c,s);if(!m||method_getNumberOfArguments(m)!=n)return NO;char t[32]={0};method_getReturnType(m,t,sizeof(t));return strcmp(t,r)==0;}
-static BOOL Enabled(void){return NMPreferenceBool(NMPreferenceAutoSkipLaunchAd, YES);}
-static void Try(UIView*v,NSUInteger r){if(!NSThread.isMainThread||!Enabled()||!v.window||[objc_getAssociatedObject(v,&kState)isEqual:@2])return;Class c=object_getClass(v);SEL bs=NSSelectorFromString(@"topRightSkipBtn"),ds=NSSelectorFromString(@"delegate"),ss=NSSelectorFromString(@"skipAction");id(*get)(id,SEL)=(id(*)(id,SEL))objc_msgSend;id b=Match(c,bs,"@",2)?get(v,bs):nil,d=Match(c,ds,"@",2)?get(v,ds):nil;if(Match(c,ss,"v",2)&&[b isKindOfClass:UIControl.class]&&d){objc_setAssociatedObject(v,&kState,@2,OBJC_ASSOCIATION_RETAIN_NONATOMIC);((void(*)(id,SEL))objc_msgSend)(v,ss);NMDiagnosticLog(@"launch skip invoked %@ retry=%lu",NSStringFromClass(c),(unsigned long)r);return;}if(r<24){__weak UIView*w=v;NSTimeInterval delay=r<8?.005:.015;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(w)Try(w,r+1);});}}
-BOOL NMLaunchAdCanInstall(void){Class c=NSClassFromString(@"NMLaunchAdSubBaseView");return c&&[c isSubclassOfClass:UIView.class]&&Match(c,@selector(layoutSubviews),"v",2)&&Match(c,NSSelectorFromString(@"skipAction"),"v",2)&&Match(c,NSSelectorFromString(@"topRightSkipBtn"),"@",2)&&Match(c,NSSelectorFromString(@"delegate"),"@",2);}
-void NMLaunchAdHandleView(UIView*v){Try(v,0);}
+
+static char kLaunchState;
+static char kOriginalHidden;
+static char kOriginalAlpha;
+static char kOriginalInteraction;
+
+typedef NS_ENUM(NSUInteger,NMLaunchAdState){NMLaunchAdStateNone=0,NMLaunchAdStateVisuallySuppressed=1,NMLaunchAdStateCompleted=2};
+
+static BOOL Match(Class c,SEL s,const char*r,unsigned int n){
+    Method m=class_getInstanceMethod(c,s);
+    if(!m||method_getNumberOfArguments(m)!=n)return NO;
+    char t[32]={0}; method_getReturnType(m,t,sizeof(t));
+    return strcmp(t,r)==0;
+}
+static BOOL Enabled(void){return NMPreferenceBool(NMPreferenceAutoSkipLaunchAd,YES);}
+static NMLaunchAdState State(UIView *v){return (NMLaunchAdState)[objc_getAssociatedObject(v,&kLaunchState) unsignedIntegerValue];}
+static void SetState(UIView *v,NMLaunchAdState state){objc_setAssociatedObject(v,&kLaunchState,@(state),OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
+
+static void SuppressVisualImmediately(UIView *v){
+    if(!v||!Enabled()||State(v)>=NMLaunchAdStateVisuallySuppressed)return;
+    objc_setAssociatedObject(v,&kOriginalHidden,@(v.hidden),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(v,&kOriginalAlpha,@(v.alpha),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(v,&kOriginalInteraction,@(v.userInteractionEnabled),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    v.hidden=YES;
+    v.alpha=0.0;
+    v.userInteractionEnabled=NO;
+    SetState(v,NMLaunchAdStateVisuallySuppressed);
+    NMDiagnosticLog(@"launch ad hidden immediately %@",NSStringFromClass(object_getClass(v)));
+}
+
+static void TryCompleteSkip(UIView *v,NSUInteger retry){
+    if(!v||!Enabled()||State(v)==NMLaunchAdStateCompleted)return;
+    if(!NSThread.isMainThread){
+        __weak UIView *weakView=v;
+        dispatch_async(dispatch_get_main_queue(),^{if(weakView)TryCompleteSkip(weakView,retry);});
+        return;
+    }
+    SuppressVisualImmediately(v);
+    Class c=object_getClass(v);
+    SEL buttonSelector=NSSelectorFromString(@"topRightSkipBtn");
+    SEL delegateSelector=NSSelectorFromString(@"delegate");
+    SEL skipSelector=NSSelectorFromString(@"skipAction");
+    id(*get)(id,SEL)=(id(*)(id,SEL))objc_msgSend;
+    id button=Match(c,buttonSelector,"@",2)?get(v,buttonSelector):nil;
+    id delegate=Match(c,delegateSelector,"@",2)?get(v,delegateSelector):nil;
+    if(Match(c,skipSelector,"v",2)&&[button isKindOfClass:UIControl.class]&&delegate){
+        SetState(v,NMLaunchAdStateCompleted);
+        ((void(*)(id,SEL))objc_msgSend)(v,skipSelector);
+        NMDiagnosticLog(@"launch skip invoked %@ retry=%lu",NSStringFromClass(c),(unsigned long)retry);
+        return;
+    }
+    if(retry<32){
+        __weak UIView *weakView=v;
+        NSTimeInterval delay=retry<12?0.004:0.012;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(weakView)TryCompleteSkip(weakView,retry+1);});
+    }else{
+        NMDiagnosticLog(@"launch ad remains visually suppressed; callback unavailable %@",NSStringFromClass(c));
+    }
+}
+
+BOOL NMLaunchAdCanInstall(void){
+    Class c=NSClassFromString(@"NMLaunchAdSubBaseView");
+    return c&&[c isSubclassOfClass:UIView.class]&&
+        Match(c,@selector(layoutSubviews),"v",2)&&
+        Match(c,NSSelectorFromString(@"skipAction"),"v",2)&&
+        Match(c,NSSelectorFromString(@"topRightSkipBtn"),"@",2)&&
+        Match(c,NSSelectorFromString(@"delegate"),"@",2);
+}
+
+void NMLaunchAdHandleView(UIView *v){
+    if(!v||!Enabled())return;
+    if(NSThread.isMainThread){SuppressVisualImmediately(v);TryCompleteSkip(v,0);}
+    else{__weak UIView *weakView=v;dispatch_async(dispatch_get_main_queue(),^{if(weakView){SuppressVisualImmediately(weakView);TryCompleteSkip(weakView,0);}});}
+}
