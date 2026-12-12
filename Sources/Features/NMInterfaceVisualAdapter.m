@@ -5,7 +5,7 @@
 
 @interface NMInterfaceVisualState : NSObject
 @property(nonatomic,assign) CGFloat cornerRadius;
-@property(nonatomic,assign) CACornerCurve cornerCurve;
+@property(nonatomic,copy) CALayerCornerCurve cornerCurve;
 @property(nonatomic,assign) BOOL masksToBounds;
 @property(nonatomic,copy) NSString *role;
 @property(nonatomic,copy) NSString *runtimeClass;
