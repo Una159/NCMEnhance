@@ -4,6 +4,7 @@
 ![Version](https://img.shields.io/badge/version-0.1.2-orange)
 ![Platform](https://img.shields.io/badge/platform-iOS-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-blue)
+![Stage](https://img.shields.io/badge/stage-Development%20%2F%20Integration-yellow)
 
 **NCMEnhance** 是面向网易云音乐 iOS 客户端的轻量化体验增强项目，基于 Objective-C、Logos 与 Theos 构建。项目以运行稳定性、版本兼容性和可维护性为主要设计目标。
 
@@ -15,7 +16,7 @@
 | 运行时兼容性诊断 | 已实现 |
 | 原生界面增强 | 独立实验原型 |
 
-当前版本为 **0.1.2 Beta**。主项目已通过 CI 编译及打包，实际运行效果仍需真机验证。实验模块独立构建。
+当前版本为 **0.1.2 Development**，工程阶段为 **Integration / Hardening**。CI 构建成功只代表源码可编译，不等同于宿主兼容或真机功能验证；正式发布必须通过 Docs/RELEASE.md 定义的 Release Gate。
 
 ## 运行环境
 
@@ -58,6 +59,10 @@ make -C experimental/NaiWa package FINALPACKAGE=1
 ```
 
 GitHub Actions 提供自动构建及 DEB 产物归档。构建记录与对应产物可在 [Actions](https://github.com/Una159/NCMEnhance/actions) 查看。
+
+## 工程状态
+
+项目采用分层验证状态：Implemented → Compiled → Runtime Detected → Device Verified → Stable。兼容性以 Docs/COMPATIBILITY.md 为准，发布流程与质量门槛见 Docs/RELEASE.md。
 
 ## 兼容性与反馈
 
