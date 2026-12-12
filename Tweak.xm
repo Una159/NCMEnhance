@@ -11,6 +11,7 @@
 #import "Sources/Features/NMInternalAdFilter.h"
 #import "Sources/Features/NMSettingsEntry.h"
 #import "Sources/Features/NMSettingsHostAdapter.h"
+#import "Sources/Features/NMUniversalSettingsGesture.h"
 #import "Sources/Features/NMNativeSettingsBridge.h"
 #import "Sources/Features/NMPopupSuppression.h"
 #import "Sources/Features/NMInterfaceHierarchyObserver.h"
@@ -68,6 +69,7 @@
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     UIViewController *host=(UIViewController *)self;
+    NMUniversalSettingsGestureInstall(host);
     if(NMSettingsHostLooksLikeSettings(host)) {
         NMHostLifecycleRecord(host,@"discovered-viewDidAppear");
         NMRecordSettingsRuntimeInventory(host,@"settings-discovery");
