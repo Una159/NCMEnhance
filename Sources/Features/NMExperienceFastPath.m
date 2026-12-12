@@ -4,15 +4,20 @@
 #import <objc/runtime.h>
 
 static const void *NMFastSurfaceKindKey=&NMFastSurfaceKindKey;
+static NSUInteger classifiedCount,cachedCount,bypassCount,internalAdCount,popupCount;
 
 NMExperienceFastSurfaceKind NMExperienceFastClassifyView(UIView *view){
     if(!view)return NMExperienceFastSurfaceKindNone;
     NSNumber *cached=objc_getAssociatedObject(view,NMFastSurfaceKindKey);
-    if(cached)return (NMExperienceFastSurfaceKind)cached.unsignedIntegerValue;
+    if(cached){cachedCount++;return (NMExperienceFastSurfaceKind)cached.unsignedIntegerValue;}
+    classifiedCount++;
     NMExperienceFastSurfaceKind kind=NMExperienceFastSurfaceKindNone;
     if(NMInternalAdFilterTracksView(view))kind=NMExperienceFastSurfaceKindInternalAd;
     else if(NMPopupSuppressionTracksView(view))kind=NMExperienceFastSurfaceKindPopup;
     objc_setAssociatedObject(view,NMFastSurfaceKindKey,@(kind),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(kind==NMExperienceFastSurfaceKindInternalAd)internalAdCount++;
+    else if(kind==NMExperienceFastSurfaceKindPopup)popupCount++;
+    else bypassCount++;
     return kind;
 }
 
@@ -31,3 +36,5 @@ void NMExperienceFastReassertView(UIView *view){
         default: break;
     }
 }
+
+NSDictionary *NMExperienceFastPathSnapshot(void){return @{@"classified":@(classifiedCount),@"cached":@(cachedCount),@"bypass":@(bypassCount),@"internalAds":@(internalAdCount),@"popups":@(popupCount),@"policy":@"instance-cached-classification"};}

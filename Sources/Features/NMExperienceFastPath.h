@@ -10,6 +10,7 @@ extern "C" {
 NMExperienceFastSurfaceKind NMExperienceFastClassifyView(UIView *view);
 void NMExperienceFastHandleView(UIView *view);
 void NMExperienceFastReassertView(UIView *view);
+NSDictionary *NMExperienceFastPathSnapshot(void);
 #ifdef __cplusplus
 }
 #endif

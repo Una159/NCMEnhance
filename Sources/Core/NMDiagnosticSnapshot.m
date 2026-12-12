@@ -36,6 +36,7 @@
 #import "../Features/NMNativeSettingsBridgeEvidence.h"
 #import "../Features/NMNativeSettingsProbe.h"
 #import "../Features/NMInterfaceVisualAdapter.h"
+#import "../Features/NMExperienceFastPath.h"
 #import "../Features/NMHostSurfaceDiagnostics.h"
 #import "NMSettingsModelResolver.h"
 #import "NMSettingsSectionContract.h"
@@ -123,7 +124,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     NSArray *checks = NMRunSelfChecks();
     return @{
-        @"schema": @19,
+        @"schema": @20,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -140,6 +141,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"experienceSuppression": NMExperienceSuppressionStatistics() ?: @{},
         @"experienceSuppressionEngine": [[NMExperienceSuppressionEngine sharedEngine] snapshot] ?: @{},
         @"experienceClassCoverage": NMExperienceClassCoverageSnapshot() ?: @{},
+        @"experienceFastPath": NMExperienceFastPathSnapshot() ?: @{},
         @"interfaceComponentContract": NMInterfaceComponentContractSnapshot() ?: @{},
         @"interfaceVerification": NMInterfaceVerificationSnapshot() ?: @{},
         @"interfaceVisualAdapter": NMInterfaceVisualAdapterSnapshot() ?: @{},
