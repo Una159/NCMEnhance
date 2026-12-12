@@ -4,5 +4,7 @@ typedef NS_ENUM(NSUInteger,NMSuppressionLifecyclePhase){NMSuppressionLifecyclePh
 + (instancetype)sharedEngine;
 - (BOOL)suppressView:(UIView *)view module:(NSString *)module allowlist:(NSSet<NSString *> *)allowlist phase:(NMSuppressionLifecyclePhase)phase;
 - (void)reassertSuppressionForView:(UIView *)view module:(NSString *)module allowlist:(NSSet<NSString *> *)allowlist phase:(NMSuppressionLifecyclePhase)phase;
+- (BOOL)isSuppressedView:(UIView *)view;
+- (void)restoreViewIfSuppressed:(UIView *)view;
 - (NSDictionary *)snapshot;
 @end

@@ -47,7 +47,16 @@ void NMInternalAdFilterHandleView(UIView *view) {
     }
 }
 
+BOOL NMInternalAdFilterTracksView(UIView *view) {
+    return view && [NMInternalAdViewClasses() containsObject:NSStringFromClass(view.class)];
+}
+
 void NMInternalAdFilterReassertView(UIView *view) {
-    if (!NMPreferenceBool(NMPreferenceInternalAdFilter, YES)) return;
-    [[NMExperienceSuppressionEngine sharedEngine] reassertSuppressionForView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseLayout];
+    NMExperienceSuppressionEngine *engine=[NMExperienceSuppressionEngine sharedEngine];
+    if (!NMPreferenceBool(NMPreferenceInternalAdFilter, YES)) {
+        if([engine isSuppressedView:view] && NMInternalAdFilterTracksView(view))[engine restoreViewIfSuppressed:view];
+        return;
+    }
+    if(![engine isSuppressedView:view] && !NMInternalAdFilterTracksView(view))return;
+    [engine reassertSuppressionForView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseLayout];
 }

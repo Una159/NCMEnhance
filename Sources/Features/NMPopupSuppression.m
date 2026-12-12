@@ -37,7 +37,16 @@ void NMPopupSuppressionHandleView(UIView *view) {
     }
 }
 
+BOOL NMPopupSuppressionTracksView(UIView *view) {
+    return view && [NMSuppressedPopupClasses() containsObject:NSStringFromClass(view.class)];
+}
+
 void NMPopupSuppressionReassertView(UIView *view) {
-    if (!NMPreferenceBool(NMPreferencePopupSuppression, YES)) return;
-    [[NMExperienceSuppressionEngine sharedEngine] reassertSuppressionForView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseLayout];
+    NMExperienceSuppressionEngine *engine=[NMExperienceSuppressionEngine sharedEngine];
+    if (!NMPreferenceBool(NMPreferencePopupSuppression, YES)) {
+        if([engine isSuppressedView:view] && NMPopupSuppressionTracksView(view))[engine restoreViewIfSuppressed:view];
+        return;
+    }
+    if(![engine isSuppressedView:view] && !NMPopupSuppressionTracksView(view))return;
+    [engine reassertSuppressionForView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseLayout];
 }
