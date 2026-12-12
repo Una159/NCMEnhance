@@ -14,6 +14,7 @@
 #import "Sources/Features/NMPopupSuppression.h"
 #import "Sources/Features/NMInterfaceHierarchyObserver.h"
 #import "Sources/Features/NMInterfaceVisualAdapter.h"
+#import "Sources/Features/NMHostSurfaceDiagnostics.h"
 #include <stdlib.h>
 
 
@@ -25,6 +26,7 @@
     NMPopupSuppressionHandleView(self);
     NMInterfaceHierarchyObserveView(self);
     NMInterfaceVisualAdapterApply(self);
+    NMHostSurfaceDiagnosticsObserveView(self);
 }
 - (void)layoutSubviews {
     %orig;

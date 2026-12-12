@@ -100,7 +100,25 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance, observer, visual];
+        NMFeatureDescriptor *navigationDiagnostics=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.navigation_diagnostics"
+            title:@"导航组件诊断"
+            featureDescription:@"记录网易云导航与标签容器的真实 Runtime 组件，仅观察，不修改宿主行为。"
+            preferenceKey:NMPreferenceHostNavigationDiagnostics
+            defaultEnabled:YES
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
+        NMFeatureDescriptor *playbackDiagnostics=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.playback_diagnostics"
+            title:@"播放界面诊断"
+            featureDescription:@"观察播放条与播放器相关 Runtime 组件，为后续原生界面增强建立真机证据。"
+            preferenceKey:NMPreferencePlaybackSurfaceDiagnostics
+            defaultEnabled:YES
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
+        features = @[launch, ads, popups, appearance, observer, visual, navigationDiagnostics, playbackDiagnostics];
     });
     return features;
 }
