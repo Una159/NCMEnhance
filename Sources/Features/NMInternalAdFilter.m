@@ -41,8 +41,8 @@ static NSSet<NSString *> *NMInternalAdViewClasses(void) {
 }
 
 void NMInternalAdFilterHandleView(UIView *view) {
-    if (!view || !view.window || !NMPreferenceBool(NMPreferenceInternalAdFilter, YES)) return;
-    if ([[NMExperienceSuppressionEngine sharedEngine] suppressView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseWindowAttach]) {
+    if (!view || !NMPreferenceBool(NMPreferenceInternalAdFilter, YES)) return;
+    if ([[NMExperienceSuppressionEngine sharedEngine] suppressKnownAdView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseWindowAttach]) {
         NMDiagnosticLog(@"internal ad lifecycle suppression class=%@", NSStringFromClass(view.class));
     }
 }

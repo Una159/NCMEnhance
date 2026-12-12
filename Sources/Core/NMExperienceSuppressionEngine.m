@@ -37,6 +37,21 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
 - (BOOL)isSuppressedView:(UIView *)view {
     return view && objc_getAssociatedObject(view,NMSuppressionStateKey)!=nil;
 }
+- (BOOL)suppressKnownAdView:(UIView *)view module:(NSString *)module allowlist:(NSSet *)allowlist phase:(NMSuppressionLifecyclePhase)phase {
+    if(!view)return NO;
+    NSString *name=NSStringFromClass(view.class);
+    if(![allowlist containsObject:name])return NO;
+    NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
+    if(!state){
+        state=[NMExperienceSuppressionState new]; state.hidden=view.hidden; state.userInteractionEnabled=view.userInteractionEnabled; state.alpha=view.alpha; state.module=module?:@"unknown";
+        objc_setAssociatedObject(view,NMSuppressionStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NMRecordExperienceSuppression(module,name);
+    }
+    view.hidden=YES; view.userInteractionEnabled=NO; view.alpha=0.0;
+    NSString *key=[NSString stringWithFormat:@"%@:zero:%lu",module?:@"unknown",(unsigned long)phase];
+    dispatch_async(self.queue,^{self.phaseCounts[key]=@([self.phaseCounts[key] unsignedIntegerValue]+1);});
+    return YES;
+}
 - (BOOL)suppressView:(UIView *)view module:(NSString *)module allowlist:(NSSet *)allowlist phase:(NMSuppressionLifecyclePhase)phase {
     if(!view||!view.window)return NO;
     NSString *name=NSStringFromClass(view.class);
