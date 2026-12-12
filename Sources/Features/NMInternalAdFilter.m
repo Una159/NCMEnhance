@@ -34,7 +34,23 @@ static NSSet<NSString *> *NMInternalAdViewClasses(void) {
             @"_TtC4STAd32RewardAdEntryTooltipsContentView",
             @"_TtC4STAd24FeedRewardProcessTipView",
             @"_TtC4STAd27FeedRewardFeedbackBlockView",
-            @"_TtC4STAd31FeedRewardFeedBackContonierView"
+            @"_TtC4STAd31FeedRewardFeedBackContonierView",
+            @"NMAdFreeListenGreetAdView",
+            @"NMAdvertisementAdContentImageAndTextView",
+            @"NMAdvertisementAdContentImageBgTextView",
+            @"NMAdvertisementAdContentImageView",
+            @"NMAdvertisementAdContentView",
+            @"NMAdvertisementAdHeaderView",
+            @"NMAdvertisementAdIncentiveSearchCell",
+            @"NMAdvertisementAdNewStyleView",
+            @"NMAdvertisementAdNormalView",
+            @"NMAdvertisementAdTagView",
+            @"NMAdvertisementAdWindowView",
+            @"NMAdvertisementBtView",
+            @"NMAdvertisementCardView",
+            @"NMAdvertisementChooseView",
+            @"NMAdvertisementCommentCell",
+            @"NMAdvertisementCountdownView"
         ]];
     });
     return classes;
