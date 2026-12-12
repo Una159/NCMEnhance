@@ -14,6 +14,7 @@
 #import "Sources/Features/NMUniversalSettingsGesture.h"
 #import "Sources/Features/NMNativeSettingsBridge.h"
 #import "Sources/Features/NMPopupSuppression.h"
+#import "Sources/Features/NMExperienceFastPath.h"
 #import "Sources/Features/NMInterfaceHierarchyObserver.h"
 #import "Sources/Features/NMInterfaceVisualAdapter.h"
 #import "Sources/Features/NMHostSurfaceDiagnostics.h"
@@ -24,16 +25,14 @@
 %hook UIView
 - (void)didMoveToWindow {
     %orig;
-    NMInternalAdFilterHandleView(self);
-    NMPopupSuppressionHandleView(self);
+    NMExperienceFastHandleView(self);
     NMInterfaceHierarchyObserveView(self);
     NMInterfaceVisualAdapterApply(self);
     NMHostSurfaceDiagnosticsObserveView(self);
 }
 - (void)layoutSubviews {
     %orig;
-    NMInternalAdFilterReassertView(self);
-    NMPopupSuppressionReassertView(self);
+    NMExperienceFastReassertView(self);
     NMInterfaceVisualAdapterRefresh(self);
 }
 %end
