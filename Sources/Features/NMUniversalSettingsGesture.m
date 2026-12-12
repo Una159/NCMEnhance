@@ -32,8 +32,7 @@ void NMUniversalSettingsGestureInstall(UIViewController *host) {
     NMUniversalSettingsGestureTarget *target=[NMUniversalSettingsGestureTarget new];
     target.host=host;
     UILongPressGestureRecognizer *gesture=[[UILongPressGestureRecognizer alloc] initWithTarget:target action:@selector(handle:)];
-    gesture.minimumNumberOfTouches=2;
-    gesture.maximumNumberOfTouches=2;
+    gesture.numberOfTouchesRequired=2;
     gesture.minimumPressDuration=0.65;
     gesture.cancelsTouchesInView=NO;
     [view addGestureRecognizer:gesture];
