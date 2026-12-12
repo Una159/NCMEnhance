@@ -9,6 +9,8 @@
 @property(nonatomic,assign) BOOL masksToBounds;
 @property(nonatomic,copy) NSString *role;
 @property(nonatomic,copy) NSString *runtimeClass;
+@property(nonatomic,assign) CGFloat lastHeight;
+@property(nonatomic,assign) CGFloat appliedCornerRadius;
 @end
 @implementation NMInterfaceVisualState @end
 
@@ -34,12 +36,17 @@ static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
     return YES;
 }
 
-static void NMApplyApprovedStyle(UIView *view, NSString *role) {
-    view.layer.cornerCurve=kCACornerCurveContinuous;
-    view.layer.masksToBounds=NO;
-    if([role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"]) {
-        view.layer.cornerRadius=MIN(18.0,MAX(10.0,CGRectGetHeight(view.bounds)*0.22));
+static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *state) {
+    BOOL changed=NO;
+    if(![view.layer.cornerCurve isEqualToString:kCACornerCurveContinuous]){view.layer.cornerCurve=kCACornerCurveContinuous;changed=YES;}
+    if(view.layer.masksToBounds){view.layer.masksToBounds=NO;changed=YES;}
+    if([state.role isEqualToString:@"tab"] || [state.role isEqualToString:@"playbar"]) {
+        CGFloat height=CGRectGetHeight(view.bounds);
+        CGFloat target=MIN(18.0,MAX(10.0,height*0.22));
+        if(fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
+        state.lastHeight=height; state.appliedCornerRadius=target;
     }
+    return changed;
 }
 
 void NMInterfaceVisualAdapterRestore(UIView *view) {
@@ -70,7 +77,7 @@ void NMInterfaceVisualAdapterApply(UIView *view) {
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         appliedCount++;
     }
-    NMApplyApprovedStyle(view,role);
+    NMApplyApprovedStyleIfNeeded(view,state);
 }
 
 void NMInterfaceVisualAdapterRefresh(UIView *view) {
@@ -82,8 +89,7 @@ void NMInterfaceVisualAdapterRefresh(UIView *view) {
         NMInterfaceVisualAdapterRestore(view);
         return;
     }
-    NMApplyApprovedStyle(view,role);
-    refreshedCount++;
+    if(NMApplyApprovedStyleIfNeeded(view,state))refreshedCount++;
 }
 
 NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
