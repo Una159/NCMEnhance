@@ -51,6 +51,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Features/NMInternalAdFilter.m \
     Sources/Features/NMPopupSuppression.m \
     Sources/Features/NMInterfaceHierarchyObserver.m \
+    Sources/Features/NMInterfaceVisualAdapter.m \
     Sources/Features/NMSettingsEntry.m \
     Sources/Features/NMSettingsHostAdapter.m \
     Sources/Features/NMNativeSettingsProbe.m \

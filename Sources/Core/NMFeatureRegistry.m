@@ -91,7 +91,16 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance, observer];
+        NMFeatureDescriptor *visual=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.verified_visual_adapter"
+            title:@"已验证组件视觉适配"
+            featureDescription:@"仅对真机批准的网易云主界面组件应用可逆的 UIKit 外观适配。"
+            preferenceKey:NMPreferenceInterfaceVerifiedVisualAdapter
+            defaultEnabled:NO
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
+        features = @[launch, ads, popups, appearance, observer, visual];
     });
     return features;
 }
