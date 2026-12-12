@@ -1,6 +1,8 @@
 #import "NMExperienceStatisticsViewController.h"
 #import "../Core/NMExperienceSuppressionStats.h"
 #import "../Core/NMExperienceSurfacePolicy.h"
+#import "../Features/NMExperienceFastPath.h"
+#import "../Features/NMInterfaceVisualAdapter.h"
 @interface NMExperienceStatisticsViewController ()
 @property(nonatomic,copy) NSArray<NSDictionary *> *rows;
 @end
@@ -10,7 +12,15 @@
  NSDictionary *stats=NMExperienceSuppressionStatistics();NSMutableArray *rows=[NSMutableArray array];
  NSArray *modules=[[stats allKeys] sortedArrayUsingSelector:@selector(compare:)];
  for(NSString *module in modules){NSDictionary *bucket=stats[module];NSUInteger total=0;for(NSNumber *n in bucket.allValues)total+=n.unsignedIntegerValue;[rows addObject:@{@"title":[module isEqualToString:@"internal_ads"]?@"广告组件":@"干扰弹窗",@"detail":[NSString stringWithFormat:@"本次进程已处理 %lu 次",(unsigned long)total],@"header":@YES}];for(NSString *name in [[bucket allKeys] sortedArrayUsingSelector:@selector(compare:)]){[rows addObject:@{@"title":name,@"detail":[NSString stringWithFormat:@"%@ 次",bucket[name]],@"header":@NO}];}}
- if(!rows.count)[rows addObject:@{@"title":@"暂无命中",@"detail":@"运行网易云后返回此页刷新即可查看实际清理统计",@"header":@YES}];
+ NSDictionary *fast=NMExperienceFastPathSnapshot();
+ [rows addObject:@{@"title":@"Fast Path",@"detail":@"全局 UIView 热路径性能",@"header":@YES}];
+ [rows addObject:@{@"title":@"首次分类",@"detail":[NSString stringWithFormat:@"%@ 个 UIView",fast[@"classified"]?:@0],@"header":@NO}];
+ [rows addObject:@{@"title":@"缓存命中",@"detail":[NSString stringWithFormat:@"%@ 次",fast[@"cached"]?:@0],@"header":@NO}];
+ [rows addObject:@{@"title":@"普通视图快速绕过",@"detail":[NSString stringWithFormat:@"%@ 个",fast[@"bypass"]?:@0],@"header":@NO}];
+ [rows addObject:@{@"title":@"广告 / 弹窗命中",@"detail":[NSString stringWithFormat:@"%@ / %@",fast[@"internalAds"]?:@0,fast[@"popups"]?:@0],@"header":@NO}];
+ NSDictionary *visual=NMInterfaceVisualAdapterSnapshot();
+ [rows addObject:@{@"title":@"Visual Adapter",@"detail":@"已验证组件视觉适配性能",@"header":@YES}];
+ [rows addObject:@{@"title":@"应用 / 恢复 / 真实刷新",@"detail":[NSString stringWithFormat:@"%@ / %@ / %@",visual[@"applied"]?:@0,visual[@"restored"]?:@0,visual[@"refreshed"]?:@0],@"header":@NO}];
  self.rows=rows;[self.tableView reloadData];
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return self.rows.count;}
