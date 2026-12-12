@@ -31,8 +31,8 @@ static NSSet<NSString *> *NMSuppressedPopupClasses(void) {
 }
 
 void NMPopupSuppressionHandleView(UIView *view) {
-    if (!view || !view.window || !NMPreferenceBool(NMPreferencePopupSuppression, YES)) return;
-    if ([[NMExperienceSuppressionEngine sharedEngine] suppressView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseWindowAttach]) {
+    if (!view || !NMPreferenceBool(NMPreferencePopupSuppression, YES)) return;
+    if ([[NMExperienceSuppressionEngine sharedEngine] suppressKnownAdView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseWindowAttach]) {
         NMDiagnosticLog(@"nuisance popup lifecycle suppression class=%@", NSStringFromClass(view.class));
     }
 }
@@ -48,5 +48,5 @@ void NMPopupSuppressionReassertView(UIView *view) {
         return;
     }
     if(![engine isSuppressedView:view] && !NMPopupSuppressionTracksView(view))return;
-    [engine reassertSuppressionForView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseLayout];
+    [engine reassertKnownAdSuppressionForView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseLayout];
 }

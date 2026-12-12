@@ -74,5 +74,5 @@ void NMInternalAdFilterReassertView(UIView *view) {
         return;
     }
     if(![engine isSuppressedView:view] && !NMInternalAdFilterTracksView(view))return;
-    [engine reassertSuppressionForView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseLayout];
+    [engine reassertKnownAdSuppressionForView:view module:@"internal_ads" allowlist:NMInternalAdViewClasses() phase:NMSuppressionLifecyclePhaseLayout];
 }

@@ -83,6 +83,16 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     NMEventRecord(NMEventLevelInfo,@"experience.lifecycle",@"surface suppression applied",@{@"module":module?:@"",@"class":name?:@"",@"phase":@(phase)});
     return YES;
 }
+- (void)reassertKnownAdSuppressionForView:(UIView *)view module:(NSString *)module allowlist:(NSSet *)allowlist phase:(NMSuppressionLifecyclePhase)phase {
+    if(!view)return;
+    NSString *name=NSStringFromClass(view.class);
+    if(![allowlist containsObject:name])return;
+    NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
+    if(!state){[self suppressKnownAdView:view module:module allowlist:allowlist phase:phase];return;}
+    BOOL changed=!view.hidden || view.userInteractionEnabled || view.alpha!=0.0;
+    view.hidden=YES; view.userInteractionEnabled=NO; view.alpha=0.0;
+    if(changed)dispatch_async(self.queue,^{self.reassertions++;});
+}
 - (void)reassertSuppressionForView:(UIView *)view module:(NSString *)module allowlist:(NSSet *)allowlist phase:(NMSuppressionLifecyclePhase)phase {
     if(!view||!view.window)return;
     NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
