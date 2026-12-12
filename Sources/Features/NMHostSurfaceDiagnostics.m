@@ -1,6 +1,7 @@
 #import "NMHostSurfaceDiagnostics.h"
 #import "../Core/NMPreferences.h"
 #import <objc/runtime.h>
+static const void *NMHostSurfaceObservedKey=&NMHostSurfaceObservedKey;
 
 static dispatch_queue_t NMSurfaceQueue(void) {
     static dispatch_queue_t queue; static dispatch_once_t once;
@@ -30,10 +31,11 @@ static NSString *NMSurfaceRole(NSString *name) {
     return nil;
 }
 void NMHostSurfaceDiagnosticsObserveView(UIView *view) {
-    if(!view||!view.window)return;
+    if(!view||!view.window||objc_getAssociatedObject(view,NMHostSurfaceObservedKey))return;
     NSString *name=NSStringFromClass(view.class);
     NSString *role=NMSurfaceRole(name);
     if(!role)return;
+    objc_setAssociatedObject(view,NMHostSurfaceObservedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     dispatch_async(NMSurfaceQueue(),^{
         NSString *key=[NSString stringWithFormat:@"%@:%@",role,name];
         NMSurfaceCounts()[key]=@([NMSurfaceCounts()[key] unsignedIntegerValue]+1);
