@@ -5,7 +5,10 @@ typedef NS_ENUM(NSUInteger, NMSettingsHostKind) {
     NMSettingsHostKindUnknown = 0,
     NMSettingsHostKindBNUser,
     NMSettingsHostKindLegacy,
+    NMSettingsHostKindDetected,
 };
+
+FOUNDATION_EXPORT BOOL NMSettingsHostLooksLikeSettings(UIViewController *host);
 
 @interface NMSettingsHostAdapter : NSObject
 @property(nonatomic,weak,readonly) UIViewController *host;

@@ -9,6 +9,41 @@
 static char kNMHostAdapterAttachedKey;
 static char kNMHostAdapterProbeKey;
 
+static BOOL NMClassNameIsSettingsEvidence(NSString *name) {
+    if(!name.length)return NO;
+    static NSSet *exact; static dispatch_once_t once;
+    dispatch_once(&once,^{ exact=[NSSet setWithArray:@[
+        @"BNUser.SettingViewController",@"_TtC6BNUser21SettingViewController",@"SettingViewController",
+        @"NMSettingTabViewController",@"BNUser.SettingArrowCell",@"_TtC6BNUser16SettingArrowCell",
+        @"SettingArrowCell",@"BNUser.BNSettingFrameView",@"_TtC6BNUser18BNSettingFrameView",
+        @"BNUser.SettingFrameView",@"_TtC6BNUser16SettingFrameView",@"SettingFrameView"
+    ]];});
+    return [exact containsObject:name];
+}
+
+BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
+    if(!host || !host.viewIfLoaded.window)return NO;
+    NSString *controllerName=NSStringFromClass(host.class);
+    if(NMClassNameIsSettingsEvidence(controllerName))return YES;
+
+    UIView *root=host.viewIfLoaded;
+    NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
+    NSUInteger inspected=0, evidence=0;
+    while(queue.count && inspected<500) {
+        UIView *view=queue.firstObject; [queue removeObjectAtIndex:0]; inspected++;
+        NSString *name=NSStringFromClass(view.class);
+        if(NMClassNameIsSettingsEvidence(name)) {
+            evidence++;
+            if(evidence>=1)return YES;
+        }
+        for(UIView *child in view.subviews) {
+            if(queue.count+inspected>=500)break;
+            [queue addObject:child];
+        }
+    }
+    return NO;
+}
+
 @interface NMSettingsHostAdapter ()
 @property(nonatomic,weak,readwrite) UIViewController *host;
 @property(nonatomic,assign,readwrite) NMSettingsHostKind kind;
@@ -16,67 +51,51 @@ static char kNMHostAdapterProbeKey;
 @end
 
 @implementation NMSettingsHostAdapter
-+ (NSArray<NSString *> *)knownSettingsControllerClassNames {
-    return NMRuntimeClassCandidatesForSettings();
-}
-+ (Class)preferredSettingsControllerClass {
-    return NMRuntimeResolveFirstClass([self knownSettingsControllerClassNames]);
-}
++ (NSArray<NSString *> *)knownSettingsControllerClassNames { return NMRuntimeClassCandidatesForSettings(); }
++ (Class)preferredSettingsControllerClass { return NMRuntimeResolveFirstClass([self knownSettingsControllerClassNames]); }
 + (instancetype)adapterForHost:(UIViewController *)host {
-    NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter new];
-    adapter.host = host;
-    adapter.runtimeClassName = host ? NSStringFromClass(host.class) : @"";
-    if ([adapter.runtimeClassName containsString:@"BNUser"] ||
-        [adapter.runtimeClassName isEqualToString:@"SettingViewController"]) {
-        adapter.kind = NMSettingsHostKindBNUser;
-    } else if ([adapter.runtimeClassName isEqualToString:@"NMSettingTabViewController"]) {
-        adapter.kind = NMSettingsHostKindLegacy;
-    } else {
-        adapter.kind = NMSettingsHostKindUnknown;
-    }
+    NMSettingsHostAdapter *adapter=[NMSettingsHostAdapter new];
+    adapter.host=host;
+    adapter.runtimeClassName=host?NSStringFromClass(host.class):@"";
+    if([adapter.runtimeClassName containsString:@"BNUser"] || [adapter.runtimeClassName isEqualToString:@"SettingViewController"])
+        adapter.kind=NMSettingsHostKindBNUser;
+    else if([adapter.runtimeClassName isEqualToString:@"NMSettingTabViewController"])
+        adapter.kind=NMSettingsHostKindLegacy;
+    else if(NMSettingsHostLooksLikeSettings(host))
+        adapter.kind=NMSettingsHostKindDetected;
+    else adapter.kind=NMSettingsHostKindUnknown;
     return adapter;
 }
 - (BOOL)isSupportedHost {
-    if (!self.host) return NO;
-    for (NSString *name in [NMSettingsHostAdapter knownSettingsControllerClassNames]) {
-        Class cls = NSClassFromString(name);
-        if (cls && [self.host isKindOfClass:cls]) return YES;
+    if(!self.host)return NO;
+    for(NSString *name in [NMSettingsHostAdapter knownSettingsControllerClassNames]) {
+        Class cls=NSClassFromString(name);
+        if(cls && [self.host isKindOfClass:cls])return YES;
     }
-    return self.kind != NMSettingsHostKindUnknown;
+    return self.kind!=NMSettingsHostKindUnknown || NMSettingsHostLooksLikeSettings(self.host);
 }
 - (void)markAttached {
-    if (!self.host) return;
-    objc_setAssociatedObject(self.host, &kNMHostAdapterAttachedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NMEventRecord(NMEventLevelInfo, @"settings.host", @"settings host marked attached",
-                  @{@"class": self.runtimeClassName ?: @""});
+    if(!self.host)return;
+    objc_setAssociatedObject(self.host,&kNMHostAdapterAttachedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NMEventRecord(NMEventLevelInfo,@"settings.host",@"settings host marked attached",@{@"class":self.runtimeClassName?:@""});
 }
-- (BOOL)isAttached {
-    return [objc_getAssociatedObject(self.host, &kNMHostAdapterAttachedKey) boolValue];
-}
-- (void)openEnhanceSettings {
-    if (!self.host) return;
-    NMSettingsEntryOpen(self.host);
-}
+- (BOOL)isAttached { return [objc_getAssociatedObject(self.host,&kNMHostAdapterAttachedKey) boolValue]; }
+- (void)openEnhanceSettings { if(self.host)NMSettingsEntryOpen(self.host); }
 - (NMNativeSettingsProbeResult *)probeNativeSettings {
-    if (!self.host) return nil;
-    NMNativeSettingsProbeResult *result = NMProbeNativeSettingsHost(self.host);
-    objc_setAssociatedObject(self.host, &kNMHostAdapterProbeKey, result, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(!self.host)return nil;
+    NMNativeSettingsProbeResult *result=NMProbeNativeSettingsHost(self.host);
+    objc_setAssociatedObject(self.host,&kNMHostAdapterProbeKey,result,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return result;
 }
-- (NMNativeSettingsProbeResult *)lastProbeResult {
-    return objc_getAssociatedObject(self.host, &kNMHostAdapterProbeKey);
-}
+- (NMNativeSettingsProbeResult *)lastProbeResult { return objc_getAssociatedObject(self.host,&kNMHostAdapterProbeKey); }
 - (NSDictionary<NSString *,id> *)diagnosticDictionary {
-    UIViewController *host = self.host;
-    NSMutableDictionary *dictionary = [@{
-        @"runtimeClass": self.runtimeClassName ?: @"",
-        @"kind": @(self.kind),
-        @"supported": @([self isSupportedHost]),
-        @"attached": @([self isAttached]),
-        @"hasNavigationController": @(host.navigationController != nil),
-        @"visible": @(host.viewIfLoaded.window != nil)
+    UIViewController *host=self.host;
+    NSMutableDictionary *dictionary=[@{
+        @"runtimeClass":self.runtimeClassName?:@"",@"kind":@(self.kind),@"supported":@([self isSupportedHost]),
+        @"attached":@([self isAttached]),@"hasNavigationController":@(host.navigationController!=nil),
+        @"visible":@(host.viewIfLoaded.window!=nil),@"detectedByHierarchy":@(NMSettingsHostLooksLikeSettings(host))
     } mutableCopy];
-    if (self.lastProbeResult) dictionary[@"lastProbe"] = [self.lastProbeResult dictionaryRepresentation];
+    if(self.lastProbeResult)dictionary[@"lastProbe"]=[self.lastProbeResult dictionaryRepresentation];
     return dictionary;
 }
 @end

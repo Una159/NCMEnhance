@@ -10,6 +10,7 @@
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMInternalAdFilter.h"
 #import "Sources/Features/NMSettingsEntry.h"
+#import "Sources/Features/NMSettingsHostAdapter.h"
 #import "Sources/Features/NMNativeSettingsBridge.h"
 #import "Sources/Features/NMPopupSuppression.h"
 #import "Sources/Features/NMInterfaceHierarchyObserver.h"
@@ -61,6 +62,21 @@
 %end
 %end
 
+
+%group NMSettingsDiscovery
+%hook UIViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UIViewController *host=(UIViewController *)self;
+    if(NMSettingsHostLooksLikeSettings(host)) {
+        NMHostLifecycleRecord(host,@"discovered-viewDidAppear");
+        NMRecordSettingsRuntimeInventory(host,@"settings-discovery");
+        NMSettingsEntryAttach(host);
+    }
+}
+%end
+%end
+
 %group NMLaunchSkip
 %hook NMLaunchAdSubBaseView
 - (void)layoutSubviews {
@@ -77,6 +93,8 @@
         NMLogHostEnvironment();
         NMCompatibilityLogSnapshot();
         %init(NMInternalAdFilter);
+        %init(NMSettingsDiscovery);
+        NMDiagnosticLog(@"settings discovery hook installed");
         Class settingsClass = NSClassFromString(@"BNUser.SettingViewController");
         if (!settingsClass) settingsClass = NSClassFromString(@"_TtC6BNUser21SettingViewController");
         if (settingsClass) {
