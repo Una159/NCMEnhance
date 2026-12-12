@@ -48,7 +48,6 @@
     UIViewController *host=(UIViewController *)self;
     NMHostLifecycleRecord(host,@"viewDidAppear");
     NMRecordSettingsRuntimeInventory(host,@"settings-view-did-appear");
-    [[NMNativeSettingsBridge sharedBridge] evaluateHost:host];
     NMSettingsEntryAttach(host);
 }
 - (void)viewWillDisappear:(BOOL)animated {
