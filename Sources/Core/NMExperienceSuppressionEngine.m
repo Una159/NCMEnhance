@@ -6,7 +6,7 @@
 static const void *NMSuppressionMarker=&NMSuppressionMarker;
 @interface NMExperienceSuppressionEngine() @property(nonatomic,strong)dispatch_queue_t queue;@property(nonatomic,strong)NSMutableDictionary *phaseCounts;@property(nonatomic,assign)NSUInteger duplicateSkips;@property(nonatomic,assign)NSUInteger protectedSkips;@end
 @implementation NMExperienceSuppressionEngine
-+ (instancetype)sharedEngine{static id x;static dispatch_once_t once;dispatch_once(&once,^{x=[self new];x.queue=dispatch_queue_create("com.una159.ncmenhance.suppression",DISPATCH_QUEUE_SERIAL);x.phaseCounts=[NSMutableDictionary dictionary];});return x;}
++ (instancetype)sharedEngine{static NMExperienceSuppressionEngine *x;static dispatch_once_t once;dispatch_once(&once,^{x=[self new];x.queue=dispatch_queue_create("com.una159.ncmenhance.suppression",DISPATCH_QUEUE_SERIAL);x.phaseCounts=[NSMutableDictionary dictionary];});return x;}
 - (BOOL)suppressView:(UIView *)view module:(NSString *)module allowlist:(NSSet *)allowlist phase:(NMSuppressionLifecyclePhase)phase{
  if(!view||!view.window)return NO;NSString *name=NSStringFromClass(view.class);if(![allowlist containsObject:name])return NO;NMExperienceSurfaceDecision *decision=NMEvaluateExperienceSurfaceClass(name);if(!decision.suppress){dispatch_async(self.queue,^{self.protectedSkips++;});NMRecordExperienceSurfaceDecision(decision);return NO;}
  if([objc_getAssociatedObject(view,NMSuppressionMarker) boolValue]){dispatch_async(self.queue,^{self.duplicateSkips++;});return YES;}
