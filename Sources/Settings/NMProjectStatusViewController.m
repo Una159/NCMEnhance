@@ -1,0 +1,37 @@
+#import "NMProjectStatusViewController.h"
+
+@interface NMProjectStatusViewController ()
+@property(nonatomic,copy) NSArray<NSArray<NSDictionary *> *> *rows;
+@property(nonatomic,copy) NSArray<NSString *> *titles;
+@end
+
+@implementation NMProjectStatusViewController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"项目状态";
+    self.titles=@[@"工程状态",@"兼容性",@"Release Gate",@"开源项目"];
+    self.rows=@[
+      @[@{@"t":@"NCMEnhance",@"d":@"0.1.2 Development"},@{@"t":@"当前阶段",@"d":@"Integration / Hardening"},@{@"t":@"验证模型",@"d":@"Implemented → Compiled → Runtime Detected → Device Verified → Stable"}],
+      @[@{@"t":@"目标应用",@"d":@"网易云音乐 9.6.43 (7886)"},@{@"t":@"当前真机基线",@"d":@"iOS 27.3 · iPhone17,2 · Tested"},@{@"t":@"兼容策略",@"d":@"宿主升级后重新进入 Compatibility Cycle"}],
+      @[@{@"t":@"Build",@"d":@"Required"},@{@"t":@"Runtime Contract",@"d":@"Required"},@{@"t":@"Injection / Launch",@"d":@"Required"},@{@"t":@"Regression / Performance / Crash-free",@"d":@"Required"},@{@"t":@"Compatibility / Release",@"d":@"Required"}],
+      @[@{@"t":@"Source Code",@"d":@"github.com/Una159/NCMEnhance",@"url":@"https://github.com/Una159/NCMEnhance"},@{@"t":@"License",@"d":@"MIT License",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/LICENSE"},@{@"t":@"Compatibility Matrix",@"d":@"Docs/COMPATIBILITY.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/COMPATIBILITY.md"},@{@"t":@"Release Engineering",@"d":@"Docs/RELEASE.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/RELEASE.md"}]
+    ];
+    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.rows.count;}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return self.rows[(NSUInteger)section].count;}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return self.titles[(NSUInteger)section];}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *row=self.rows[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row];
+    UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.textLabel.text=row[@"t"]; cell.detailTextLabel.text=row[@"d"]; cell.detailTextLabel.numberOfLines=0;
+    cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
+    if(row[@"url"])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; else cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSString *raw=self.rows[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row][@"url"]; if(!raw.length)return;
+    NSURL *url=[NSURL URLWithString:raw]; if(url && [UIApplication.sharedApplication canOpenURL:url])[UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+@end

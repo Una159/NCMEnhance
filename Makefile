@@ -71,6 +71,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMBridgeEvidenceViewController.m \
     Sources/Settings/NMContractVerificationViewController.m \
     Sources/Settings/NMInterfaceVerificationViewController.m \
+    Sources/Settings/NMProjectStatusViewController.m \
     Sources/Settings/NMEnhanceSettingsController.m
 
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall

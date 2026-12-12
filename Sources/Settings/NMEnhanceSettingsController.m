@@ -10,6 +10,7 @@
 #import "NMBridgeEvidenceViewController.h"
 #import "NMContractVerificationViewController.h"
 #import "NMInterfaceVerificationViewController.h"
+#import "NMProjectStatusViewController.h"
 #import "../Core/NMNativeSettingsVerificationReport.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMDiagnosticSnapshot.h"
@@ -118,7 +119,7 @@
         case NMSettingsItemKindEventLog:controller=[[NMEventLogViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
         case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;
-        case NMSettingsItemKindAbout:[self showAbout];return;
+        case NMSettingsItemKindAbout:controller=[[NMProjectStatusViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
     }
     if(controller)[self.navigationController pushViewController:controller animated:YES];
 }

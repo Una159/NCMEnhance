@@ -101,7 +101,7 @@
         initWithIdentifier:@"about"
         title:@"关于"
         footer:@"NCMEnhance 专注于网易云音乐客户端体验增强与兼容性工程。"
-        items:@[[NMSettingsItem actionItem:NMSettingsItemKindAbout title:@"NCMEnhance" detail:@"模块化 Runtime 增强插件"]]];
+        items:@[[NMSettingsItem actionItem:NMSettingsItemKindAbout title:@"项目状态与开源信息" detail:@"版本、开发阶段、兼容性、Release Gate、License 与源码"]]];
 
     if(self.selectedCategory==NMFeatureCategoryExperience) self.allSections=@[experience,statistics,about];
     else if(self.selectedCategory==NMFeatureCategoryInterface) self.allSections=@[experience,about];
