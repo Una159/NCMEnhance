@@ -47,7 +47,9 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
         host.viewIfLoaded,(unsigned long)host.viewIfLoaded.subviews.count,
         host.title ?: @"",host.navigationItem.title ?: @""];
     NSString *previousSignature=objc_getAssociatedObject(host,&kNMSettingsHostDetectionSignatureKey);
-    if (cached && cached.boolValue) {
+    // Positive evidence is tied to the observed view hierarchy as well.
+    // Revalidate after a host rebuild instead of trusting an obsolete YES.
+    if (cached && cached.boolValue && [previousSignature isEqualToString:signature]) {
         NMSettingsCacheHitCount++;
         return YES;
     }
