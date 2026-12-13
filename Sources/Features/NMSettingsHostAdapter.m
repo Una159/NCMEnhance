@@ -110,12 +110,11 @@ NSDictionary *NMSettingsHostDiscoverySnapshot(void){return @{@"gateRejected":@(N
     // BNUser is a module namespace, not proof that the controller is
     // a settings screen. Treating every BNUser controller as settings
     // caused entry injection on unrelated profile and account pages.
-    if (NMClassNameIsSettingsEvidence(adapter.runtimeClassName) &&
-        ![adapter.runtimeClassName containsString:@"Cell"] &&
-        ![adapter.runtimeClassName containsString:@"FrameView"])
-        adapter.kind=NMSettingsHostKindBNUser;
-    else if([adapter.runtimeClassName isEqualToString:@"NMSettingTabViewController"])
+    if ([adapter.runtimeClassName isEqualToString:@"NMSettingTabViewController"])
         adapter.kind=NMSettingsHostKindLegacy;
+    else if ([[NMSettingsHostAdapter knownSettingsControllerClassNames]
+                 containsObject:adapter.runtimeClassName])
+        adapter.kind=NMSettingsHostKindBNUser;
     else if(NMSettingsHostLooksLikeSettings(host))
         adapter.kind=NMSettingsHostKindDetected;
     else adapter.kind=NMSettingsHostKindUnknown;
