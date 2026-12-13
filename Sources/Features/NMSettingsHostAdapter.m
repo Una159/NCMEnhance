@@ -10,6 +10,7 @@ static char kNMHostAdapterAttachedKey;
 static char kNMHostAdapterProbeKey;
 static char kNMSettingsHostDetectionKey;
 static char kNMSettingsHostDetectionSignatureKey;
+static char kNMSettingsHostNegativeCacheHitsKey;
 static NSUInteger NMSettingsGateRejectedCount=0,NMSettingsHierarchyScanCount=0,NMSettingsDetectedCount=0,NMSettingsCacheHitCount=0;
 
 static BOOL NMClassNameIsSettingsEvidence(NSString *name) {
@@ -46,10 +47,21 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
         host.viewIfLoaded,(unsigned long)host.viewIfLoaded.subviews.count,
         host.title ?: @"",host.navigationItem.title ?: @""];
     NSString *previousSignature=objc_getAssociatedObject(host,&kNMSettingsHostDetectionSignatureKey);
-    if(cached && (cached.boolValue || [previousSignature isEqualToString:signature])) {
+    if (cached && cached.boolValue) {
         NMSettingsCacheHitCount++;
-        return cached.boolValue;
+        return YES;
     }
+    if (cached && [previousSignature isEqualToString:signature]) {
+        NSUInteger hits=[objc_getAssociatedObject(host,&kNMSettingsHostNegativeCacheHitsKey) unsignedIntegerValue];
+        // Nested settings cells may arrive without changing root subview count.
+        // Retry every fourth observation, rather than caching a false result forever.
+        if (hits<3) {
+            objc_setAssociatedObject(host,&kNMSettingsHostNegativeCacheHitsKey,@(hits+1),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            NMSettingsCacheHitCount++;
+            return NO;
+        }
+    }
+    objc_setAssociatedObject(host,&kNMSettingsHostNegativeCacheHitsKey,@0,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(host,&kNMSettingsHostDetectionSignatureKey,signature,OBJC_ASSOCIATION_COPY_NONATOMIC);
     NSString *controllerName=NSStringFromClass(host.class);
     if(NMClassNameIsSettingsEvidence(controllerName)){NMSettingsDetectedCount++;objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
