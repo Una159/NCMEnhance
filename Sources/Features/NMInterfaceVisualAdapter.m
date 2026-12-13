@@ -14,7 +14,7 @@
 @property(nonatomic,assign) float shadowOpacity;
 @property(nonatomic,assign) CGFloat shadowRadius;
 @property(nonatomic,assign) CGSize shadowOffset;
-@property(nonatomic,assign) CGColorRef shadowColor;
+@property(nonatomic,strong) UIColor *shadowColor;
 @end
 @implementation NMInterfaceVisualState @end
 
@@ -35,7 +35,11 @@ static NSString *NMRole(NSString *name) {
 }
 
 static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
-    if(!view || !view.window || !NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,YES)) return NO;
+    if(!view || !view.window) return NO;
+    if(!NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO) &&
+       !NMPreferenceBool(NMPreferenceInterfaceGlassSurface,NO) &&
+       !NMPreferenceBool(NMPreferenceInterfaceFloatingShadow,NO) &&
+       !NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)) return NO;
     NSString *name=NSStringFromClass(view.class);
     NSString *role=NMRole(name);
     if(!role) return NO;
@@ -73,7 +77,7 @@ static void NMApplyPlayerSofteningIfNeeded(UIView *view, NSString *role) {
     BOOL eligible=[role isEqualToString:@"player"] || [role isEqualToString:@"playback"];
     BOOL enabled=NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,YES);
     UIVisualEffectView *soft=objc_getAssociatedObject(view,NMPlayerSofteningViewKey);
-    if(!eligible || !enabled || CGRectGetWidth(view.bounds)<220.0 || CGRectGetHeight(view.bounds)<140.0){
+    if(!eligible || !enabled || objc_getAssociatedObject(view,NMGlassViewKey)!=nil || CGRectGetWidth(view.bounds)<220.0 || CGRectGetHeight(view.bounds)<140.0){
         if(soft){[soft removeFromSuperview];objc_setAssociatedObject(view,NMPlayerSofteningViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
         return;
     }
@@ -102,7 +106,7 @@ static void NMApplyFloatingShadowIfNeeded(UIView *view, NSString *role) {
             view.layer.shadowOpacity=state.shadowOpacity;
             view.layer.shadowRadius=state.shadowRadius;
             view.layer.shadowOffset=state.shadowOffset;
-            view.layer.shadowColor=state.shadowColor;
+            view.layer.shadowColor=state.shadowColor.CGColor;
         }
         return;
     }
@@ -114,6 +118,7 @@ static void NMApplyFloatingShadowIfNeeded(UIView *view, NSString *role) {
 
 static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *state) {
     BOOL changed=NO;
+    if(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)) {
     if(![view.layer.cornerCurve isEqualToString:kCACornerCurveContinuous]){view.layer.cornerCurve=kCACornerCurveContinuous;changed=YES;}
     if(view.layer.masksToBounds){view.layer.masksToBounds=NO;changed=YES;}
     CGFloat height=CGRectGetHeight(view.bounds);
@@ -124,6 +129,11 @@ static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *s
     else if([state.role isEqualToString:@"navigation"]) target=MIN(14.0,MAX(8.0,height*0.10));
     if(target>0.0 && fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
     state.lastHeight=height; state.appliedCornerRadius=target;
+    } else {
+        view.layer.cornerRadius=state.cornerRadius;
+        view.layer.cornerCurve=state.cornerCurve;
+        view.layer.masksToBounds=state.masksToBounds;
+    }
     NMApplyGlassIfNeeded(view,state.role);
     NMApplyPlayerSofteningIfNeeded(view,state.role);
     NMApplyFloatingShadowIfNeeded(view,state.role);
@@ -140,7 +150,7 @@ void NMInterfaceVisualAdapterRestore(UIView *view) {
     view.layer.shadowOpacity=state.shadowOpacity;
     view.layer.shadowRadius=state.shadowRadius;
     view.layer.shadowOffset=state.shadowOffset;
-    view.layer.shadowColor=state.shadowColor;
+    view.layer.shadowColor=state.shadowColor.CGColor;
     UIVisualEffectView *glass=objc_getAssociatedObject(view,NMGlassViewKey);
     if(glass){[glass removeFromSuperview];objc_setAssociatedObject(view,NMGlassViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
     UIVisualEffectView *soft=objc_getAssociatedObject(view,NMPlayerSofteningViewKey);
@@ -164,7 +174,7 @@ void NMInterfaceVisualAdapterApply(UIView *view) {
         state.shadowOpacity=view.layer.shadowOpacity;
         state.shadowRadius=view.layer.shadowRadius;
         state.shadowOffset=view.layer.shadowOffset;
-        state.shadowColor=view.layer.shadowColor;
+        state.shadowColor=view.layer.shadowColor ? [UIColor colorWithCGColor:view.layer.shadowColor] : nil;
         state.role=role;
         state.runtimeClass=NSStringFromClass(view.class);
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
