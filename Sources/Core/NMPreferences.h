@@ -6,6 +6,7 @@ FOUNDATION_EXPORT NSString * const NMPreferenceAdaptiveSettingsAppearance;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceHierarchyObserver;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceVerifiedVisualAdapter;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceGlassSurface;
+FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceFloatingShadow;
 FOUNDATION_EXPORT NSString * const NMPreferenceHostNavigationDiagnostics;
 FOUNDATION_EXPORT NSString * const NMPreferencePlaybackSurfaceDiagnostics;
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue);
