@@ -53,8 +53,8 @@
     self.view.backgroundColor=enabled?UIColor.systemGroupedBackgroundColor:UIColor.systemBackgroundColor;
     self.tableView.backgroundColor=enabled?UIColor.systemGroupedBackgroundColor:UIColor.systemBackgroundColor;
     self.tableView.separatorInset=enabled?UIEdgeInsetsMake(0,20,0,16):UIEdgeInsetsZero;
-    self.tableView.estimatedRowHeight=enabled?64.0:44.0;
-    self.tableView.rowHeight=enabled?UITableViewAutomaticDimension:44.0;
+    self.tableView.estimatedRowHeight=64.0;
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
@@ -78,16 +78,22 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].footer;}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     NMSettingsItem *item=[self.settingsDataSource itemAtIndexPath:indexPath];
-    UITableViewCell *cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    NSString *reuseID=item.kind==NMSettingsItemKindFeature?@"NMFeatureCell":@"NMActionCell";
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:reuseID];
+    if(!cell) cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuseID];
+    cell.accessoryType=UITableViewCellAccessoryNone;
+    cell.selectionStyle=UITableViewCellSelectionStyleDefault;
     cell.textLabel.text=item.title; cell.detailTextLabel.text=item.detail; cell.detailTextLabel.numberOfLines=2;
     if(NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES)){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}else{cell.backgroundColor=UIColor.systemBackgroundColor;cell.textLabel.font=[UIFont systemFontOfSize:17.0];cell.detailTextLabel.font=[UIFont systemFontOfSize:12.0];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
     if(item.kind==NMSettingsItemKindFeature){
-        UISwitch *toggle=[UISwitch new]; toggle.on=NMFeatureIsEnabled(item.feature);
+        UISwitch *toggle=[cell.accessoryView isKindOfClass:UISwitch.class]?(UISwitch *)cell.accessoryView:[UISwitch new];
+        [toggle removeTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+        toggle.on=NMFeatureIsEnabled(item.feature);
         toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable;
         toggle.accessibilityIdentifier=item.feature.identifier;
         [toggle addTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
-    }else cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    }else {cell.accessoryView=nil;cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
     return cell;
 }
 - (void)featureSwitchChanged:(UISwitch *)sender {
