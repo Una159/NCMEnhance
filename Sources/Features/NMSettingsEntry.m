@@ -92,6 +92,12 @@ void NMSettingsEntryDetachFallback(UIViewController *host) {
 
 void NMSettingsEntryAttach(UIViewController *host) {
     if (!host || !host.viewIfLoaded.window) return;
+    // Check before lifecycle logging and adapter discovery: either can
+    // synchronously cause another host appearance callback.
+    static const void *NMEntryAttachInProgressKey=&NMEntryAttachInProgressKey;
+    if ([objc_getAssociatedObject(host,NMEntryAttachInProgressKey) boolValue]) return;
+    objc_setAssociatedObject(host,NMEntryAttachInProgressKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
     NMHostLifecycleRecord(host, @"settingsHostVisible");
 
     NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter adapterForHost:host];
@@ -110,10 +116,6 @@ void NMSettingsEntryAttach(UIViewController *host) {
 
     // Guard the entire probe/attachment transaction: probing itself can
     // synchronously invoke host callbacks and re-enter this function.
-    static const void *NMEntryAttachInProgressKey=&NMEntryAttachInProgressKey;
-    if ([objc_getAssociatedObject(host,NMEntryAttachInProgressKey) boolValue]) return;
-    objc_setAssociatedObject(host,NMEntryAttachInProgressKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    @try {
         // Refresh evidence only if the host replaced its root view.
         static const void *NMEntryObservedViewKey=&NMEntryObservedViewKey;
         UIView *currentView=host.viewIfLoaded;
