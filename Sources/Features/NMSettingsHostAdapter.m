@@ -30,7 +30,9 @@ BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host) {
     NSString *lower=name.lowercaseString;
     if([lower containsString:@"setting"] || [lower containsString:@"preference"])return YES;
     NSString *title=host.title.lowercaseString;
-    if([title containsString:@"setting"] || [title containsString:@"设置"])return YES;
+    NSString *navTitle=host.navigationItem.title.lowercaseString;
+    if([title containsString:@"setting"] || [title containsString:@"设置"] ||
+       [navTitle containsString:@"setting"] || [navTitle containsString:@"设置"])return YES;
     return NO;
 }
 
@@ -45,7 +47,7 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
 
     UIView *root=host.viewIfLoaded;
     NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
-    NSUInteger inspected=0, evidence=0, settingsTextEvidence=0, tableEvidence=0;
+    NSUInteger inspected=0, evidence=0;
     while(queue.count && inspected<500) {
         UIView *view=queue.firstObject; [queue removeObjectAtIndex:0]; inspected++;
         NSString *name=NSStringFromClass(view.class);
