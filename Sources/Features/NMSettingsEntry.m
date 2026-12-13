@@ -108,13 +108,17 @@ void NMSettingsEntryAttach(UIViewController *host) {
                         [adapter diagnosticDictionary]);
     }
 
-    // The native probe and evidence collection can traverse the host view tree.
-    // Run them only once per host attachment, not on every appearance callback.
-    static const void *NMEntryEvidenceCollectedKey=&NMEntryEvidenceCollectedKey;
-    if (!objc_getAssociatedObject(host,NMEntryEvidenceCollectedKey)) {
-        if (!adapter.lastProbeResult) [adapter probeNativeSettings];
+    // Recollect evidence when the host replaces its root view. A controller can
+    // survive a view reload, so a permanent one-time flag would become stale.
+    static const void *NMEntryObservedViewKey=&NMEntryObservedViewKey;
+    UIView *currentView=host.viewIfLoaded;
+    NSValue *observedView=objc_getAssociatedObject(host,NMEntryObservedViewKey);
+    if (!observedView || observedView.nonretainedObjectValue != currentView) {
+        [adapter probeNativeSettings];
         [[NMNativeSettingsEvidenceCollector sharedCollector] observeSettingsHost:host];
-        objc_setAssociatedObject(host,NMEntryEvidenceCollectedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(host,NMEntryObservedViewKey,
+                                 [NSValue valueWithNonretainedObject:currentView],
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
     BOOL nativeAttached=[[NMNativeSettingsBridge sharedBridge] attachToHostIfVerified:host];
