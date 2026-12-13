@@ -25,6 +25,7 @@
 @property(nonatomic,strong) UISegmentedControl *categoryControl;
 @property(nonatomic,copy) NSString *lastSearchQuery;
 @property(nonatomic,assign) BOOL adaptiveAppearance;
+@property(nonatomic,strong) UILabel *emptyStateLabel;
 @end
 
 @implementation NMEnhanceSettingsController
@@ -34,6 +35,13 @@
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     self.lastSearchQuery=@"";
     self.settingsDataSource=[NMSettingsDataSource new];
+    UILabel *emptyState=[UILabel new];
+    emptyState.text=@"没有找到匹配的功能";
+    emptyState.textAlignment=NSTextAlignmentCenter;
+    emptyState.textColor=UIColor.secondaryLabelColor;
+    emptyState.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    emptyState.adjustsFontForContentSizeCategory=YES;
+    self.emptyStateLabel=emptyState;
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
     self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     UISearchController *search=[[UISearchController alloc]initWithSearchResultsController:nil];
@@ -59,6 +67,7 @@
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
     self.definesPresentationContext=YES;
     [self applyAdaptiveAppearance];
+    [self updateEmptyState];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
 }
 - (void)applyAdaptiveAppearance {
@@ -74,9 +83,17 @@
     [super traitCollectionDidChange:previousTraitCollection];
     if(previousTraitCollection.userInterfaceStyle!=self.traitCollection.userInterfaceStyle){[self applyAdaptiveAppearance];[self.tableView reloadData];}
 }
+- (void)updateEmptyState {
+    BOOL hasItems=NO;
+    for (NMSettingsSection *section in self.settingsDataSource.sections) {
+        if (section.items.count) { hasItems=YES; break; }
+    }
+    self.tableView.backgroundView=hasItems ? nil : self.emptyStateLabel;
+}
 - (void)categoryChanged:(UISegmentedControl *)sender {
     NMFeatureCategory category=(NMFeatureCategory)MAX(0, sender.selectedSegmentIndex);
     [self.settingsDataSource applyFeatureCategory:category];
+    [self updateEmptyState];
     [self.tableView reloadData];
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
@@ -84,6 +101,7 @@
     if([self.lastSearchQuery isEqualToString:query])return;
     self.lastSearchQuery=query;
     [self.settingsDataSource applySearchQuery:query];
+    [self updateEmptyState];
     [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.settingsDataSource.sections.count;}
