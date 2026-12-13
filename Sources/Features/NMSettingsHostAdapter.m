@@ -121,7 +121,10 @@ NSDictionary *NMSettingsHostDiscoverySnapshot(void){return @{@"gateRejected":@(N
     return adapter;
 }
 - (BOOL)isSupportedHost {
-    if(!self.host)return NO;
+    // Even an exact runtime-class match must be attached to a visible host.
+    // Navigation transitions can deliver callbacks after a controller has
+    // left the window; never insert controls into that detached hierarchy.
+    if (!self.host || !self.host.viewIfLoaded.window) return NO;
     for(NSString *name in [NMSettingsHostAdapter knownSettingsControllerClassNames]) {
         Class cls=NSClassFromString(name);
         if(cls && [self.host isKindOfClass:cls])return YES;
