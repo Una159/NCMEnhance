@@ -109,6 +109,15 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
+        NMFeatureDescriptor *floatingShadow=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.floating_shadow"
+            title:@"底栏与播放条悬浮阴影"
+            featureDescription:@"为底栏和播放条加入轻量阴影与悬浮层次，关闭后恢复原始 Layer 状态。"
+            preferenceKey:NMPreferenceInterfaceFloatingShadow
+            defaultEnabled:YES
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
         NMFeatureDescriptor *navigationDiagnostics=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.navigation_diagnostics"
             title:@"导航组件诊断"
@@ -127,7 +136,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance, observer, visual, glass, navigationDiagnostics, playbackDiagnostics];
+        features = @[launch, ads, popups, appearance, observer, visual, glass, floatingShadow, navigationDiagnostics, playbackDiagnostics];
     });
     return features;
 }
