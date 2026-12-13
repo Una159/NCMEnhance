@@ -73,7 +73,11 @@ void NMHostLifecycleRecord(UIViewController *controller, NSString *event) {
     snapshot.childControllerCount = controller.childViewControllers.count;
     // Hierarchy inspection is diagnostic only: never force view loading.
     // Avoid traversing offscreen trees during rapid navigation transitions.
-    snapshot.descendantViewCount = snapshot.visible ? NMCountViews(loadedView, 800) : 0;
+    // Keep normal lifecycle callbacks lightweight; inspect the view tree
+    // only for explicit diagnostic capture events.
+    BOOL captureHierarchy = [event isEqualToString:@"diagnostic.snapshot"];
+    snapshot.descendantViewCount = (snapshot.visible && captureHierarchy)
+        ? NMCountViews(loadedView, 800) : 0;
 
     dispatch_async(NMLifecycleQueue(), ^{
         [NMLifecycleSnapshots() addObject:snapshot];
