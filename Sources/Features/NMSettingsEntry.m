@@ -160,8 +160,14 @@ void NMSettingsEntryAttach(UIViewController *host) {
         static const void *NMEntryObservedViewKey=&NMEntryObservedViewKey;
         UIView *currentView=host.viewIfLoaded;
         NSValue *observedView=objc_getAssociatedObject(host,NMEntryObservedViewKey);
-        if (!observedView || observedView.nonretainedObjectValue != currentView) {
+        BOOL rootViewChanged=!observedView || observedView.nonretainedObjectValue != currentView;
+        // A first probe may return no result while the host is still laying out.
+        // Retry that incomplete probe on the next appearance, without repeating
+        // the more expensive evidence traversal for an unchanged root view.
+        if (rootViewChanged || !adapter.lastProbeResult) {
             [adapter probeNativeSettings];
+        }
+        if (rootViewChanged) {
             [[NMNativeSettingsEvidenceCollector sharedCollector] observeSettingsHost:host];
             objc_setAssociatedObject(host,NMEntryObservedViewKey,
                                      [NSValue valueWithNonretainedObject:currentView],
