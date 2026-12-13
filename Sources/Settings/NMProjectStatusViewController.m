@@ -28,10 +28,17 @@
     NSDictionary *compatibilityGate=NMCompatibilityGateSnapshot();
     NSString *gateState=compatibilityGate[@"state"];
     NSString *compatibilityState=[gateState isEqualToString:@"verified"]?@"Runtime Verified":([gateState isEqualToString:@"detected"]?@"Detected · Device Verification Pending":@"Blocked · Missing Runtime Capability");
+    NSDictionary *trend=NMCompatibilityGateTrendSnapshot();
+    NSString *trendState=trend[@"state"]?:@"baseline-missing";
+    BOOL hardeningReady=classified>=50 && cacheRatio>=0.30 && bypassRatio>=0.80;
+    BOOL compatibilityReady=![gateState isEqualToString:@"blocked"];
+    BOOL trendReady=![trendState isEqualToString:@"regressed"];
+    BOOL deviceReady=runtimeOK && launchOK && hardeningReady && compatibilityReady && trendReady;
+    NSString *deviceGate=deviceReady?@"Ready · Start Device Verification":@"Pending · Engineering Gate";
     self.rows=@[
       @[@{@"t":@"NCMEnhance",@"d":@"0.1.2 Development"},@{@"t":@"当前阶段",@"d":@"Integration / Hardening"},@{@"t":@"验证模型",@"d":@"Implemented → Compiled → Runtime Detected → Device Verified → Stable"}],
       @[@{@"t":@"目标应用",@"d":@"网易云音乐 9.6.43 (7886)"},@{@"t":@"当前真机基线",@"d":@"iOS 27.3 · iPhone17,2 · Tested"},@{@"t":@"兼容策略",@"d":@"宿主升级后重新进入 Compatibility Cycle"}],
-      @[@{@"t":@"Build",@"d":@"External · GitHub Actions"},@{@"t":@"Runtime Contract",@"d":runtimeOK?@"Pass":@"Blocked"},@{@"t":@"Injection / Launch",@"d":launchOK?@"Runtime Ready":@"Unavailable"},@{@"t":@"Performance Hardening",@"d":[NSString stringWithFormat:@"%@ · scans=%@",hardening,discovery[@"hierarchyScans"]?:@0]},@{@"t":@"Compatibility",@"d":compatibilityState},@{@"t":@"Device Verification / Release",@"d":@"Manual Gate"}],
+      @[@{@"t":@"Build",@"d":@"External · GitHub Actions"},@{@"t":@"Runtime Contract",@"d":runtimeOK?@"Pass":@"Blocked"},@{@"t":@"Injection / Launch",@"d":launchOK?@"Runtime Ready":@"Unavailable"},@{@"t":@"Performance Hardening",@"d":[NSString stringWithFormat:@"%@ · scans=%@",hardening,discovery[@"hierarchyScans"]?:@0]},@{@"t":@"Compatibility",@"d":compatibilityState},@{@"t":@"Compatibility Trend",@"d":trendState},@{@"t":@"Device Verification",@"d":deviceGate},@{@"t":@"Release",@"d":@"Manual Gate · Requires Device Verification"}],
       @[@{@"t":@"Source Code",@"d":@"github.com/Una159/NCMEnhance",@"url":@"https://github.com/Una159/NCMEnhance"},@{@"t":@"License",@"d":@"MIT License",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/LICENSE"},@{@"t":@"Compatibility Matrix",@"d":@"Docs/COMPATIBILITY.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/COMPATIBILITY.md"},@{@"t":@"Release Engineering",@"d":@"Docs/RELEASE.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/RELEASE.md"}]
     ];
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
