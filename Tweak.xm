@@ -117,9 +117,10 @@
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             @autoreleasepool {
                 NMScanAdClasses(@"delayed");
-                BOOL persisted=NMCompatibilityGatePersistCurrentSnapshotIfHealthy();
                 NSDictionary *trend=NMCompatibilityGateTrendSnapshot();
-                NMDiagnosticLog(@"compatibility gate baseline %@ trend=%@",persisted?@"updated":@"preserved",trend[@"state"]?:@"unknown");
+                NSString *trendState=trend[@"state"]?:@"unknown";
+                BOOL persisted=NMCompatibilityGatePersistCurrentSnapshotIfHealthy();
+                NMDiagnosticLog(@"compatibility gate trend=%@ baseline=%@ available=%@ verified=%@",trendState,persisted?@"updated":@"preserved",trend[@"current"][@"available"]?:@0,trend[@"current"][@"verified"]?:@0);
             }
         });
     }
