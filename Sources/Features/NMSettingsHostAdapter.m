@@ -9,6 +9,7 @@
 static char kNMHostAdapterAttachedKey;
 static char kNMHostAdapterProbeKey;
 static char kNMSettingsHostDetectionKey;
+static char kNMSettingsHostDetectionSignatureKey;
 static NSUInteger NMSettingsGateRejectedCount=0,NMSettingsHierarchyScanCount=0,NMSettingsDetectedCount=0,NMSettingsCacheHitCount=0;
 
 static BOOL NMClassNameIsSettingsEvidence(NSString *name) {
@@ -39,7 +40,17 @@ BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host) {
 BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
     if(!host || !host.viewIfLoaded.window)return NO;
     NSNumber *cached=objc_getAssociatedObject(host,&kNMSettingsHostDetectionKey);
-    if(cached){NMSettingsCacheHitCount++;return cached.boolValue;}
+    // A negative result must not outlive a rebuilt settings view or a title
+    // update. Hosts often populate their settings hierarchy after first display.
+    NSString *signature=[NSString stringWithFormat:@"%p:%lu:%@:%@",
+        host.viewIfLoaded,(unsigned long)host.viewIfLoaded.subviews.count,
+        host.title ?: @"",host.navigationItem.title ?: @""];
+    NSString *previousSignature=objc_getAssociatedObject(host,&kNMSettingsHostDetectionSignatureKey);
+    if(cached && (cached.boolValue || [previousSignature isEqualToString:signature])) {
+        NMSettingsCacheHitCount++;
+        return cached.boolValue;
+    }
+    objc_setAssociatedObject(host,&kNMSettingsHostDetectionSignatureKey,signature,OBJC_ASSOCIATION_COPY_NONATOMIC);
     NSString *controllerName=NSStringFromClass(host.class);
     if(NMClassNameIsSettingsEvidence(controllerName)){NMSettingsDetectedCount++;objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
     if(!NMSettingsHostMayContainSettingsEvidence(host)){NMSettingsGateRejectedCount++;objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return NO;}
