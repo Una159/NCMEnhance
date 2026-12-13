@@ -142,6 +142,10 @@ void NMSettingsEntryAttach(UIViewController *host) {
 
     NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter adapterForHost:host];
     if (![adapter isSupportedHost]) {
+        // A previously supported controller may be repurposed after a host
+        // navigation rebuild. Remove our old fallback rather than leaving
+        // the entry visible on an unrelated screen.
+        NMSettingsEntryDetachFallback(host);
         NMEventRecord(NMEventLevelWarning, @"settings.host", @"unsupported settings host",
                       @{@"class": NSStringFromClass(host.class)});
         return;
