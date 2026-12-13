@@ -142,12 +142,15 @@ void NMSettingsEntryAttach(UIViewController *host) {
 
     NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter adapterForHost:host];
     if (![adapter isSupportedHost]) {
-        // A previously supported controller may be repurposed after a host
-        // navigation rebuild. Remove our old fallback rather than leaving
-        // the entry visible on an unrelated screen.
-        NMSettingsEntryDetachFallback(host);
-        NMEventRecord(NMEventLevelWarning, @"settings.host", @"unsupported settings host",
-                      @{@"class": NSStringFromClass(host.class)});
+        // Remove any stale fallback from a controller whose role changed.
+        // Avoid recording the same warning on every appearance callback.
+        UIBarButtonItem *staleItem=objc_getAssociatedObject(host,NMFallbackItemKey);
+        if (staleItem) {
+            NMSettingsEntryDetachFallback(host);
+            NMEventRecord(NMEventLevelWarning, @"settings.host",
+                          @"stale settings fallback removed from unsupported host",
+                          @{@"class": NSStringFromClass(host.class)});
+        }
         return;
     }
 
@@ -158,9 +161,7 @@ void NMSettingsEntryAttach(UIViewController *host) {
                         [adapter diagnosticDictionary]);
     }
 
-    // Guard the entire probe/attachment transaction: probing itself can
-    // synchronously invoke host callbacks and re-enter this function.
-        // Refresh evidence only if the host replaced its root view.
+    // Refresh evidence only if the host replaced its root view.
         static const void *NMEntryObservedViewKey=&NMEntryObservedViewKey;
         UIView *currentView=host.viewIfLoaded;
         NSValue *observedView=objc_getAssociatedObject(host,NMEntryObservedViewKey);
