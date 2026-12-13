@@ -14,7 +14,7 @@
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
                                                      target:self
                                                      action:@selector(runChecks)];
-    [self runChecks];
+    self.results = @[];
 }
 - (void)runChecks {
     self.results = NMRunSelfChecks();
@@ -27,6 +27,7 @@
     return self.results.count;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (!self.results.count) return @"点击右上角刷新，手动执行工程自检";
     NSDictionary *summary = NMSelfCheckSummary(self.results);
     return [NSString stringWithFormat:@"通过 %@ · 未通过 %@ · 警告 %@",
             summary[@"passed"], summary[@"failed"], summary[@"warnings"]];
