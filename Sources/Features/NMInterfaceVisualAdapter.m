@@ -20,6 +20,7 @@
 
 static const void *NMVisualStateKey=&NMVisualStateKey;
 static const void *NMGlassViewKey=&NMGlassViewKey;
+static const void *NMPlayerSofteningViewKey=&NMPlayerSofteningViewKey;
 static NSUInteger appliedCount, restoredCount, refreshedCount;
 
 static NSString *NMRole(NSString *name) {
@@ -68,6 +69,30 @@ static void NMApplyGlassIfNeeded(UIView *view, NSString *role) {
     glass.layer.cornerRadius=view.layer.cornerRadius;
 }
 
+static void NMApplyPlayerSofteningIfNeeded(UIView *view, NSString *role) {
+    BOOL eligible=[role isEqualToString:@"player"] || [role isEqualToString:@"playback"];
+    BOOL enabled=NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,YES);
+    UIVisualEffectView *soft=objc_getAssociatedObject(view,NMPlayerSofteningViewKey);
+    if(!eligible || !enabled || CGRectGetWidth(view.bounds)<220.0 || CGRectGetHeight(view.bounds)<140.0){
+        if(soft){[soft removeFromSuperview];objc_setAssociatedObject(view,NMPlayerSofteningViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
+        return;
+    }
+    if(!soft){
+        UIBlurEffect *effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+        soft=[[UIVisualEffectView alloc] initWithEffect:effect];
+        soft.userInteractionEnabled=NO;
+        soft.alpha=0.18;
+        soft.frame=view.bounds;
+        soft.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        [view insertSubview:soft atIndex:0];
+        objc_setAssociatedObject(view,NMPlayerSofteningViewKey,soft,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    soft.frame=view.bounds;
+    soft.layer.cornerRadius=view.layer.cornerRadius;
+    soft.layer.cornerCurve=kCACornerCurveContinuous;
+    soft.clipsToBounds=YES;
+}
+
 static void NMApplyFloatingShadowIfNeeded(UIView *view, NSString *role) {
     BOOL eligible=[role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"];
     BOOL enabled=NMPreferenceBool(NMPreferenceInterfaceFloatingShadow,YES);
@@ -100,6 +125,7 @@ static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *s
     if(target>0.0 && fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
     state.lastHeight=height; state.appliedCornerRadius=target;
     NMApplyGlassIfNeeded(view,state.role);
+    NMApplyPlayerSofteningIfNeeded(view,state.role);
     NMApplyFloatingShadowIfNeeded(view,state.role);
     return changed;
 }
@@ -117,6 +143,8 @@ void NMInterfaceVisualAdapterRestore(UIView *view) {
     view.layer.shadowColor=state.shadowColor;
     UIVisualEffectView *glass=objc_getAssociatedObject(view,NMGlassViewKey);
     if(glass){[glass removeFromSuperview];objc_setAssociatedObject(view,NMGlassViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
+    UIVisualEffectView *soft=objc_getAssociatedObject(view,NMPlayerSofteningViewKey);
+    if(soft){[soft removeFromSuperview];objc_setAssociatedObject(view,NMPlayerSofteningViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
     objc_setAssociatedObject(view,NMVisualStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     restoredCount++;
 }
@@ -166,6 +194,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"policy":@"role-matched-reversible",
         @"glassEnabled":@(NMPreferenceBool(NMPreferenceInterfaceGlassSurface,YES)),
         @"floatingShadowEnabled":@(NMPreferenceBool(NMPreferenceInterfaceFloatingShadow,YES)),
+        @"playerSofteningEnabled":@(NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,YES)),
         @"reversible":@YES
     };
 }
