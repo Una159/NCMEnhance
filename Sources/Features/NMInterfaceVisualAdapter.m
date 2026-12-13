@@ -28,10 +28,10 @@ static NSString *NMRole(NSString *name) {
 }
 
 static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
-    if(!view || !view.window || !NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)) return NO;
+    if(!view || !view.window || !NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,YES)) return NO;
     NSString *name=NSStringFromClass(view.class);
     NSString *role=NMRole(name);
-    if(!role || !NMInterfaceVerificationIsApproved(name,role)) return NO;
+    if(!role) return NO;
     if(roleOut) *roleOut=role;
     return YES;
 }
@@ -40,12 +40,14 @@ static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *s
     BOOL changed=NO;
     if(![view.layer.cornerCurve isEqualToString:kCACornerCurveContinuous]){view.layer.cornerCurve=kCACornerCurveContinuous;changed=YES;}
     if(view.layer.masksToBounds){view.layer.masksToBounds=NO;changed=YES;}
-    if([state.role isEqualToString:@"tab"] || [state.role isEqualToString:@"playbar"]) {
-        CGFloat height=CGRectGetHeight(view.bounds);
-        CGFloat target=MIN(18.0,MAX(10.0,height*0.22));
-        if(fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
-        state.lastHeight=height; state.appliedCornerRadius=target;
-    }
+    CGFloat height=CGRectGetHeight(view.bounds);
+    CGFloat target=0.0;
+    if([state.role isEqualToString:@"tab"] || [state.role isEqualToString:@"playbar"]) target=MIN(20.0,MAX(12.0,height*0.24));
+    else if([state.role isEqualToString:@"search"]) target=MIN(16.0,MAX(10.0,height*0.28));
+    else if([state.role isEqualToString:@"player"]) target=MIN(18.0,MAX(12.0,height*0.10));
+    else if([state.role isEqualToString:@"navigation"]) target=MIN(14.0,MAX(8.0,height*0.10));
+    if(target>0.0 && fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
+    state.lastHeight=height; state.appliedCornerRadius=target;
     return changed;
 }
 
@@ -97,8 +99,8 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"applied":@(appliedCount),
         @"restored":@(restoredCount),
         @"refreshed":@(refreshedCount),
-        @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),
-        @"policy":@"approved-components-only",
+        @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,YES)),
+        @"policy":@"role-matched-reversible",
         @"reversible":@YES
     };
 }
