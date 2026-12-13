@@ -145,7 +145,14 @@
         case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;
         case NMSettingsItemKindAbout:controller=[[NMProjectStatusViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
     }
-    if(controller)[self.navigationController pushViewController:controller animated:YES];
+    if (controller) {
+        // Ignore repeated taps while the navigation stack is transitioning.
+        UINavigationController *navigation = self.navigationController;
+        if (!navigation || navigation.topViewController != self ||
+            navigation.transitionCoordinator != nil) return;
+        controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+        [navigation pushViewController:controller animated:YES];
+    }
 }
 - (void)exportDiagnostic:(BOOL)combined {
     NSError *error=nil; NMDiagnosticSnapshot *snapshot=[NMDiagnosticSnapshot capture];
