@@ -3,6 +3,7 @@
 
 @interface NMHostLifecycleViewController ()
 @property(nonatomic,copy) NSArray<NMHostLifecycleSnapshot *> *snapshots;
+@property(nonatomic,copy) NSString *summaryTitle;
 @end
 
 @implementation NMHostLifecycleViewController
@@ -17,6 +18,8 @@
 }
 - (void)reloadSnapshots {
     self.snapshots = NMHostLifecycleRecent(100);
+    NSDictionary *summary = NMHostLifecycleSummary();
+    self.summaryTitle = [NSString stringWithFormat:@"记录 %@", summary[@"total"] ?: @(self.snapshots.count)];
     [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
@@ -24,8 +27,7 @@
     return MAX((NSInteger)self.snapshots.count, 1);
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    NSDictionary *summary = NMHostLifecycleSummary();
-    return [NSString stringWithFormat:@"记录 %@", summary[@"total"]];
+    return self.summaryTitle;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     static NSString *identifier = @"NMLifecycleCell";
