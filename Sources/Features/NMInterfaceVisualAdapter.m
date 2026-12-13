@@ -15,6 +15,7 @@
 @implementation NMInterfaceVisualState @end
 
 static const void *NMVisualStateKey=&NMVisualStateKey;
+static const void *NMGlassViewKey=&NMGlassViewKey;
 static NSUInteger appliedCount, restoredCount, refreshedCount;
 
 static NSString *NMRole(NSString *name) {
@@ -36,6 +37,29 @@ static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
     return YES;
 }
 
+static void NMApplyGlassIfNeeded(UIView *view, NSString *role) {
+    BOOL eligible=[role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"];
+    BOOL enabled=NMPreferenceBool(NMPreferenceInterfaceGlassSurface,YES);
+    UIVisualEffectView *glass=objc_getAssociatedObject(view,NMGlassViewKey);
+    if(!eligible || !enabled || CGRectGetHeight(view.bounds)<36.0 || CGRectGetWidth(view.bounds)<120.0){
+        if(glass){[glass removeFromSuperview];objc_setAssociatedObject(view,NMGlassViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
+        return;
+    }
+    if(!glass){
+        UIBlurEffect *effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+        glass=[[UIVisualEffectView alloc] initWithEffect:effect];
+        glass.userInteractionEnabled=NO;
+        glass.frame=view.bounds;
+        glass.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        glass.layer.cornerCurve=kCACornerCurveContinuous;
+        glass.clipsToBounds=YES;
+        [view insertSubview:glass atIndex:0];
+        objc_setAssociatedObject(view,NMGlassViewKey,glass,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    glass.frame=view.bounds;
+    glass.layer.cornerRadius=view.layer.cornerRadius;
+}
+
 static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *state) {
     BOOL changed=NO;
     if(![view.layer.cornerCurve isEqualToString:kCACornerCurveContinuous]){view.layer.cornerCurve=kCACornerCurveContinuous;changed=YES;}
@@ -48,6 +72,7 @@ static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *s
     else if([state.role isEqualToString:@"navigation"]) target=MIN(14.0,MAX(8.0,height*0.10));
     if(target>0.0 && fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
     state.lastHeight=height; state.appliedCornerRadius=target;
+    NMApplyGlassIfNeeded(view,state.role);
     return changed;
 }
 
@@ -58,6 +83,8 @@ void NMInterfaceVisualAdapterRestore(UIView *view) {
     view.layer.cornerRadius=state.cornerRadius;
     view.layer.cornerCurve=state.cornerCurve;
     view.layer.masksToBounds=state.masksToBounds;
+    UIVisualEffectView *glass=objc_getAssociatedObject(view,NMGlassViewKey);
+    if(glass){[glass removeFromSuperview];objc_setAssociatedObject(view,NMGlassViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
     objc_setAssociatedObject(view,NMVisualStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     restoredCount++;
 }
@@ -101,6 +128,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"refreshed":@(refreshedCount),
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,YES)),
         @"policy":@"role-matched-reversible",
+        @"glassEnabled":@(NMPreferenceBool(NMPreferenceInterfaceGlassSurface,YES)),
         @"reversible":@YES
     };
 }
