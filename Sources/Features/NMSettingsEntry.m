@@ -181,13 +181,21 @@ void NMSettingsEntryAttach(UIViewController *host) {
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         BOOL nativeAttached=[[NMNativeSettingsBridge sharedBridge] attachToHostIfVerified:host];
+        // Record only attachment state transitions; repeated appearances
+        // should not flood the event store with identical success messages.
+        static const void *NMNativeEntryAttachedKey=&NMNativeEntryAttachedKey;
+        BOOL wasNativeAttached=[objc_getAssociatedObject(host,NMNativeEntryAttachedKey) boolValue];
         if(nativeAttached){
             NMSettingsEntryDetachFallback(host);
-            NMEventRecord(NMEventLevelInfo,@"settings.entry",@"verified native entry attached",
-                          @{@"host":NSStringFromClass(host.class)?:@""});
+            if (!wasNativeAttached) {
+                NMEventRecord(NMEventLevelInfo,@"settings.entry",@"verified native entry attached",
+                              @{@"host":NSStringFromClass(host.class)?:@""});
+            }
         }else{
             NMSettingsEntryInstallFallback(host);
         }
+        objc_setAssociatedObject(host,NMNativeEntryAttachedKey,@(nativeAttached),
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } @finally {
         objc_setAssociatedObject(host,NMEntryAttachInProgressKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
