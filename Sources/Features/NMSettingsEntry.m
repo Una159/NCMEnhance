@@ -138,8 +138,8 @@ void NMSettingsEntryAttach(UIViewController *host) {
     if ([objc_getAssociatedObject(host,NMEntryAttachInProgressKey) boolValue]) return;
     objc_setAssociatedObject(host,NMEntryAttachInProgressKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     @try {
-    NMHostLifecycleRecord(host, @"settingsHostVisible");
-
+    // Only settings hosts belong in the settings lifecycle stream.
+    // Avoid collecting lifecycle diagnostics for every unrelated controller.
     NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter adapterForHost:host];
     if (![adapter isSupportedHost]) {
         // Remove any stale fallback from a controller whose role changed.
@@ -153,6 +153,8 @@ void NMSettingsEntryAttach(UIViewController *host) {
         }
         return;
     }
+
+    NMHostLifecycleRecord(host, @"settingsHostVisible");
 
     if (![adapter isAttached]) {
         [adapter markAttached];
