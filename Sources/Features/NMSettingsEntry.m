@@ -21,11 +21,24 @@ static const void *NMFallbackContainerKey=&NMFallbackContainerKey;
 @end
 
 void NMSettingsEntryOpen(UIViewController *host) {
-    if (!host) return;
+    if (!host || !host.isViewLoaded || !host.view.window) return;
+    UINavigationController *navigation = host.navigationController;
+    // A second tap during a push/presentation must not create another
+    // settings controller or interrupt an ongoing transition.
+    if (host.presentedViewController || host.transitionCoordinator ||
+        navigation.transitionCoordinator) return;
+    if (navigation) {
+        if (navigation.topViewController != host) return;
+        for (UIViewController *existing in navigation.viewControllers) {
+            if ([existing isKindOfClass:NMEnhanceSettingsController.class]) {
+                [navigation popToViewController:existing animated:YES];
+                return;
+            }
+        }
+    }
     NMHostLifecycleRecord(host, @"openEnhanceSettings");
     NMEnhanceSettingsController *controller =
         [[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    UINavigationController *navigation = host.navigationController;
     if (navigation) {
         [navigation pushViewController:controller animated:YES];
         return;
