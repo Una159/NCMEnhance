@@ -126,7 +126,9 @@ NSDictionary *NMSettingsHostDiscoverySnapshot(void){return @{@"gateRejected":@(N
         Class cls=NSClassFromString(name);
         if(cls && [self.host isKindOfClass:cls])return YES;
     }
-    return self.kind!=NMSettingsHostKindUnknown || NMSettingsHostLooksLikeSettings(self.host);
+    // A detected host may be reused for another screen. Recheck its
+    // current hierarchy instead of trusting the kind captured at init.
+    return NMSettingsHostLooksLikeSettings(self.host);
 }
 - (void)markAttached {
     if(!self.host)return;
