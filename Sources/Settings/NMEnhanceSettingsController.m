@@ -42,8 +42,17 @@
     categories.selectedSegmentIndex=0;
     [categories addTarget:self action:@selector(categoryChanged:) forControlEvents:UIControlEventValueChanged];
     self.categoryControl=categories;
-    self.navigationItem.titleView=categories;
-    self.navigationItem.hidesSearchBarWhenScrolling=YES;
+    self.navigationItem.titleView=nil;
+    UIView *categoryHeader=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,56)];
+    categories.translatesAutoresizingMaskIntoConstraints=NO;
+    [categoryHeader addSubview:categories];
+    [NSLayoutConstraint activateConstraints:@[
+        [categories.leadingAnchor constraintEqualToAnchor:categoryHeader.leadingAnchor constant:20],
+        [categories.trailingAnchor constraintEqualToAnchor:categoryHeader.trailingAnchor constant:-20],
+        [categories.centerYAnchor constraintEqualToAnchor:categoryHeader.centerYAnchor]
+    ]];
+    self.tableView.tableHeaderView=categoryHeader;
+    self.navigationItem.hidesSearchBarWhenScrolling=NO;
     self.definesPresentationContext=YES;
     [self applyAdaptiveAppearance];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
