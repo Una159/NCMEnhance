@@ -46,13 +46,15 @@ static NSMutableArray<NMHostLifecycleSnapshot *> *NMLifecycleSnapshots(void) {
 static NSUInteger NMCountViews(UIView *root, NSUInteger limit) {
     if (!root || !limit) return 0;
     NSUInteger count = 0;
-    NSMutableArray *queue = [NSMutableArray arrayWithObject:root];
-    while (queue.count && count < limit) {
-        UIView *view = queue.firstObject;
-        [queue removeObjectAtIndex:0];
+    NSUInteger cursor = 0;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    // Advance a cursor instead of removing index 0 on every iteration.
+    // This keeps bounded breadth-first diagnostics linear in the view count.
+    while (cursor < queue.count && count < limit) {
+        UIView *view = queue[cursor++];
         count++;
         for (UIView *child in view.subviews) {
-            if (count + queue.count >= limit) break;
+            if (queue.count >= limit) break;
             [queue addObject:child];
         }
     }
