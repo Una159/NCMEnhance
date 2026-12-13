@@ -53,7 +53,7 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
         NMSettingsCacheHitCount++;
         return YES;
     }
-    if (cached && [previousSignature isEqualToString:signature]) {
+    if (cached && !cached.boolValue && [previousSignature isEqualToString:signature]) {
         NSUInteger hits=[objc_getAssociatedObject(host,&kNMSettingsHostNegativeCacheHitsKey) unsignedIntegerValue];
         // Nested settings cells may arrive without changing root subview count.
         // Retry every fourth observation, rather than caching a false result forever.
