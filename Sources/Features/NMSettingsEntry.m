@@ -91,7 +91,18 @@ void NMSettingsEntryDetachFallback(UIViewController *host) {
 }
 
 void NMSettingsEntryAttach(UIViewController *host) {
-    if (!host || !host.viewIfLoaded.window) return;
+    if (!host) return;
+    // Host navigation and UIKit hierarchy inspection must run on the main queue.
+    // Never block a background caller waiting for the UI thread.
+    if (![NSThread isMainThread]) {
+        __weak UIViewController *weakHost=host;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *strongHost=weakHost;
+            if (strongHost) NMSettingsEntryAttach(strongHost);
+        });
+        return;
+    }
+    if (!host.viewIfLoaded.window) return;
     // Check before lifecycle logging and adapter discovery: either can
     // synchronously cause another host appearance callback.
     static const void *NMEntryAttachInProgressKey=&NMEntryAttachInProgressKey;
