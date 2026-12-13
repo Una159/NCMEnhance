@@ -118,6 +118,15 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
+        NMFeatureDescriptor *playerSoftening=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.player_softening"
+            title:@"播放页背景柔化"
+            featureDescription:@"为大型播放器与播放页容器加入轻量半透明柔化层，关闭后恢复原始显示。"
+            preferenceKey:NMPreferenceInterfacePlayerSoftening
+            defaultEnabled:YES
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
         NMFeatureDescriptor *navigationDiagnostics=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.navigation_diagnostics"
             title:@"导航组件诊断"
@@ -136,7 +145,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance, observer, visual, glass, floatingShadow, navigationDiagnostics, playbackDiagnostics];
+        features = @[launch, ads, popups, appearance, observer, visual, glass, floatingShadow, playerSoftening, navigationDiagnostics, playbackDiagnostics];
     });
     return features;
 }
