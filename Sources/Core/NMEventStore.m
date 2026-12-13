@@ -59,6 +59,9 @@ void NMEventRecord(NMEventLevel level,
                    NSString *category,
                    NSString *message,
                    NSDictionary<NSString *,id> *metadata) {
+    // Avoid copying and enqueuing a diagnostic event when both payloads
+    // are empty. This is common in high-frequency observer callbacks.
+    if (category.length == 0 && message.length == 0 && metadata.count == 0) return;
     NMEvent *event = [[NMEvent alloc] initWithLevel:level
                                           category:category
                                            message:message
