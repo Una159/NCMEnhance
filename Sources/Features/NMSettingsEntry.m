@@ -14,13 +14,24 @@ static const void *NMFallbackItemKey=&NMFallbackItemKey;
 @interface NMSettingsFallbackTarget : NSObject
 @property(nonatomic,weak) UIViewController *host;
 - (void)open:(id)sender;
+- (void)close:(id)sender;
 @end
 @implementation NMSettingsFallbackTarget
 - (void)open:(id)sender { NMSettingsEntryOpen(self.host); }
+- (void)close:(id)sender { [self.host dismissViewControllerAnimated:YES completion:nil]; }
 @end
 
 void NMSettingsEntryOpen(UIViewController *host) {
-    if (!host || !host.isViewLoaded || !host.view.window) return;
+    if (!host) return;
+    if (![NSThread isMainThread]) {
+        __weak UIViewController *weakHost=host;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *strongHost=weakHost;
+            if (strongHost) NMSettingsEntryOpen(strongHost);
+        });
+        return;
+    }
+    if (!host.isViewLoaded || !host.view.window) return;
     UINavigationController *navigation = host.navigationController;
     // A second tap during a push/presentation must not create another
     // settings controller or interrupt an ongoing transition.
@@ -45,6 +56,14 @@ void NMSettingsEntryOpen(UIViewController *host) {
     UINavigationController *wrapper =
         [[UINavigationController alloc] initWithRootViewController:controller];
     wrapper.modalPresentationStyle = UIModalPresentationPageSheet;
+    // A standalone modal has no host navigation back button.
+    NMSettingsFallbackTarget *closeTarget=[NMSettingsFallbackTarget new];
+    closeTarget.host=controller;
+    controller.navigationItem.leftBarButtonItem=
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                    target:closeTarget
+                                                    action:@selector(close:)];
+    objc_setAssociatedObject(controller,NMFallbackTargetKey,closeTarget,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [host presentViewController:wrapper animated:YES completion:nil];
 }
 
