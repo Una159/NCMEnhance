@@ -13,8 +13,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"运行状态";
-    self.snapshot = [NMDiagnosticSnapshot capture];
-    self.classNames = [[self.snapshot.classStates allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    self.classNames = @[];
     self.features = NMAllFeatures();
     self.navigationItem.rightBarButtonItem =
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
@@ -33,13 +32,13 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return 5;
+    if (section == 0) return self.snapshot ? 5 : 0;
     if (section == 1) return self.classNames.count;
     return self.features.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == 0) return @"环境";
+    if (section == 0) return self.snapshot ? @"环境" : @"点击右上角刷新采集运行状态";
     if (section == 1) return @"运行时组件";
     return @"功能";
 }
