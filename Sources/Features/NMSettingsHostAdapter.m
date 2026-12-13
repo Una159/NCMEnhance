@@ -8,6 +8,7 @@
 
 static char kNMHostAdapterAttachedKey;
 static char kNMHostAdapterProbeKey;
+static char kNMSettingsHostDetectionKey;
 
 static BOOL NMClassNameIsSettingsEvidence(NSString *name) {
     if(!name.length)return NO;
@@ -21,10 +22,24 @@ static BOOL NMClassNameIsSettingsEvidence(NSString *name) {
     return [exact containsObject:name];
 }
 
+BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host) {
+    if(!host || !host.viewIfLoaded.window)return NO;
+    NSString *name=NSStringFromClass(host.class);
+    if(NMClassNameIsSettingsEvidence(name))return YES;
+    NSString *lower=name.lowercaseString;
+    if([lower containsString:@"setting"] || [lower containsString:@"preference"])return YES;
+    NSString *title=host.title.lowercaseString;
+    if([title containsString:@"setting"] || [title containsString:@"设置"])return YES;
+    return NO;
+}
+
 BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
     if(!host || !host.viewIfLoaded.window)return NO;
+    NSNumber *cached=objc_getAssociatedObject(host,&kNMSettingsHostDetectionKey);
+    if(cached)return cached.boolValue;
     NSString *controllerName=NSStringFromClass(host.class);
-    if(NMClassNameIsSettingsEvidence(controllerName))return YES;
+    if(NMClassNameIsSettingsEvidence(controllerName)){objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
+    if(!NMSettingsHostMayContainSettingsEvidence(host)){objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return NO;}
 
     UIView *root=host.viewIfLoaded;
     NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
@@ -34,13 +49,14 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
         NSString *name=NSStringFromClass(view.class);
         if(NMClassNameIsSettingsEvidence(name)) {
             evidence++;
-            if(evidence>=1)return YES;
+            if(evidence>=1){objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
         }
         for(UIView *child in view.subviews) {
             if(queue.count+inspected>=500)break;
             [queue addObject:child];
         }
     }
+    objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return NO;
 }
 
