@@ -6,6 +6,7 @@ NSString * const NMPreferenceAdaptiveSettingsAppearance = @"NCMEnhance.AdaptiveS
 NSString * const NMPreferenceInterfaceHierarchyObserver = @"NCMEnhance.InterfaceHierarchyObserver";
 NSString * const NMPreferenceInterfaceVerifiedVisualAdapter = @"NCMEnhance.InterfaceVerifiedVisualAdapter";
 NSString * const NMPreferenceInterfaceGlassSurface = @"NCMEnhance.InterfaceGlassSurface";
+NSString * const NMPreferenceInterfaceFloatingShadow = @"NCMEnhance.InterfaceFloatingShadow";
 NSString * const NMPreferenceHostNavigationDiagnostics = @"NCMEnhance.HostNavigationDiagnostics";
 NSString * const NMPreferencePlaybackSurfaceDiagnostics = @"NCMEnhance.PlaybackSurfaceDiagnostics";
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) { id value=[NSUserDefaults.standardUserDefaults objectForKey:key]; return value ? [value boolValue] : defaultValue; }
