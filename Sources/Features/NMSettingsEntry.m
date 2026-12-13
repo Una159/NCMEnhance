@@ -108,25 +108,23 @@ void NMSettingsEntryAttach(UIViewController *host) {
                         [adapter diagnosticDictionary]);
     }
 
-    // Recollect evidence when the host replaces its root view. A controller can
-    // survive a view reload, so a permanent one-time flag would become stale.
-    static const void *NMEntryObservedViewKey=&NMEntryObservedViewKey;
-    UIView *currentView=host.viewIfLoaded;
-    NSValue *observedView=objc_getAssociatedObject(host,NMEntryObservedViewKey);
-    if (!observedView || observedView.nonretainedObjectValue != currentView) {
-        [adapter probeNativeSettings];
-        [[NMNativeSettingsEvidenceCollector sharedCollector] observeSettingsHost:host];
-        objc_setAssociatedObject(host,NMEntryObservedViewKey,
-                                 [NSValue valueWithNonretainedObject:currentView],
-                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-
-    // Runtime insertion can trigger host callbacks synchronously. Avoid
-    // re-entering the same attachment while the mutation is in progress.
+    // Guard the entire probe/attachment transaction: probing itself can
+    // synchronously invoke host callbacks and re-enter this function.
     static const void *NMEntryAttachInProgressKey=&NMEntryAttachInProgressKey;
     if ([objc_getAssociatedObject(host,NMEntryAttachInProgressKey) boolValue]) return;
     objc_setAssociatedObject(host,NMEntryAttachInProgressKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     @try {
+        // Refresh evidence only if the host replaced its root view.
+        static const void *NMEntryObservedViewKey=&NMEntryObservedViewKey;
+        UIView *currentView=host.viewIfLoaded;
+        NSValue *observedView=objc_getAssociatedObject(host,NMEntryObservedViewKey);
+        if (!observedView || observedView.nonretainedObjectValue != currentView) {
+            [adapter probeNativeSettings];
+            [[NMNativeSettingsEvidenceCollector sharedCollector] observeSettingsHost:host];
+            objc_setAssociatedObject(host,NMEntryObservedViewKey,
+                                     [NSValue valueWithNonretainedObject:currentView],
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         BOOL nativeAttached=[[NMNativeSettingsBridge sharedBridge] attachToHostIfVerified:host];
         if(nativeAttached){
             NMSettingsEntryDetachFallback(host);
