@@ -10,6 +10,7 @@ typedef NS_ENUM(NSUInteger, NMSettingsHostKind) {
 
 FOUNDATION_EXPORT BOOL NMSettingsHostLooksLikeSettings(UIViewController *host);
 FOUNDATION_EXPORT BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host);
+FOUNDATION_EXPORT NSDictionary *NMSettingsHostDiscoverySnapshot(void);
 
 @interface NMSettingsHostAdapter : NSObject
 @property(nonatomic,weak,readonly) UIViewController *host;

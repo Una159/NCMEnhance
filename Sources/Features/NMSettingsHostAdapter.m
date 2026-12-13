@@ -9,6 +9,7 @@
 static char kNMHostAdapterAttachedKey;
 static char kNMHostAdapterProbeKey;
 static char kNMSettingsHostDetectionKey;
+static NSUInteger NMSettingsGateRejectedCount=0,NMSettingsHierarchyScanCount=0,NMSettingsDetectedCount=0,NMSettingsCacheHitCount=0;
 
 static BOOL NMClassNameIsSettingsEvidence(NSString *name) {
     if(!name.length)return NO;
@@ -36,10 +37,11 @@ BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host) {
 BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
     if(!host || !host.viewIfLoaded.window)return NO;
     NSNumber *cached=objc_getAssociatedObject(host,&kNMSettingsHostDetectionKey);
-    if(cached)return cached.boolValue;
+    if(cached){NMSettingsCacheHitCount++;return cached.boolValue;}
     NSString *controllerName=NSStringFromClass(host.class);
-    if(NMClassNameIsSettingsEvidence(controllerName)){objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
-    if(!NMSettingsHostMayContainSettingsEvidence(host)){objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return NO;}
+    if(NMClassNameIsSettingsEvidence(controllerName)){NMSettingsDetectedCount++;objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
+    if(!NMSettingsHostMayContainSettingsEvidence(host)){NMSettingsGateRejectedCount++;objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return NO;}
+    NMSettingsHierarchyScanCount++;
 
     UIView *root=host.viewIfLoaded;
     NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
@@ -49,7 +51,7 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
         NSString *name=NSStringFromClass(view.class);
         if(NMClassNameIsSettingsEvidence(name)) {
             evidence++;
-            if(evidence>=1){objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
+            if(evidence>=1){NMSettingsDetectedCount++;objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
         }
         for(UIView *child in view.subviews) {
             if(queue.count+inspected>=500)break;
@@ -59,6 +61,8 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
     objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return NO;
 }
+
+NSDictionary *NMSettingsHostDiscoverySnapshot(void){return @{@"gateRejected":@(NMSettingsGateRejectedCount),@"hierarchyScans":@(NMSettingsHierarchyScanCount),@"detected":@(NMSettingsDetectedCount),@"cacheHits":@(NMSettingsCacheHitCount),@"scanLimit":@500,@"policy":@"candidate-gated-instance-cache"};}
 
 @interface NMSettingsHostAdapter ()
 @property(nonatomic,weak,readwrite) UIViewController *host;
