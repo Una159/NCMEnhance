@@ -44,6 +44,10 @@ BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host) {
 
 BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
     if(!host || !host.viewIfLoaded.window)return NO;
+    // Known settings controller classes are stable evidence. Skip signature
+    // allocation, associated-object lookups and hierarchy traversal entirely.
+    if ([[NMSettingsHostAdapter knownSettingsControllerClassNames]
+            containsObject:NSStringFromClass(host.class)]) return YES;
     NSNumber *cached=objc_getAssociatedObject(host,&kNMSettingsHostDetectionKey);
     // A negative result must not outlive a rebuilt settings view or a title
     // update. Hosts often populate their settings hierarchy after first display.
