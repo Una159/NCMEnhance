@@ -100,6 +100,15 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
+        NMFeatureDescriptor *glass=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:@"interface.glass_surface"
+            title:@"底栏与播放条玻璃效果"
+            featureDescription:@"为已识别的底栏与播放条加入半透明系统模糊层，不拦截点击，关闭后移除。"
+            preferenceKey:NMPreferenceInterfaceGlassSurface
+            defaultEnabled:YES
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
         NMFeatureDescriptor *navigationDiagnostics=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.navigation_diagnostics"
             title:@"导航组件诊断"
@@ -118,7 +127,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance, observer, visual, navigationDiagnostics, playbackDiagnostics];
+        features = @[launch, ads, popups, appearance, observer, visual, glass, navigationDiagnostics, playbackDiagnostics];
     });
     return features;
 }
