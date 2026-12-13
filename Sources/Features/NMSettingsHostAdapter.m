@@ -54,8 +54,14 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
     // Positive evidence is tied to the observed view hierarchy as well.
     // Revalidate after a host rebuild instead of trusting an obsolete YES.
     if (cached && cached.boolValue && [previousSignature isEqualToString:signature]) {
-        NMSettingsCacheHitCount++;
-        return YES;
+        // A reused host can replace nested content without changing the root
+        // view count. Revalidate positive evidence periodically as well.
+        NSUInteger hits=[objc_getAssociatedObject(host,&kNMSettingsHostNegativeCacheHitsKey) unsignedIntegerValue];
+        if (hits<7) {
+            objc_setAssociatedObject(host,&kNMSettingsHostNegativeCacheHitsKey,@(hits+1),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            NMSettingsCacheHitCount++;
+            return YES;
+        }
     }
     if (cached && !cached.boolValue && [previousSignature isEqualToString:signature]) {
         NSUInteger hits=[objc_getAssociatedObject(host,&kNMSettingsHostNegativeCacheHitsKey) unsignedIntegerValue];
