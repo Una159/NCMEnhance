@@ -33,8 +33,12 @@ BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host) {
     if([lower containsString:@"setting"] || [lower containsString:@"preference"])return YES;
     NSString *title=host.title.lowercaseString;
     NSString *navTitle=host.navigationItem.title.lowercaseString;
+    // Recognize both Simplified and Traditional Chinese settings titles.
+    // Some host builds localize the navigation item independently.
     if([title containsString:@"setting"] || [title containsString:@"设置"] ||
-       [navTitle containsString:@"setting"] || [navTitle containsString:@"设置"])return YES;
+       [title containsString:@"設定"] || [title containsString:@"偏好"] ||
+       [navTitle containsString:@"setting"] || [navTitle containsString:@"设置"] ||
+       [navTitle containsString:@"設定"] || [navTitle containsString:@"偏好"])return YES;
     return NO;
 }
 
