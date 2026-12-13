@@ -139,7 +139,27 @@
         case NMSettingsItemKindBridgeEvidence:controller=[[NMBridgeEvidenceViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindContractVerification:controller=[[NMContractVerificationViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindInterfaceVerification:controller=[[NMInterfaceVerificationViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
-        case NMSettingsItemKindExportNativeVerification:{NSError *error=nil;NSString *path=NMWriteNativeSettingsMinimalVerificationReport(&error);if(path.length){UIActivityViewController *a=[[UIActivityViewController alloc]initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];if(a.popoverPresentationController){a.popoverPresentationController.sourceView=self.view;a.popoverPresentationController.sourceRect=self.view.bounds;}[self presentViewController:a animated:YES completion:nil];}return;}
+        case NMSettingsItemKindExportNativeVerification:{
+            if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+            NSError *error=nil;
+            NSString *path=NMWriteNativeSettingsMinimalVerificationReport(&error);
+            if (!path.length) {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败"
+                    message:error.localizedDescription?:@"无法生成验证报告"
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            UIActivityViewController *a=[[UIActivityViewController alloc]
+                initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
+            if(a.popoverPresentationController){
+                a.popoverPresentationController.sourceView=self.view;
+                a.popoverPresentationController.sourceRect=self.view.bounds;
+            }
+            [self presentViewController:a animated:YES completion:nil];
+            return;
+        }
         case NMSettingsItemKindEventLog:controller=[[NMEventLogViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
         case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;
@@ -155,6 +175,7 @@
     }
 }
 - (void)exportDiagnostic:(BOOL)combined {
+    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
     NSError *error=nil; NMDiagnosticSnapshot *snapshot=[NMDiagnosticSnapshot capture];
     NSString *path=combined?NMDiagnosticWriteCombinedReport(snapshot,&error):NMDiagnosticWriteSnapshot(snapshot,&error);
     if(!path.length){
