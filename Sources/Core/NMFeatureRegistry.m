@@ -93,10 +93,10 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             requiredClasses:@[]];
         NMFeatureDescriptor *visual=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.verified_visual_adapter"
-            title:@"已验证组件视觉适配"
-            featureDescription:@"仅对真机批准的网易云主界面组件应用可逆的 UIKit 外观适配。"
+            title:@"主界面圆角优化"
+            featureDescription:@"对网易云导航、搜索、底栏与播放条应用可逆的圆角与连续曲线优化，关闭后恢复原样。"
             preferenceKey:NMPreferenceInterfaceVerifiedVisualAdapter
-            defaultEnabled:NO
+            defaultEnabled:YES
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
