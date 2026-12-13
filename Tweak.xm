@@ -5,6 +5,7 @@
 #import "Sources/Core/NMRuntimeScanner.h"
 #import "Sources/Core/NMHostEnvironment.h"
 #import "Sources/Core/NMCompatibility.h"
+#import "Sources/Core/NMCompatibilityMatrix.h"
 #import "Sources/Core/NMHostLifecycleMonitor.h"
 #import "Sources/Core/NMSettingsRuntimeInventory.h"
 #import "Sources/Features/NMLaunchAd.h"
@@ -114,7 +115,12 @@
         }
         NMScanAdClasses(@"startup");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            @autoreleasepool { NMScanAdClasses(@"delayed"); }
+            @autoreleasepool {
+                NMScanAdClasses(@"delayed");
+                BOOL persisted=NMCompatibilityGatePersistCurrentSnapshotIfHealthy();
+                NSDictionary *trend=NMCompatibilityGateTrendSnapshot();
+                NMDiagnosticLog(@"compatibility gate baseline %@ trend=%@",persisted?@"updated":@"preserved",trend[@"state"]?:@"unknown");
+            }
         });
     }
 }

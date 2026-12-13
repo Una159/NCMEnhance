@@ -116,9 +116,17 @@ NSDictionary *NMCompatibilityGateTrendSnapshot(void) {
     return @{@"state":trend,@"current":current,@"previous":previous};
 }
 
-void NMCompatibilityGatePersistCurrentSnapshot(void) {
+BOOL NMCompatibilityGatePersistCurrentSnapshotIfHealthy(void) {
     NSDictionary *current=NMCompatibilityGateSnapshot();
+    if([current[@"state"] isEqualToString:@"blocked"]) return NO;
+    NSDictionary *previous=[[NSUserDefaults standardUserDefaults] dictionaryForKey:NMCompatibilityGateBaselineKey];
+    if(previous){
+        NSInteger currentAvailable=[current[@"available"] integerValue],previousAvailable=[previous[@"available"] integerValue];
+        NSInteger currentVerified=[current[@"verified"] integerValue],previousVerified=[previous[@"verified"] integerValue];
+        if(currentAvailable<previousAvailable || currentVerified<previousVerified) return NO;
+    }
     [[NSUserDefaults standardUserDefaults] setObject:current forKey:NMCompatibilityGateBaselineKey];
+    return YES;
 }
 
 NSDictionary *NMCompatibilityMatrixSnapshot(void) {

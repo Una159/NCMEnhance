@@ -27,5 +27,5 @@ FOUNDATION_EXPORT NMCapability *NMCompatibilityCapability(NSString *identifier);
 FOUNDATION_EXPORT NSDictionary *NMCompatibilityMatrixSnapshot(void);
 FOUNDATION_EXPORT NSDictionary *NMCompatibilityGateSnapshot(void);
 FOUNDATION_EXPORT NSDictionary *NMCompatibilityGateTrendSnapshot(void);
-FOUNDATION_EXPORT void NMCompatibilityGatePersistCurrentSnapshot(void);
+FOUNDATION_EXPORT BOOL NMCompatibilityGatePersistCurrentSnapshotIfHealthy(void);
 FOUNDATION_EXPORT NSString *NMCapabilityStateTitle(NMCapabilityState state);
