@@ -48,7 +48,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"自动跳过开屏广告"
             featureDescription:@"调用网易云音乐已验证的原生 skipAction，不模拟点击坐标。"
             preferenceKey:NMPreferenceAutoSkipLaunchAd
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryExperience
             availability:NMAvailabilityForClasses(@[@"NMLaunchAdSubBaseView"], YES)
             requiredClasses:@[@"NMLaunchAdSubBaseView"]];
@@ -58,7 +58,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"内部广告组件清理"
             featureDescription:@"仅处理明确识别的广告视图类，不修改会员、支付或内容权限。"
             preferenceKey:NMPreferenceInternalAdFilter
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryExperience
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -68,7 +68,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"干扰弹窗清理"
             featureDescription:@"抑制已确认的营销和功能引导弹窗，保留登录、权限、支付与安全提示。"
             preferenceKey:NMPreferencePopupSuppression
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryExperience
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -78,7 +78,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"自适应设置外观"
             featureDescription:@"设置页跟随网易云与系统深浅色，并优化原生信息层级。"
             preferenceKey:NMPreferenceAdaptiveSettingsAppearance
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -87,7 +87,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"主界面组件观察"
             featureDescription:@"只观察网易云已加载的导航、标签、搜索与播放组件，不修改布局；用于建立版本适配基线。"
             preferenceKey:NMPreferenceInterfaceHierarchyObserver
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -96,7 +96,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"主界面圆角优化"
             featureDescription:@"对网易云导航、搜索、底栏与播放条应用可逆的圆角与连续曲线优化，关闭后恢复原样。"
             preferenceKey:NMPreferenceInterfaceVerifiedVisualAdapter
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -105,7 +105,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"底栏与播放条玻璃效果"
             featureDescription:@"为已识别的底栏与播放条加入半透明系统模糊层，不拦截点击，关闭后移除。"
             preferenceKey:NMPreferenceInterfaceGlassSurface
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -114,7 +114,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"底栏与播放条悬浮阴影"
             featureDescription:@"为底栏和播放条加入轻量阴影与悬浮层次，关闭后恢复原始 Layer 状态。"
             preferenceKey:NMPreferenceInterfaceFloatingShadow
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -123,7 +123,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"播放页背景柔化"
             featureDescription:@"为大型播放器与播放页容器加入轻量半透明柔化层，关闭后恢复原始显示。"
             preferenceKey:NMPreferenceInterfacePlayerSoftening
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -132,7 +132,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"导航组件诊断"
             featureDescription:@"记录网易云导航与标签容器的真实 Runtime 组件，仅观察，不修改宿主行为。"
             preferenceKey:NMPreferenceHostNavigationDiagnostics
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
@@ -141,7 +141,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             title:@"播放界面诊断"
             featureDescription:@"观察播放条与播放器相关 Runtime 组件，为后续原生界面增强建立真机证据。"
             preferenceKey:NMPreferencePlaybackSurfaceDiagnostics
-            defaultEnabled:YES
+            defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
