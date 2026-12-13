@@ -11,6 +11,10 @@
 @property(nonatomic,copy) NSString *runtimeClass;
 @property(nonatomic,assign) CGFloat lastHeight;
 @property(nonatomic,assign) CGFloat appliedCornerRadius;
+@property(nonatomic,assign) float shadowOpacity;
+@property(nonatomic,assign) CGFloat shadowRadius;
+@property(nonatomic,assign) CGSize shadowOffset;
+@property(nonatomic,assign) CGColorRef shadowColor;
 @end
 @implementation NMInterfaceVisualState @end
 
@@ -64,6 +68,25 @@ static void NMApplyGlassIfNeeded(UIView *view, NSString *role) {
     glass.layer.cornerRadius=view.layer.cornerRadius;
 }
 
+static void NMApplyFloatingShadowIfNeeded(UIView *view, NSString *role) {
+    BOOL eligible=[role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"];
+    BOOL enabled=NMPreferenceBool(NMPreferenceInterfaceFloatingShadow,YES);
+    if(!eligible || !enabled){
+        NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
+        if(state){
+            view.layer.shadowOpacity=state.shadowOpacity;
+            view.layer.shadowRadius=state.shadowRadius;
+            view.layer.shadowOffset=state.shadowOffset;
+            view.layer.shadowColor=state.shadowColor;
+        }
+        return;
+    }
+    view.layer.shadowColor=UIColor.blackColor.CGColor;
+    view.layer.shadowOpacity=0.12f;
+    view.layer.shadowRadius=12.0;
+    view.layer.shadowOffset=CGSizeMake(0,5.0);
+}
+
 static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *state) {
     BOOL changed=NO;
     if(![view.layer.cornerCurve isEqualToString:kCACornerCurveContinuous]){view.layer.cornerCurve=kCACornerCurveContinuous;changed=YES;}
@@ -77,6 +100,7 @@ static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *s
     if(target>0.0 && fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
     state.lastHeight=height; state.appliedCornerRadius=target;
     NMApplyGlassIfNeeded(view,state.role);
+    NMApplyFloatingShadowIfNeeded(view,state.role);
     return changed;
 }
 
@@ -87,6 +111,10 @@ void NMInterfaceVisualAdapterRestore(UIView *view) {
     view.layer.cornerRadius=state.cornerRadius;
     view.layer.cornerCurve=state.cornerCurve;
     view.layer.masksToBounds=state.masksToBounds;
+    view.layer.shadowOpacity=state.shadowOpacity;
+    view.layer.shadowRadius=state.shadowRadius;
+    view.layer.shadowOffset=state.shadowOffset;
+    view.layer.shadowColor=state.shadowColor;
     UIVisualEffectView *glass=objc_getAssociatedObject(view,NMGlassViewKey);
     if(glass){[glass removeFromSuperview];objc_setAssociatedObject(view,NMGlassViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
     objc_setAssociatedObject(view,NMVisualStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -105,6 +133,10 @@ void NMInterfaceVisualAdapterApply(UIView *view) {
         state.cornerRadius=view.layer.cornerRadius;
         state.cornerCurve=view.layer.cornerCurve;
         state.masksToBounds=view.layer.masksToBounds;
+        state.shadowOpacity=view.layer.shadowOpacity;
+        state.shadowRadius=view.layer.shadowRadius;
+        state.shadowOffset=view.layer.shadowOffset;
+        state.shadowColor=view.layer.shadowColor;
         state.role=role;
         state.runtimeClass=NSStringFromClass(view.class);
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -133,6 +165,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,YES)),
         @"policy":@"role-matched-reversible",
         @"glassEnabled":@(NMPreferenceBool(NMPreferenceInterfaceGlassSurface,YES)),
+        @"floatingShadowEnabled":@(NMPreferenceBool(NMPreferenceInterfaceFloatingShadow,YES)),
         @"reversible":@YES
     };
 }
