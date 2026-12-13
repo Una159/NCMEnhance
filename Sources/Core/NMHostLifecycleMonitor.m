@@ -70,7 +70,9 @@ void NMHostLifecycleRecord(UIViewController *controller, NSString *event) {
     snapshot.visible = controller.viewIfLoaded.window != nil;
     snapshot.hasNavigationController = controller.navigationController != nil;
     snapshot.childControllerCount = controller.childViewControllers.count;
-    snapshot.descendantViewCount = NMCountViews(controller.viewIfLoaded, 800);
+    // Only inspect the hierarchy when the controller is onscreen.
+    // Offscreen lifecycle transitions must not traverse large view trees.
+    snapshot.descendantViewCount = snapshot.visible ? NMCountViews(controller.viewIfLoaded, 800) : 0;
 
     dispatch_async(NMLifecycleQueue(), ^{
         [NMLifecycleSnapshots() addObject:snapshot];
