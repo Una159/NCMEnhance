@@ -101,6 +101,26 @@ NSDictionary *NMCompatibilityGateSnapshot(void) {
     return @{@"state":state,@"required":required,@"available":@(available),@"verified":@(verified),@"missing":missing,@"pendingVerification":pending};
 }
 
+
+static NSString *const NMCompatibilityGateBaselineKey=@"NCMEnhance.CompatibilityGateBaseline.v1";
+
+NSDictionary *NMCompatibilityGateTrendSnapshot(void) {
+    NSDictionary *current=NMCompatibilityGateSnapshot();
+    NSDictionary *previous=[[NSUserDefaults standardUserDefaults] dictionaryForKey:NMCompatibilityGateBaselineKey];
+    if(!previous) return @{@"state":@"baseline-missing",@"current":current};
+    NSInteger currentAvailable=[current[@"available"] integerValue],previousAvailable=[previous[@"available"] integerValue];
+    NSInteger currentVerified=[current[@"verified"] integerValue],previousVerified=[previous[@"verified"] integerValue];
+    NSString *trend=@"stable";
+    if(currentAvailable<previousAvailable || currentVerified<previousVerified) trend=@"regressed";
+    else if(currentAvailable>previousAvailable || currentVerified>previousVerified) trend=@"improved";
+    return @{@"state":trend,@"current":current,@"previous":previous};
+}
+
+void NMCompatibilityGatePersistCurrentSnapshot(void) {
+    NSDictionary *current=NMCompatibilityGateSnapshot();
+    [[NSUserDefaults standardUserDefaults] setObject:current forKey:NMCompatibilityGateBaselineKey];
+}
+
 NSDictionary *NMCompatibilityMatrixSnapshot(void) {
     NSMutableArray *items = [NSMutableArray array];
     NSUInteger verified = 0, observed = 0, unavailable = 0;
@@ -114,6 +134,7 @@ NSDictionary *NMCompatibilityMatrixSnapshot(void) {
     }
     return @{
         @"gate": NMCompatibilityGateSnapshot(),
+        @"gateTrend": NMCompatibilityGateTrendSnapshot(),
         @"capabilities": items,
         @"summary": @{
             @"verified": @(verified),
