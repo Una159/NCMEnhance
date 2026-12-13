@@ -23,12 +23,16 @@
 @property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
 @property(nonatomic,strong) UISearchController *settingsSearchController;
 @property(nonatomic,strong) UISegmentedControl *categoryControl;
+@property(nonatomic,copy) NSString *lastSearchQuery;
+@property(nonatomic,assign) BOOL adaptiveAppearance;
 @end
 
 @implementation NMEnhanceSettingsController
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title=@"NCMEnhance";
+    self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
+    self.lastSearchQuery=@"";
     self.settingsDataSource=[NMSettingsDataSource new];
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
     self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
@@ -59,6 +63,7 @@
 }
 - (void)applyAdaptiveAppearance {
     BOOL enabled=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
+    self.adaptiveAppearance=enabled;
     self.view.backgroundColor=enabled?UIColor.systemGroupedBackgroundColor:UIColor.systemBackgroundColor;
     self.tableView.backgroundColor=enabled?UIColor.systemGroupedBackgroundColor:UIColor.systemBackgroundColor;
     self.tableView.separatorInset=enabled?UIEdgeInsetsMake(0,20,0,16):UIEdgeInsetsZero;
@@ -72,11 +77,13 @@
 - (void)categoryChanged:(UISegmentedControl *)sender {
     NMFeatureCategory category=(NMFeatureCategory)MAX(0, sender.selectedSegmentIndex);
     [self.settingsDataSource applyFeatureCategory:category];
-    [self.settingsDataSource applySearchQuery:self.settingsSearchController.searchBar.text?:@""];
     [self.tableView reloadData];
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
-    [self.settingsDataSource applySearchQuery:searchController.searchBar.text?:@""];
+    NSString *query=searchController.searchBar.text?:@"";
+    if([self.lastSearchQuery isEqualToString:query])return;
+    self.lastSearchQuery=query;
+    [self.settingsDataSource applySearchQuery:query];
     [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.settingsDataSource.sections.count;}
@@ -92,8 +99,10 @@
     if(!cell) cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuseID];
     cell.accessoryType=UITableViewCellAccessoryNone;
     cell.selectionStyle=UITableViewCellSelectionStyleDefault;
-    cell.textLabel.text=item.title; cell.detailTextLabel.text=item.detail; cell.detailTextLabel.numberOfLines=2;
-    if(NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES)){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}else{cell.backgroundColor=UIColor.systemBackgroundColor;cell.textLabel.font=[UIFont systemFontOfSize:17.0];cell.detailTextLabel.font=[UIFont systemFontOfSize:12.0];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
+    cell.textLabel.text=item.title; cell.detailTextLabel.text=item.detail; cell.detailTextLabel.numberOfLines=0;
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;
+    cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
+    if(self.adaptiveAppearance){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}else{cell.backgroundColor=UIColor.systemBackgroundColor;cell.textLabel.font=[UIFont systemFontOfSize:17.0];cell.detailTextLabel.font=[UIFont systemFontOfSize:12.0];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
     if(item.kind==NMSettingsItemKindFeature){
         UISwitch *toggle=[cell.accessoryView isKindOfClass:UISwitch.class]?(UISwitch *)cell.accessoryView:[UISwitch new];
         [toggle removeTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
