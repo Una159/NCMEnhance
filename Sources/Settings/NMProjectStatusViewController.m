@@ -34,7 +34,13 @@
     BOOL compatibilityReady=![gateState isEqualToString:@"blocked"];
     BOOL trendReady=![trendState isEqualToString:@"regressed"];
     BOOL deviceReady=runtimeOK && launchOK && hardeningReady && compatibilityReady && trendReady;
-    NSString *deviceGate=deviceReady?@"Ready · Start Device Verification":@"Pending · Engineering Gate";
+    NSMutableArray<NSString *> *deviceBlockers=[NSMutableArray array];
+    if(!runtimeOK)[deviceBlockers addObject:@"Runtime Contract"];
+    if(!launchOK)[deviceBlockers addObject:@"Injection / Launch"];
+    if(!hardeningReady)[deviceBlockers addObject:classified<50?@"Hardening Sampling":@"Hardening Threshold"];
+    if(!compatibilityReady)[deviceBlockers addObject:@"Compatibility"];
+    if(!trendReady)[deviceBlockers addObject:@"Compatibility Regression"];
+    NSString *deviceGate=deviceReady?@"Ready · Start Device Verification":[NSString stringWithFormat:@"Pending · %@",[deviceBlockers componentsJoinedByString:@" / "]];
     self.rows=@[
       @[@{@"t":@"NCMEnhance",@"d":@"0.1.2 Development"},@{@"t":@"当前阶段",@"d":@"Integration / Hardening"},@{@"t":@"验证模型",@"d":@"Implemented → Compiled → Runtime Detected → Device Verified → Stable"}],
       @[@{@"t":@"目标应用",@"d":@"网易云音乐 9.6.43 (7886)"},@{@"t":@"当前真机基线",@"d":@"iOS 27.3 · iPhone17,2 · Tested"},@{@"t":@"兼容策略",@"d":@"宿主升级后重新进入 Compatibility Cycle"}],
