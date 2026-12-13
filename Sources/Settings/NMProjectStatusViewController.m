@@ -1,4 +1,9 @@
 #import "NMProjectStatusViewController.h"
+#import "../Core/NMSelfCheck.h"
+#import "../Core/NMCompatibilityMatrix.h"
+#import "../Features/NMLaunchAd.h"
+#import "../Features/NMExperienceFastPath.h"
+#import "../Features/NMSettingsHostAdapter.h"
 
 @interface NMProjectStatusViewController ()
 @property(nonatomic,copy) NSArray<NSArray<NSDictionary *> *> *rows;
@@ -10,10 +15,21 @@
     [super viewDidLoad];
     self.title=@"项目状态";
     self.titles=@[@"工程状态",@"兼容性",@"Release Gate",@"开源项目"];
+    NSDictionary *selfCheck=NMSelfCheckSummary(NMRunSelfChecks());
+    BOOL runtimeOK=[selfCheck[@"failed"] unsignedIntegerValue]==0;
+    NMCapability *launch=NMCompatibilityCapability(@"launch.skip");
+    BOOL launchOK=NMLaunchAdCanInstall() || launch.state==NMCapabilityStateVerified;
+    NSDictionary *fast=NMExperienceFastPathSnapshot();
+    NSUInteger classified=[fast[@"classified"] unsignedIntegerValue],cached=[fast[@"cached"] unsignedIntegerValue],bypass=[fast[@"bypass"] unsignedIntegerValue];
+    double cacheRatio=(classified+cached)?((double)cached/(double)(classified+cached)):0.0;
+    double bypassRatio=classified?((double)bypass/(double)classified):0.0;
+    NSString *hardening=classified<50?@"Sampling":((cacheRatio>=0.30&&bypassRatio>=0.80)?@"Pass":@"Observe");
+    NSDictionary *discovery=NMSettingsHostDiscoverySnapshot();
+    BOOL compatibilityOK=NO; for(NMCapability *cap in NMCompatibilityCapabilities()){if(cap.state==NMCapabilityStateVerified){compatibilityOK=YES;break;}}
     self.rows=@[
       @[@{@"t":@"NCMEnhance",@"d":@"0.1.2 Development"},@{@"t":@"当前阶段",@"d":@"Integration / Hardening"},@{@"t":@"验证模型",@"d":@"Implemented → Compiled → Runtime Detected → Device Verified → Stable"}],
       @[@{@"t":@"目标应用",@"d":@"网易云音乐 9.6.43 (7886)"},@{@"t":@"当前真机基线",@"d":@"iOS 27.3 · iPhone17,2 · Tested"},@{@"t":@"兼容策略",@"d":@"宿主升级后重新进入 Compatibility Cycle"}],
-      @[@{@"t":@"Build",@"d":@"Required"},@{@"t":@"Runtime Contract",@"d":@"Required"},@{@"t":@"Injection / Launch",@"d":@"Required"},@{@"t":@"Regression / Performance / Crash-free",@"d":@"Required"},@{@"t":@"Compatibility / Release",@"d":@"Required"}],
+      @[@{@"t":@"Build",@"d":@"External · GitHub Actions"},@{@"t":@"Runtime Contract",@"d":runtimeOK?@"Pass":@"Blocked"},@{@"t":@"Injection / Launch",@"d":launchOK?@"Runtime Ready":@"Unavailable"},@{@"t":@"Performance Hardening",@"d":[NSString stringWithFormat:@"%@ · scans=%@",hardening,discovery[@"hierarchyScans"]?:@0]},@{@"t":@"Compatibility",@"d":compatibilityOK?@"Runtime Verified Evidence":@"Detected / Pending"},@{@"t":@"Device Verification / Release",@"d":@"Manual Gate"}],
       @[@{@"t":@"Source Code",@"d":@"github.com/Una159/NCMEnhance",@"url":@"https://github.com/Una159/NCMEnhance"},@{@"t":@"License",@"d":@"MIT License",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/LICENSE"},@{@"t":@"Compatibility Matrix",@"d":@"Docs/COMPATIBILITY.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/COMPATIBILITY.md"},@{@"t":@"Release Engineering",@"d":@"Docs/RELEASE.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/RELEASE.md"}]
     ];
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
