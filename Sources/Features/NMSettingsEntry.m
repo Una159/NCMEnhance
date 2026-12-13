@@ -99,6 +99,16 @@ static void NMSettingsEntryInstallFallback(UIViewController *host) {
 
 void NMSettingsEntryDetachFallback(UIViewController *host) {
     if(!host)return;
+    // Detachment can be requested by a background diagnostics callback.
+    // Mutating UINavigationItem off-main risks intermittent UIKit crashes.
+    if (![NSThread isMainThread]) {
+        __weak UIViewController *weakHost=host;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *strongHost=weakHost;
+            if (strongHost) NMSettingsEntryDetachFallback(strongHost);
+        });
+        return;
+    }
     UIBarButtonItem *item=objc_getAssociatedObject(host,NMFallbackItemKey);
     if(item){
         NSMutableArray *items=[host.navigationItem.rightBarButtonItems mutableCopy] ?: [NSMutableArray array];
