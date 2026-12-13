@@ -25,11 +25,20 @@
     double bypassRatio=classified?((double)bypass/(double)classified):0.0;
     NSString *hardening=classified<50?@"Sampling":((cacheRatio>=0.30&&bypassRatio>=0.80)?@"Pass":@"Observe");
     NSDictionary *discovery=NMSettingsHostDiscoverySnapshot();
-    BOOL compatibilityOK=NO; for(NMCapability *cap in NMCompatibilityCapabilities()){if(cap.state==NMCapabilityStateVerified){compatibilityOK=YES;break;}}
+    NSArray *requiredCapabilityIDs=@[@"launch.skip",@"settings.host",@"settings.arrowCell",@"settings.frame",@"diagnostics.runtime"];
+    NSUInteger availableCount=0,verifiedCount=0;
+    for(NSString *identifier in requiredCapabilityIDs){
+        NMCapability *cap=NMCompatibilityCapability(identifier);
+        if(cap.state!=NMCapabilityStateUnavailable)availableCount++;
+        if(cap.state==NMCapabilityStateVerified)verifiedCount++;
+    }
+    BOOL compatibilityDetected=(availableCount==requiredCapabilityIDs.count);
+    BOOL compatibilityVerified=(verifiedCount==requiredCapabilityIDs.count);
+    NSString *compatibilityState=compatibilityVerified?@"Runtime Verified":(compatibilityDetected?@"Detected · Device Verification Pending":@"Blocked · Missing Runtime Capability");
     self.rows=@[
       @[@{@"t":@"NCMEnhance",@"d":@"0.1.2 Development"},@{@"t":@"当前阶段",@"d":@"Integration / Hardening"},@{@"t":@"验证模型",@"d":@"Implemented → Compiled → Runtime Detected → Device Verified → Stable"}],
       @[@{@"t":@"目标应用",@"d":@"网易云音乐 9.6.43 (7886)"},@{@"t":@"当前真机基线",@"d":@"iOS 27.3 · iPhone17,2 · Tested"},@{@"t":@"兼容策略",@"d":@"宿主升级后重新进入 Compatibility Cycle"}],
-      @[@{@"t":@"Build",@"d":@"External · GitHub Actions"},@{@"t":@"Runtime Contract",@"d":runtimeOK?@"Pass":@"Blocked"},@{@"t":@"Injection / Launch",@"d":launchOK?@"Runtime Ready":@"Unavailable"},@{@"t":@"Performance Hardening",@"d":[NSString stringWithFormat:@"%@ · scans=%@",hardening,discovery[@"hierarchyScans"]?:@0]},@{@"t":@"Compatibility",@"d":compatibilityOK?@"Runtime Verified Evidence":@"Detected / Pending"},@{@"t":@"Device Verification / Release",@"d":@"Manual Gate"}],
+      @[@{@"t":@"Build",@"d":@"External · GitHub Actions"},@{@"t":@"Runtime Contract",@"d":runtimeOK?@"Pass":@"Blocked"},@{@"t":@"Injection / Launch",@"d":launchOK?@"Runtime Ready":@"Unavailable"},@{@"t":@"Performance Hardening",@"d":[NSString stringWithFormat:@"%@ · scans=%@",hardening,discovery[@"hierarchyScans"]?:@0]},@{@"t":@"Compatibility",@"d":compatibilityState},@{@"t":@"Device Verification / Release",@"d":@"Manual Gate"}],
       @[@{@"t":@"Source Code",@"d":@"github.com/Una159/NCMEnhance",@"url":@"https://github.com/Una159/NCMEnhance"},@{@"t":@"License",@"d":@"MIT License",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/LICENSE"},@{@"t":@"Compatibility Matrix",@"d":@"Docs/COMPATIBILITY.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/COMPATIBILITY.md"},@{@"t":@"Release Engineering",@"d":@"Docs/RELEASE.md",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/Docs/RELEASE.md"}]
     ];
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
