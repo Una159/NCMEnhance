@@ -39,6 +39,7 @@
 #import "../Features/NMExperienceFastPath.h"
 #import "../Features/NMHostSurfaceDiagnostics.h"
 #import "../Features/NMSettingsHostAdapter.h"
+#import "../Features/NMUniversalSettingsGesture.h"
 #import "NMSettingsModelResolver.h"
 #import "NMSettingsSectionContract.h"
 #import <UIKit/UIKit.h>
@@ -216,6 +217,19 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
     for (NMCapability *capability in NMCompatibilityCapabilities()) {
         [text appendFormat:@"- %@: %@\n", capability.identifier, NMCapabilityStateTitle(capability.state)];
     }
+
+    NSDictionary *fast=NMExperienceFastPathSnapshot();
+    NSDictionary *discovery=NMSettingsHostDiscoverySnapshot();
+    NSDictionary *visual=NMInterfaceVisualAdapterSnapshot();
+    NSDictionary *gesture=NMUniversalSettingsGestureSnapshot();
+    NSUInteger classified=[fast[@"classified"] unsignedIntegerValue], cached=[fast[@"cached"] unsignedIntegerValue];
+    double cacheRatio=(classified+cached)?((double)cached/(double)(classified+cached)):0.0;
+    double bypassRatio=classified?((double)[fast[@"bypass"] unsignedIntegerValue]/(double)classified):0.0;
+    [text appendString:@"\nHardening metrics\n"];
+    [text appendFormat:@"- fast-path classified=%@ cached=%@ bypass=%@ cacheRatio=%.1f%% bypassRatio=%.1f%%\n",fast[@"classified"]?:@0,fast[@"cached"]?:@0,fast[@"bypass"]?:@0,cacheRatio*100.0,bypassRatio*100.0];
+    [text appendFormat:@"- settings discovery rejected=%@ scans=%@ detected=%@ cacheHits=%@\n",discovery[@"gateRejected"]?:@0,discovery[@"hierarchyScans"]?:@0,discovery[@"detected"]?:@0,discovery[@"cacheHits"]?:@0];
+    [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@\n",visual[@"applied"]?:@0,visual[@"restored"]?:@0,visual[@"refreshed"]?:@0];
+    [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 
     NSDictionary *selfCheck = NMSelfCheckSummary(NMRunSelfChecks());
     [text appendString:@"\nSelf check\n"];
