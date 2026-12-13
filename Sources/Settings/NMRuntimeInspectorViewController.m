@@ -38,15 +38,10 @@
         return cell;
     }
     NSString *name = capability.runtimeClasses[indexPath.row];
-    NMRuntimeClassInfo *info = [NMRuntimeClassInfo inspectClassNamed:name];
     cell.textLabel.text = name;
-    cell.detailTextLabel.text = info.available
-        ? [NSString stringWithFormat:@"%lu methods · %lu properties · %lu ivars",
-           (unsigned long)info.instanceMethods.count,
-           (unsigned long)info.properties.count,
-           (unsigned long)info.ivars.count]
-        : @"未加载";
-    cell.accessoryType = info.available ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+    BOOL available = NSClassFromString(name) != Nil;
+    cell.detailTextLabel.text = available ? @"点击查看详细信息" : @"未加载";
+    cell.accessoryType = available ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
