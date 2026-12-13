@@ -86,6 +86,21 @@ NMCapability *NMCompatibilityCapability(NSString *identifier) {
     return nil;
 }
 
+
+NSDictionary *NMCompatibilityGateSnapshot(void) {
+    NSArray<NSString *> *required=@[@"launch.skip",@"settings.host",@"settings.arrowCell",@"settings.frame",@"diagnostics.runtime"];
+    NSUInteger available=0,verified=0;
+    NSMutableArray *missing=[NSMutableArray array],*pending=[NSMutableArray array];
+    for(NSString *identifier in required){
+        NMCapability *cap=NMCompatibilityCapability(identifier);
+        if(!cap || cap.state==NMCapabilityStateUnavailable){[missing addObject:identifier];continue;}
+        available++;
+        if(cap.state==NMCapabilityStateVerified)verified++; else [pending addObject:identifier];
+    }
+    NSString *state=missing.count?@"blocked":(verified==required.count?@"verified":@"detected");
+    return @{@"state":state,@"required":required,@"available":@(available),@"verified":@(verified),@"missing":missing,@"pendingVerification":pending};
+}
+
 NSDictionary *NMCompatibilityMatrixSnapshot(void) {
     NSMutableArray *items = [NSMutableArray array];
     NSUInteger verified = 0, observed = 0, unavailable = 0;
@@ -98,6 +113,7 @@ NSDictionary *NMCompatibilityMatrixSnapshot(void) {
         }
     }
     return @{
+        @"gate": NMCompatibilityGateSnapshot(),
         @"capabilities": items,
         @"summary": @{
             @"verified": @(verified),

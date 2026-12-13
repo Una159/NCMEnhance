@@ -25,4 +25,5 @@ typedef NS_ENUM(NSUInteger, NMCapabilityState) {
 FOUNDATION_EXPORT NSArray<NMCapability *> *NMCompatibilityCapabilities(void);
 FOUNDATION_EXPORT NMCapability *NMCompatibilityCapability(NSString *identifier);
 FOUNDATION_EXPORT NSDictionary *NMCompatibilityMatrixSnapshot(void);
+FOUNDATION_EXPORT NSDictionary *NMCompatibilityGateSnapshot(void);
 FOUNDATION_EXPORT NSString *NMCapabilityStateTitle(NMCapabilityState state);
