@@ -58,16 +58,19 @@ BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
 
     UIView *root=host.viewIfLoaded;
     NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
-    NSUInteger inspected=0, evidence=0;
-    while(queue.count && inspected<500) {
-        UIView *view=queue.firstObject; [queue removeObjectAtIndex:0]; inspected++;
-        NSString *name=NSStringFromClass(view.class);
-        if(NMClassNameIsSettingsEvidence(name)) {
-            evidence++;
-            if(evidence>=1){NMSettingsDetectedCount++;objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return YES;}
+    NSUInteger inspected=0;
+    // Index-based breadth-first traversal avoids shifting the array for
+    // every visited view (removeObjectAtIndex:0 was quadratic).
+    for (NSUInteger cursor=0; cursor<queue.count && inspected<500; cursor++) {
+        UIView *view=queue[cursor];
+        inspected++;
+        if (NMClassNameIsSettingsEvidence(NSStringFromClass(view.class))) {
+            NMSettingsDetectedCount++;
+            objc_setAssociatedObject(host,&kNMSettingsHostDetectionKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            return YES;
         }
-        for(UIView *child in view.subviews) {
-            if(queue.count+inspected>=500)break;
+        for (UIView *child in view.subviews) {
+            if (queue.count>=500) break;
             [queue addObject:child];
         }
     }
