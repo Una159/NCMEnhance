@@ -3,6 +3,8 @@
 
 @interface NMEventLogViewController ()
 @property(nonatomic,copy) NSArray<NMEvent *> *events;
+@property(nonatomic,strong) NSDateFormatter *timeFormatter;
+@property(nonatomic,copy) NSString *statisticsTitle;
 @end
 
 @implementation NMEventLogViewController
@@ -13,10 +15,15 @@
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
                                                      target:self
                                                      action:@selector(reloadEvents)];
+    self.timeFormatter = [NSDateFormatter new];
+    self.timeFormatter.dateFormat = @"HH:mm:ss";
     [self reloadEvents];
 }
 - (void)reloadEvents {
     self.events = NMEventRecent(200);
+    NSDictionary *stats = NMEventStatistics();
+    self.statisticsTitle = [NSString stringWithFormat:@"共 %@ 条 · 警告 %@ · 错误 %@",
+                            stats[@"total"], stats[@"warning"], stats[@"error"]];
     [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
@@ -24,9 +31,7 @@
     return self.events.count;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    NSDictionary *stats = NMEventStatistics();
-    return [NSString stringWithFormat:@"共 %@ 条 · 警告 %@ · 错误 %@",
-            stats[@"total"], stats[@"warning"], stats[@"error"]];
+    return self.statisticsTitle;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     static NSString *identifier = @"NMEventCell";
@@ -35,13 +40,11 @@
     NMEvent *event = self.events[indexPath.row];
     cell.textLabel.text = [NSString stringWithFormat:@"[%@] %@", event.category, event.message];
     cell.textLabel.numberOfLines = 2;
-    NSDateFormatter *formatter = [NSDateFormatter new];
-    formatter.dateFormat = @"HH:mm:ss";
     NSString *level = @"INFO";
     if (event.level == NMEventLevelDebug) level = @"DEBUG";
     else if (event.level == NMEventLevelWarning) level = @"WARN";
     else if (event.level == NMEventLevelError) level = @"ERROR";
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", [formatter stringFromDate:event.date], level];
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", [self.timeFormatter stringFromDate:event.date], level];
     cell.accessoryType = event.metadata.count ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
     return cell;
 }
