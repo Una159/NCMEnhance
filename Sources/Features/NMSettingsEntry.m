@@ -10,7 +10,6 @@
 
 static const void *NMFallbackTargetKey=&NMFallbackTargetKey;
 static const void *NMFallbackItemKey=&NMFallbackItemKey;
-static const void *NMFallbackContainerKey=&NMFallbackContainerKey;
 
 @interface NMSettingsFallbackTarget : NSObject
 @property(nonatomic,weak) UIViewController *host;
@@ -50,7 +49,20 @@ void NMSettingsEntryOpen(UIViewController *host) {
 }
 
 static void NMSettingsEntryInstallFallback(UIViewController *host) {
-    if(!host || objc_getAssociatedObject(host,NMFallbackItemKey)) return;
+    if (!host) return;
+    // The host may rebuild its navigation items while the controller survives.
+    // Reinsert the existing item rather than leaving a stale attachment marker.
+    UIBarButtonItem *existing=objc_getAssociatedObject(host,NMFallbackItemKey);
+    if (existing) {
+        NSArray<UIBarButtonItem *> *items=host.navigationItem.rightBarButtonItems ?: @[];
+        if (![items containsObject:existing]) {
+            NSMutableArray<UIBarButtonItem *> *updated=[items mutableCopy];
+            [updated addObject:existing];
+            host.navigationItem.rightBarButtonItems=updated;
+            NMEventRecord(NMEventLevelInfo,@"settings.entry",@"fallback entry restored after host navigation rebuild",nil);
+        }
+        return;
+    }
     NMSettingsFallbackTarget *target=[NMSettingsFallbackTarget new];
     target.host=host;
     UIBarButtonItem *item=[[UIBarButtonItem alloc] initWithTitle:@"NCMEnhance"
