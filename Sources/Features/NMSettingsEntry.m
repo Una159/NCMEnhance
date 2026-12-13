@@ -121,12 +121,21 @@ void NMSettingsEntryAttach(UIViewController *host) {
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
-    BOOL nativeAttached=[[NMNativeSettingsBridge sharedBridge] attachToHostIfVerified:host];
-    if(nativeAttached){
-        NMSettingsEntryDetachFallback(host);
-        NMEventRecord(NMEventLevelInfo,@"settings.entry",@"verified native entry attached",
-                      @{@"host":NSStringFromClass(host.class)?:@""});
-    }else{
-        NMSettingsEntryInstallFallback(host);
+    // Runtime insertion can trigger host callbacks synchronously. Avoid
+    // re-entering the same attachment while the mutation is in progress.
+    static const void *NMEntryAttachInProgressKey=&NMEntryAttachInProgressKey;
+    if ([objc_getAssociatedObject(host,NMEntryAttachInProgressKey) boolValue]) return;
+    objc_setAssociatedObject(host,NMEntryAttachInProgressKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
+        BOOL nativeAttached=[[NMNativeSettingsBridge sharedBridge] attachToHostIfVerified:host];
+        if(nativeAttached){
+            NMSettingsEntryDetachFallback(host);
+            NMEventRecord(NMEventLevelInfo,@"settings.entry",@"verified native entry attached",
+                          @{@"host":NSStringFromClass(host.class)?:@""});
+        }else{
+            NMSettingsEntryInstallFallback(host);
+        }
+    } @finally {
+        objc_setAssociatedObject(host,NMEntryAttachInProgressKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
