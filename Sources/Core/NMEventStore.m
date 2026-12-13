@@ -84,12 +84,14 @@ NSArray<NMEvent *> *NMEventRecent(NSUInteger limit) {
 }
 
 NSArray<NMEvent *> *NMEventRecentInCategory(NSString *category, NSUInteger limit) {
-    NSArray *events = NMEventRecent(NMEventMaximumCount);
-    NSMutableArray *result = [NSMutableArray array];
+    if (category.length == 0) return @[];
+    NSUInteger maximum = MIN(limit ?: NMEventMaximumCount, NMEventMaximumCount);
+    NSArray<NMEvent *> *events = NMEventRecent(NMEventMaximumCount);
+    NSMutableArray<NMEvent *> *result = [NSMutableArray arrayWithCapacity:MIN(maximum, events.count)];
     for (NMEvent *event in events) {
         if (![event.category isEqualToString:category]) continue;
         [result addObject:event];
-        if (result.count >= limit) break;
+        if (result.count == maximum) break;
     }
     return result;
 }
