@@ -38,17 +38,17 @@ static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
 }
 
 static void NMApplyGlassIfNeeded(UIView *view, NSString *role) {
-    BOOL eligible=[role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"] || [role isEqualToString:@"search"];
+    BOOL eligible=[role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"] || [role isEqualToString:@"search"] || [role isEqualToString:@"navigation"];
     BOOL enabled=NMPreferenceBool(NMPreferenceInterfaceGlassSurface,YES);
     UIVisualEffectView *glass=objc_getAssociatedObject(view,NMGlassViewKey);
-    CGFloat minHeight=[role isEqualToString:@"search"]?32.0:36.0;
-    CGFloat minWidth=[role isEqualToString:@"search"]?180.0:120.0;
+    CGFloat minHeight=[role isEqualToString:@"search"]?32.0:([role isEqualToString:@"navigation"]?40.0:36.0);
+    CGFloat minWidth=[role isEqualToString:@"search"]?180.0:([role isEqualToString:@"navigation"]?220.0:120.0);
     if(!eligible || !enabled || CGRectGetHeight(view.bounds)<minHeight || CGRectGetWidth(view.bounds)<minWidth){
         if(glass){[glass removeFromSuperview];objc_setAssociatedObject(view,NMGlassViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
         return;
     }
     if(!glass){
-        UIBlurEffectStyle style=[role isEqualToString:@"search"]?UIBlurEffectStyleSystemThinMaterial:UIBlurEffectStyleSystemMaterial;
+        UIBlurEffectStyle style=([role isEqualToString:@"search"]||[role isEqualToString:@"navigation"])?UIBlurEffectStyleSystemThinMaterial:UIBlurEffectStyleSystemMaterial;
         UIBlurEffect *effect=[UIBlurEffect effectWithStyle:style];
         glass=[[UIVisualEffectView alloc] initWithEffect:effect];
         glass.userInteractionEnabled=NO;
