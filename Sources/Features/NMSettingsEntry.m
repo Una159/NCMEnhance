@@ -9,7 +9,8 @@
 #import <objc/runtime.h>
 
 static const void *NMFallbackTargetKey=&NMFallbackTargetKey;
-static const void *NMFallbackItemKey=&NMFallbackItemKey;\nstatic const void *NMFallbackContainerKey=&NMFallbackContainerKey;
+static const void *NMFallbackItemKey=&NMFallbackItemKey;
+static const void *NMFallbackContainerKey=&NMFallbackContainerKey;
 
 @interface NMSettingsFallbackTarget : NSObject
 @property(nonatomic,weak) UIViewController *host;
