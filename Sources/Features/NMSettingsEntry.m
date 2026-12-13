@@ -108,8 +108,14 @@ void NMSettingsEntryAttach(UIViewController *host) {
                         [adapter diagnosticDictionary]);
     }
 
-    if (!adapter.lastProbeResult) [adapter probeNativeSettings];
-    [[NMNativeSettingsEvidenceCollector sharedCollector] observeSettingsHost:host];
+    // The native probe and evidence collection can traverse the host view tree.
+    // Run them only once per host attachment, not on every appearance callback.
+    static const void *NMEntryEvidenceCollectedKey=&NMEntryEvidenceCollectedKey;
+    if (!objc_getAssociatedObject(host,NMEntryEvidenceCollectedKey)) {
+        if (!adapter.lastProbeResult) [adapter probeNativeSettings];
+        [[NMNativeSettingsEvidenceCollector sharedCollector] observeSettingsHost:host];
+        objc_setAssociatedObject(host,NMEntryEvidenceCollectedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
 
     BOOL nativeAttached=[[NMNativeSettingsBridge sharedBridge] attachToHostIfVerified:host];
     if(nativeAttached){
