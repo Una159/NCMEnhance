@@ -25,6 +25,7 @@ static NSString *NMRole(NSString *name) {
     if([value containsString:@"search"]) return @"search";
     if([value containsString:@"playbar"]) return @"playbar";
     if([value containsString:@"player"]) return @"player";
+    if([value containsString:@"playback"]) return @"playback";
     return nil;
 }
 
@@ -38,17 +39,17 @@ static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
 }
 
 static void NMApplyGlassIfNeeded(UIView *view, NSString *role) {
-    BOOL eligible=[role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"] || [role isEqualToString:@"search"] || [role isEqualToString:@"navigation"] || [role isEqualToString:@"player"];
+    BOOL eligible=[role isEqualToString:@"tab"] || [role isEqualToString:@"playbar"] || [role isEqualToString:@"search"] || [role isEqualToString:@"navigation"] || [role isEqualToString:@"player"] || [role isEqualToString:@"playback"];
     BOOL enabled=NMPreferenceBool(NMPreferenceInterfaceGlassSurface,YES);
     UIVisualEffectView *glass=objc_getAssociatedObject(view,NMGlassViewKey);
-    CGFloat minHeight=[role isEqualToString:@"search"]?32.0:([role isEqualToString:@"navigation"]?40.0:([role isEqualToString:@"player"]?180.0:36.0));
-    CGFloat minWidth=[role isEqualToString:@"search"]?180.0:([role isEqualToString:@"navigation"]?220.0:([role isEqualToString:@"player"]?260.0:120.0));
+    CGFloat minHeight=[role isEqualToString:@"search"]?32.0:([role isEqualToString:@"navigation"]?40.0:(([role isEqualToString:@"player"]||[role isEqualToString:@"playback"])?140.0:36.0));
+    CGFloat minWidth=[role isEqualToString:@"search"]?180.0:([role isEqualToString:@"navigation"]?220.0:(([role isEqualToString:@"player"]||[role isEqualToString:@"playback"])?220.0:120.0));
     if(!eligible || !enabled || CGRectGetHeight(view.bounds)<minHeight || CGRectGetWidth(view.bounds)<minWidth){
         if(glass){[glass removeFromSuperview];objc_setAssociatedObject(view,NMGlassViewKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
         return;
     }
     if(!glass){
-        UIBlurEffectStyle style=([role isEqualToString:@"search"]||[role isEqualToString:@"navigation"])?UIBlurEffectStyleSystemThinMaterial:([role isEqualToString:@"player"]?UIBlurEffectStyleSystemUltraThinMaterial:UIBlurEffectStyleSystemMaterial);
+        UIBlurEffectStyle style=([role isEqualToString:@"search"]||[role isEqualToString:@"navigation"])?UIBlurEffectStyleSystemThinMaterial:(([role isEqualToString:@"player"]||[role isEqualToString:@"playback"])?UIBlurEffectStyleSystemUltraThinMaterial:UIBlurEffectStyleSystemMaterial);
         UIBlurEffect *effect=[UIBlurEffect effectWithStyle:style];
         glass=[[UIVisualEffectView alloc] initWithEffect:effect];
         glass.userInteractionEnabled=NO;
@@ -71,7 +72,7 @@ static BOOL NMApplyApprovedStyleIfNeeded(UIView *view, NMInterfaceVisualState *s
     CGFloat target=0.0;
     if([state.role isEqualToString:@"tab"] || [state.role isEqualToString:@"playbar"]) target=MIN(20.0,MAX(12.0,height*0.24));
     else if([state.role isEqualToString:@"search"]) target=MIN(16.0,MAX(10.0,height*0.28));
-    else if([state.role isEqualToString:@"player"]) target=MIN(18.0,MAX(12.0,height*0.10));
+    else if([state.role isEqualToString:@"player"] || [state.role isEqualToString:@"playback"]) target=MIN(18.0,MAX(12.0,height*0.10));
     else if([state.role isEqualToString:@"navigation"]) target=MIN(14.0,MAX(8.0,height*0.10));
     if(target>0.0 && fabs(view.layer.cornerRadius-target)>0.01){view.layer.cornerRadius=target;changed=YES;}
     state.lastHeight=height; state.appliedCornerRadius=target;
