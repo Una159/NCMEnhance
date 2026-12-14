@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include <string.h>
 #import "../Sources/Core/NMConfigurationCodec.h"
 
 static void Require(BOOL condition, NSString *message) {
@@ -58,6 +59,23 @@ int main(void) {
         Require(!NMConfigurationReadFile(fileURL,&error) && error!=nil,@"report missing file");
         error=nil;
         Require(!NMConfigurationReadFile([NSURL URLWithString:@"https://example.com/file.json"],&error) && error!=nil,@"reject non-file URL");
+        NSURL *tempDirectory=[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
+        error=nil;
+        Require(!NMConfigurationReadFile(tempDirectory,&error) &&
+                error.code==NMConfigurationErrorInvalidData,@"reject directories");
+        Require([[NSData data] writeToURL:fileURL options:NSDataWritingAtomic error:nil],@"write empty fixture");
+        error=nil;
+        Require(!NMConfigurationReadFile(fileURL,&error) &&
+                error.code==NMConfigurationErrorInvalidData,@"reject empty file");
+        NSMutableData *multiChunk=[NSMutableData dataWithLength:100*1024];
+        memset(multiChunk.mutableBytes,0x61,multiChunk.length);
+        Require([multiChunk writeToURL:fileURL options:NSDataWritingAtomic error:nil],@"write multi-chunk fixture");
+        Require([NMConfigurationReadFile(fileURL,&error) isEqual:multiChunk] && error==nil,@"read all chunks and clear previous error");
+        [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
+        error=[NSError errorWithDomain:@"previous" code:1 userInfo:nil];
+        Require(NMConfigurationDecode(encoded,known,&error)!=nil && error==nil,@"successful decode clears previous error");
+        error=[NSError errorWithDomain:@"previous" code:1 userInfo:nil];
+        Require(NMConfigurationEncode(@{@"one":@YES},&error)!=nil && error==nil,@"successful encode clears previous error");
         NSLog(@"Configuration codec tests passed");
     }
     return 0;

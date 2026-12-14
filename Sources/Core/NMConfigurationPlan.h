@@ -4,6 +4,8 @@
 @property(nonatomic,copy,readonly) NSDictionary<NSString *,NSNumber *> *baseline;
 @property(nonatomic,copy,readonly) NSDictionary<NSString *,NSNumber *> *desired;
 @property(nonatomic,copy,readonly) NSArray<NSString *> *changedIdentifiers;
+// A plan with unresolved values must not be applied.
+@property(nonatomic,copy,readonly) NSArray<NSString *> *unresolvedIdentifiers;
 @end
 
 // desired is the set of recognized keys from the validated backup;

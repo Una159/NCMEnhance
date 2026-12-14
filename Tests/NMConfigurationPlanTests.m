@@ -23,6 +23,14 @@ int main(void) {
         Check(NMConfigurationConflicts(reverse,@{@"a":@YES}).count==0,@"reverse unchanged");
         Check([NMConfigurationConflicts(reverse,@{@"a":@NO}) isEqual:@[@"a"]],@"reverse detects subsequent edits");
         Check(NMConfigurationReversePlan(NMConfigurationMakePlan(@{},before)).changedIdentifiers.count==0,@"empty reverse");
+        NMConfigurationPlan *missing=NMConfigurationMakePlan(@{@"a":@YES,@"b":@NO},@{@"a":@NO});
+        Check([missing.unresolvedIdentifiers isEqual:@[@"b"]],@"missing baseline is unresolved");
+        Check([NMConfigurationConflicts(missing,@{@"a":@NO,@"b":@NO}) isEqual:@[@"b"]],@"partial plan cannot be applied");
+        Check(NMConfigurationReversePlan(missing).changedIdentifiers.count==0,@"invalid plan not reversible");
+        NMConfigurationPlan *malformed=NMConfigurationMakePlan(@{@"a":@YES,@"b":@2},(NSDictionary *)@{@"a":@[@"bad"],@"b":@NO});
+        Check([malformed.unresolvedIdentifiers isEqual:@[@"a",@"b"]],@"malformed values are unresolved");
+        Check([NMConfigurationConflicts(plan,(NSDictionary *)@{@"a":@NO,@"b":@{}}) isEqual:@[@"b"]],@"malformed value during confirmation conflicts");
+        Check(plan.unresolvedIdentifiers.count==0,@"valid plan has no unresolved identifiers");
         NSLog(@"Configuration plan tests passed");
     }
     return 0;

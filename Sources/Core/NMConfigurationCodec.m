@@ -17,25 +17,46 @@ static void NMConfigurationFail(NSError **error, NMConfigurationErrorCode code, 
 }
 
 NSData *NMConfigurationReadFile(NSURL *url, NSError **error) {
+    if (error) *error=nil;
     if (!url.isFileURL) {
         NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"请选择本地配置文件。");
         return nil;
     }
-    NSFileHandle *handle=[NSFileHandle fileHandleForReadingFromURL:url error:error];
-    if (!handle) return nil;
-    NSData *data=nil;
-    @try {
-        data=[handle readDataOfLength:NMConfigurationMaximumBytes+1];
-    } @catch (NSException *exception) {
-        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"无法读取配置文件。");
-    } @finally {
-        [handle closeFile];
-    }
-    if (data.length>NMConfigurationMaximumBytes) {
-        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"文件超过 256 KB。");
+    NSNumber *regularFile=nil;
+    if (![url getResourceValue:&regularFile forKey:NSURLIsRegularFileKey error:error]) return nil;
+    if (!regularFile.boolValue) {
+        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"请选择普通配置文件，而不是文件夹。");
         return nil;
     }
-    return data;
+    NSFileHandle *handle=[NSFileHandle fileHandleForReadingFromURL:url error:error];
+    if (!handle) return nil;
+    NSMutableData *buffer=[NSMutableData data];
+    BOOL success=YES;
+    @try {
+        // Read successive chunks so a short read cannot truncate the backup.
+        // The extra byte distinguishes a file at the limit from an oversized one.
+        while (buffer.length<=NMConfigurationMaximumBytes) {
+            NSUInteger remaining=NMConfigurationMaximumBytes+1-buffer.length;
+            NSData *chunk=[handle readDataOfLength:MIN(remaining,(NSUInteger)32*1024)];
+            if (!chunk.length) break;
+            [buffer appendData:chunk];
+        }
+    } @catch (NSException *exception) {
+        success=NO;
+        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"无法读取配置文件。");
+    } @finally {
+        @try { [handle closeFile]; }
+        @catch (NSException *exception) {
+            success=NO;
+            NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"无法关闭配置文件。");
+        }
+    }
+    if (!success) return nil;
+    if (!buffer.length || buffer.length>NMConfigurationMaximumBytes) {
+        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"文件为空或超过 256 KB。");
+        return nil;
+    }
+    return [buffer copy];
 }
 
 static BOOL NMConfigurationBoolean(id value) {
@@ -44,6 +65,7 @@ static BOOL NMConfigurationBoolean(id value) {
 }
 
 NMConfigurationImport *NMConfigurationDecode(NSData *data, NSSet<NSString *> *knownIdentifiers, NSError **error) {
+    if (error) *error=nil;
     if (!data.length || data.length>NMConfigurationMaximumBytes) {
         NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"文件为空或超过 256 KB。");
         return nil;
@@ -84,6 +106,7 @@ NMConfigurationImport *NMConfigurationDecode(NSData *data, NSSet<NSString *> *kn
 }
 
 NSData *NMConfigurationEncode(NSDictionary<NSString *,NSNumber *> *features, NSError **error) {
+    if (error) *error=nil;
     if (![features isKindOfClass:NSDictionary.class] || !features.count) {
         NMConfigurationFail(error,NMConfigurationErrorNoKnownFeatures,@"没有可导出的功能开关。");
         return nil;

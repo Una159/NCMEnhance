@@ -549,6 +549,10 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     NSDictionary<NSString *,NSNumber *> *recognized=decoded.features;
     NSUInteger unknown=decoded.unknownIdentifiers.count;
     NMConfigurationPlan *plan=NMConfigurationMakePlan(recognized,[self configurationValuesForIdentifiers:recognized.allKeys]);
+    if (plan.unresolvedIdentifiers.count) {
+        [self showConfigurationMessage:@"无法预览配置" message:@"部分开关状态无法读取，请重新打开插件后再试。"];
+        return;
+    }
     NSUInteger changed=plan.changedIdentifiers.count;
     NSString *details=[self configurationChangesDescription:plan];
     NSString *message=[NSString stringWithFormat:@"识别 %lu 项，将更改 %lu 项；忽略未知项 %lu 项。未包含的开关保持原值。\n\n%@",
@@ -582,6 +586,10 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         if (feature.identifier.length) defaults[feature.identifier]=@(feature.defaultEnabled);
     }
     NMConfigurationPlan *plan=NMConfigurationMakePlan(defaults,[self configurationValuesForIdentifiers:defaults.allKeys]);
+    if (plan.unresolvedIdentifiers.count) {
+        [self showConfigurationMessage:@"无法恢复默认" message:@"部分开关状态无法读取，请重新打开插件后再试。"];
+        return;
+    }
     NSUInteger changes=plan.changedIdentifiers.count;
     if (!changes) {
         [self showConfigurationStatus:@"开关已是默认状态"];
