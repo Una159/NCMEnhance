@@ -90,7 +90,8 @@
         [NMSettingsItem actionItem:NMSettingsItemKindEventLog title:@"事件记录" detail:@"查看本次进程中的插件运行事件"],
         [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"生成结构化兼容性与 Bridge 快照"],
         [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"合并快照、Bridge Evidence、事件与运行日志"],
-        [NMSettingsItem actionItem:NMSettingsItemKindExportConfiguration title:@"导出插件配置" detail:@"备份插件功能开关，不包含账号与诊断日志"]
+        [NMSettingsItem actionItem:NMSettingsItemKindExportConfiguration title:@"导出插件配置" detail:@"备份插件功能开关，不包含账号与诊断日志"],
+        [NMSettingsItem actionItem:NMSettingsItemKindImportConfiguration title:@"导入插件配置" detail:@"预览并恢复已导出的插件开关"]
     ];
     NMSettingsSection *engineering=[[NMSettingsSection alloc]
         initWithIdentifier:@"engineering"

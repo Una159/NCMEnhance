@@ -1,4 +1,6 @@
 #import "NMEnhanceSettingsController.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import "NMSettingsDataSource.h"
 #import "NMDiagnosticsViewController.h"
 #import "NMExperienceStatisticsViewController.h"
@@ -19,7 +21,7 @@
 #import "../Core/NMPreferences.h"
 #import "../Features/NMNativeSettingsProbe.h"
 
-@interface NMEnhanceSettingsController () <UISearchResultsUpdating>
+@interface NMEnhanceSettingsController () <UISearchResultsUpdating, UIDocumentPickerDelegate>
 @property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
 @property(nonatomic,strong) UISearchController *settingsSearchController;
 @property(nonatomic,assign) BOOL categoryPage;
@@ -83,6 +85,7 @@
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self refreshVisibleFeatureSwitches];
     // A debounced search can be skipped while the page is offscreen.
     // Reconcile the displayed data when it becomes visible again.
     NSString *query=self.settingsSearchController.searchBar.text ?: @"";
@@ -277,6 +280,7 @@
         case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
         case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;
         case NMSettingsItemKindExportConfiguration:[self exportConfiguration];return;
+        case NMSettingsItemKindImportConfiguration:[self importConfiguration];return;
         case NMSettingsItemKindAbout:controller=[[NMProjectStatusViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
     }
     if (controller) {
@@ -287,6 +291,91 @@
         controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
         [navigation pushViewController:controller animated:YES];
     }
+}
+- (void)refreshVisibleFeatureSwitches {
+    if (!self.categoryPage && !self.showingGlobalSearch) return;
+    for (NSIndexPath *path in self.tableView.indexPathsForVisibleRows) {
+        NMSettingsItem *item=[self visibleItemAtIndexPath:path];
+        UITableViewCell *cell=[self.tableView cellForRowAtIndexPath:path];
+        if (item.kind!=NMSettingsItemKindFeature || ![cell.accessoryView isKindOfClass:UISwitch.class]) continue;
+        ((UISwitch *)cell.accessoryView).on=NMFeatureIsEnabled(item.feature);
+    }
+}
+- (void)showConfigurationMessage:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)importConfiguration {
+    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeJSON] asCopy:YES];
+    picker.delegate=self;
+    picker.allowsMultipleSelection=NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url=urls.firstObject;
+    if (!url) return;
+    BOOL scoped=[url startAccessingSecurityScopedResource];
+    NSNumber *size=nil;
+    NSError *error=nil;
+    BOOL sizeAvailable=[url getResourceValue:&size forKey:NSURLFileSizeKey error:&error];
+    NSData *data=nil;
+    if (sizeAvailable && size && size.unsignedLongLongValue<=256*1024) {
+        data=[NSData dataWithContentsOfURL:url options:0 error:&error];
+    }
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    if (!data || data.length>256*1024) {
+        [self showConfigurationMessage:@"导入失败" message:@"无法读取文件，或文件超过 256 KB。"];
+        return;
+    }
+    id object=[NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
+    if (![object isKindOfClass:NSDictionary.class] ||
+        ![object[@"format"] isEqual:@"NCMEnhance.settings"] ||
+        ![object[@"version"] isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)object[@"version"])==CFBooleanGetTypeID() ||
+        ![object[@"version"] isEqual:@1] ||
+        ![object[@"features"] isKindOfClass:NSDictionary.class]) {
+        [self showConfigurationMessage:@"导入失败" message:@"文件格式或版本不受支持。"];
+        return;
+    }
+    NSDictionary *input=object[@"features"];
+    NSMutableDictionary<NSString *,NSNumber *> *recognized=[NSMutableDictionary dictionary];
+    NSUInteger unknown=0, changed=0;
+    for (id key in input) {
+        id value=input[key];
+        if (![key isKindOfClass:NSString.class] || ![value isKindOfClass:NSNumber.class] ||
+            CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID()) {
+            [self showConfigurationMessage:@"导入失败" message:@"配置中的开关值必须为 true 或 false。"];
+            return;
+        }
+        NMFeatureDescriptor *feature=NMFeatureWithIdentifier(key);
+        if (!feature) { unknown++; continue; }
+        recognized[key]=value;
+        if (NMFeatureIsEnabled(feature)!=[value boolValue]) changed++;
+    }
+    if (!recognized.count) {
+        [self showConfigurationMessage:@"没有可导入的设置" message:@"文件中没有当前版本认识的功能开关。"];
+        return;
+    }
+    NSString *message=[NSString stringWithFormat:@"识别 %lu 项，将更改 %lu 项；忽略未知项 %lu 项。未包含的开关保持原值。",
+                       (unsigned long)recognized.count,(unsigned long)changed,(unsigned long)unknown];
+    UIAlertController *preview=[UIAlertController alertControllerWithTitle:@"恢复插件配置" message:message preferredStyle:UIAlertControllerStyleAlert];
+    [preview addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf=self;
+    [preview addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        typeof(self) strongSelf=weakSelf;
+        if (!strongSelf) return;
+        for (NSString *identifier in recognized) {
+            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+            if (feature) NMSetFeatureEnabled(feature,[recognized[identifier] boolValue]);
+        }
+        [strongSelf applyAdaptiveAppearance];
+        [strongSelf.tableView reloadData];
+        NMEventRecord(NMEventLevelInfo,@"settings",@"configuration imported",@{@"count":@(recognized.count),@"changed":@(changed)});
+    }]];
+    [self presentViewController:preview animated:YES completion:nil];
 }
 - (void)exportConfiguration {
     if (self.presentedViewController || self.navigationController.transitionCoordinator) return;

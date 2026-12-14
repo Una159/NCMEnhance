@@ -76,6 +76,6 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMEnhanceSettingsController.m
 
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall
-NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit
+NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit UniformTypeIdentifiers
 
 include $(THEOS_MAKE_PATH)/tweak.mk
