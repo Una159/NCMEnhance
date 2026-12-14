@@ -73,6 +73,7 @@ NSString *NMDiagnosticReadLog(void) {
     NSString *log=nil;
     @try {
         NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"];
+        NMTrimLogIfNeeded(path);
         log=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
     } @finally {
         [lock unlock];
