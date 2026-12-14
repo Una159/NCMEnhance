@@ -22,7 +22,8 @@
 @interface NMEnhanceSettingsController () <UISearchResultsUpdating>
 @property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
 @property(nonatomic,strong) UISearchController *settingsSearchController;
-@property(nonatomic,strong) UISegmentedControl *categoryControl;
+@property(nonatomic,assign) BOOL categoryPage;
+@property(nonatomic,assign) NMFeatureCategory initialCategory;
 @property(nonatomic,copy) NSString *lastSearchQuery;
 @property(nonatomic,assign) NSUInteger searchGeneration;
 @property(nonatomic,assign) BOOL adaptiveAppearance;
@@ -36,6 +37,13 @@
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     self.lastSearchQuery=@"";
     self.settingsDataSource=[NMSettingsDataSource new];
+    if (!self.categoryPage) {
+        [self setupCategoryHome];
+        [self applyAdaptiveAppearance];
+        return;
+    }
+    [self.settingsDataSource applyFeatureCategory:self.initialCategory];
+    self.title=NMFeatureCategoryTitle(self.initialCategory);
     UILabel *emptyState=[UILabel new];
     emptyState.text=@"没有找到匹配的功能";
     emptyState.textAlignment=NSTextAlignmentCenter;
@@ -51,28 +59,30 @@
     search.searchBar.placeholder=@"搜索功能";
     self.settingsSearchController=search;
     self.navigationItem.searchController=search;
-    UISegmentedControl *categories=[[UISegmentedControl alloc]initWithItems:@[@"体验",@"界面",@"诊断"]];
-    categories.selectedSegmentIndex=0;
-    [categories addTarget:self action:@selector(categoryChanged:) forControlEvents:UIControlEventValueChanged];
-    self.categoryControl=categories;
-    self.navigationItem.titleView=nil;
-    UIView *categoryHeader=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,56)];
-    categories.translatesAutoresizingMaskIntoConstraints=NO;
-    [categoryHeader addSubview:categories];
-    [NSLayoutConstraint activateConstraints:@[
-        [categories.leadingAnchor constraintEqualToAnchor:categoryHeader.leadingAnchor constant:20],
-        [categories.trailingAnchor constraintEqualToAnchor:categoryHeader.trailingAnchor constant:-20],
-        [categories.centerYAnchor constraintEqualToAnchor:categoryHeader.centerYAnchor]
-    ]];
-    self.tableView.tableHeaderView=categoryHeader;
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
     self.definesPresentationContext=YES;
     [self applyAdaptiveAppearance];
     [self updateEmptyState];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
 }
+- (void)setupCategoryHome {
+    UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,76)];
+    UILabel *label=[UILabel new];
+    label.text=@"NCMEnhance";
+    label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
+    label.adjustsFontForContentSizeCategory=YES;
+    label.translatesAutoresizingMaskIntoConstraints=NO;
+    [header addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:24],
+        [label.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-24],
+        [label.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]
+    ]];
+    self.tableView.tableHeaderView=header;
+}
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    if (!self.categoryPage) return;
     // A debounced search can be skipped while the page is offscreen.
     // Reconcile the displayed data when it becomes visible again.
     NSString *query=self.settingsSearchController.searchBar.text ?: @"";
@@ -104,20 +114,6 @@
     }
     self.tableView.backgroundView=hasItems ? nil : self.emptyStateLabel;
 }
-- (void)categoryChanged:(UISegmentedControl *)sender {
-    self.searchGeneration++; // Invalidate queued search refreshes.
-    NMFeatureCategory category=(NMFeatureCategory)MAX(0, sender.selectedSegmentIndex);
-    if (category==self.settingsDataSource.selectedCategory) return;
-    [self.settingsDataSource applyFeatureCategory:category];
-    // A search update may still be waiting in the debounce queue.
-    // Apply the latest text now so category switches never briefly show
-    // results for the previous query.
-    NSString *currentQuery=self.settingsSearchController.searchBar.text ?: @"";
-    self.lastSearchQuery=currentQuery;
-    [self.settingsDataSource applySearchQuery:currentQuery];
-    [self updateEmptyState];
-    [self.tableView reloadData];
-}
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
     NSString *query=searchController.searchBar.text?:@"";
     if([self.lastSearchQuery isEqualToString:query])return;
@@ -137,13 +133,25 @@
         [strongSelf.tableView reloadData];
     });
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.settingsDataSource.sections.count;}
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].items.count;}
-- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section { NMSettingsSection *s=[self.settingsDataSource sectionAtIndex:section]; if(s.items.count)return nil; UILabel *label=[UILabel new]; label.text=@"当前分类暂无可用功能"; label.textAlignment=NSTextAlignmentCenter; label.textColor=UIColor.secondaryLabelColor; label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; return label; }
-- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section { return [self.settingsDataSource sectionAtIndex:section].items.count?UITableViewAutomaticDimension:52.0; }
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].title;}
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].footer;}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.categoryPage ? self.settingsDataSource.sections.count : 2;}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return self.categoryPage ? [self.settingsDataSource sectionAtIndex:section].items.count : (section==0 ? 2 : 1);}
+- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section { if (!self.categoryPage) return nil; NMSettingsSection *s=[self.settingsDataSource sectionAtIndex:section]; if(s.items.count)return nil; UILabel *label=[UILabel new]; label.text=@"当前分类暂无可用功能"; label.textAlignment=NSTextAlignmentCenter; label.textColor=UIColor.secondaryLabelColor; label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; return label; }
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section { return !self.categoryPage || [self.settingsDataSource sectionAtIndex:section].items.count?UITableViewAutomaticDimension:52.0; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return self.categoryPage ? [self.settingsDataSource sectionAtIndex:section].title : (section==0 ? @"功能设置" : @"高级功能");}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return self.categoryPage ? [self.settingsDataSource sectionAtIndex:section].footer : nil;}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (!self.categoryPage) {
+        UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"NMCategoryCell"];
+        if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"NMCategoryCell"];
+        NSArray *titles=@[@"体验功能",@"界面功能",@"运行诊断"];
+        NSArray *symbols=@[@"sparkles",@"rectangle.3.group",@"stethoscope"];
+        NSInteger index=indexPath.section==0 ? indexPath.row : 2;
+        cell.textLabel.text=titles[index];
+        cell.imageView.image=[UIImage systemImageNamed:symbols[index]];
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        cell.backgroundColor=self.adaptiveAppearance ? UIColor.secondarySystemGroupedBackgroundColor : UIColor.systemBackgroundColor;
+        return cell;
+    }
     NMSettingsItem *item=[self.settingsDataSource itemAtIndexPath:indexPath];
     NSString *reuseID=item.kind==NMSettingsItemKindFeature?@"NMFeatureCell":@"NMActionCell";
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:reuseID];
@@ -173,6 +181,15 @@
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (!self.categoryPage) {
+        UINavigationController *navigation=self.navigationController;
+        if (!navigation || navigation.topViewController!=self || navigation.transitionCoordinator) return;
+        NMEnhanceSettingsController *child=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        child.categoryPage=YES;
+        child.initialCategory=(NMFeatureCategory)(indexPath.section==0 ? indexPath.row : 2);
+        [navigation pushViewController:child animated:YES];
+        return;
+    }
     NMSettingsItem *item=[self.settingsDataSource itemAtIndexPath:indexPath];
     UIViewController *controller=nil;
     switch(item.kind){
