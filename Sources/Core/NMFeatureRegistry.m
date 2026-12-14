@@ -94,7 +94,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *visual=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.verified_visual_adapter"
             title:@"主界面圆角优化"
-            featureDescription:@"对网易云导航、搜索、底栏与播放条应用可逆的圆角与连续曲线优化，关闭后恢复原样。"
+            featureDescription:@"对已确认的界面组件应用圆角；开启仅保存设置，未确认组件不会生效。"
             preferenceKey:NMPreferenceInterfaceVerifiedVisualAdapter
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -103,7 +103,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *glass=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.glass_surface"
             title:@"底栏与播放条玻璃效果"
-            featureDescription:@"为已识别的底栏与播放条加入半透明系统模糊层，不拦截点击，关闭后移除。"
+            featureDescription:@"为已确认的底栏与播放条加入模糊层；开启仅保存设置，未确认组件不会生效。"
             preferenceKey:NMPreferenceInterfaceGlassSurface
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -112,7 +112,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *floatingShadow=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.floating_shadow"
             title:@"底栏与播放条悬浮阴影"
-            featureDescription:@"为底栏和播放条加入轻量阴影与悬浮层次，关闭后恢复原始 Layer 状态。"
+            featureDescription:@"为已确认的底栏与播放条添加阴影；开启仅保存设置，未确认组件不会生效。"
             preferenceKey:NMPreferenceInterfaceFloatingShadow
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -121,7 +121,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playerSoftening=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.player_softening"
             title:@"播放页背景柔化"
-            featureDescription:@"为大型播放器与播放页容器加入轻量半透明柔化层，关闭后恢复原始显示。"
+            featureDescription:@"为已确认的播放页组件添加柔化；开启仅保存设置，未确认组件不会生效。"
             preferenceKey:NMPreferenceInterfacePlayerSoftening
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
