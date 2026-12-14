@@ -38,3 +38,13 @@ NSArray<NSString *> *NMConfigurationConflicts(NMConfigurationPlan *plan,NSDictio
     [conflicts sortUsingSelector:@selector(compare:)];
     return [conflicts copy];
 }
+
+NMConfigurationPlan *NMConfigurationReversePlan(NMConfigurationPlan *plan) {
+    NSMutableDictionary *desired=[NSMutableDictionary dictionary];
+    NSMutableDictionary *current=[NSMutableDictionary dictionary];
+    for (NSString *key in plan.changedIdentifiers) {
+        desired[key]=plan.baseline[key];
+        current[key]=plan.desired[key];
+    }
+    return NMConfigurationMakePlan(desired,current);
+}

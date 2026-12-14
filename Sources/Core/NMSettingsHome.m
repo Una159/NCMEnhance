@@ -26,7 +26,8 @@ NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void) {
           @[NMHomeItem(@"运行诊断",@"stethoscope",@"运行状态与诊断工具",NMSettingsHomeActionDiagnostics)],
           @[NMHomeItem(@"导出插件配置",@"square.and.arrow.up",@"备份插件功能开关",NMSettingsHomeActionExport),
             NMHomeItem(@"导入插件配置",@"square.and.arrow.down",@"从备份恢复功能开关",NMSettingsHomeActionImport),
-            NMHomeItem(@"恢复默认开关",@"arrow.counterclockwise",@"将插件功能开关恢复初始状态",NMSettingsHomeActionReset)]
+            NMHomeItem(@"恢复默认开关",@"arrow.counterclockwise",@"将插件功能开关恢复初始状态",NMSettingsHomeActionReset),
+            NMHomeItem(@"撤销上次配置更改",@"arrow.uturn.backward",@"撤销本次运行中最近一次导入或恢复默认",NMSettingsHomeActionUndo)]
         ];
     });
     return sections;

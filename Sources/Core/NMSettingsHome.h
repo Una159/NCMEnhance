@@ -7,6 +7,7 @@ typedef NS_ENUM(NSInteger,NMSettingsHomeAction) {
     NMSettingsHomeActionExport,
     NMSettingsHomeActionImport,
     NMSettingsHomeActionReset,
+    NMSettingsHomeActionUndo,
 };
 
 @interface NMSettingsHomeItem : NSObject

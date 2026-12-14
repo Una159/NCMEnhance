@@ -12,3 +12,6 @@ FOUNDATION_EXPORT NMConfigurationPlan *NMConfigurationMakePlan(NSDictionary<NSSt
                                                                NSDictionary<NSString *,NSNumber *> *current);
 FOUNDATION_EXPORT NSArray<NSString *> *NMConfigurationConflicts(NMConfigurationPlan *plan,
                                                                 NSDictionary<NSString *,NSNumber *> *current);
+
+// Builds an inverse plan for keys actually changed by the original plan.
+FOUNDATION_EXPORT NMConfigurationPlan *NMConfigurationReversePlan(NMConfigurationPlan *plan);

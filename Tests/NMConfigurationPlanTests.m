@@ -17,6 +17,12 @@ int main(void) {
         mutable[@"a"]=@NO;
         Check([snapshot.desired[@"a"] boolValue],@"plan copied");
         Check(NMConfigurationMakePlan(@{},before).changedIdentifiers.count==0,@"empty input");
+        NMConfigurationPlan *reverse=NMConfigurationReversePlan(plan);
+        Check([reverse.changedIdentifiers isEqual:@[@"a"]],@"reverse includes changed keys only");
+        Check(![reverse.desired[@"a"] boolValue] && [reverse.baseline[@"a"] boolValue],@"reverse values");
+        Check(NMConfigurationConflicts(reverse,@{@"a":@YES}).count==0,@"reverse unchanged");
+        Check([NMConfigurationConflicts(reverse,@{@"a":@NO}) isEqual:@[@"a"]],@"reverse detects subsequent edits");
+        Check(NMConfigurationReversePlan(NMConfigurationMakePlan(@{},before)).changedIdentifiers.count==0,@"empty reverse");
         NSLog(@"Configuration plan tests passed");
     }
     return 0;

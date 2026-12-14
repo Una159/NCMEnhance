@@ -40,6 +40,9 @@
 @property(nonatomic,assign) NSUInteger configurationImportGeneration;
 @end
 
+// This undo record lives only for the current app process and is accessed on the main thread.
+static NMConfigurationPlan *NMRecentConfigurationUndo;
+
 @implementation NMEnhanceSettingsController
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -313,6 +316,7 @@
         if (home.action==NMSettingsHomeActionExport) { [self exportConfiguration]; return; }
         if (home.action==NMSettingsHomeActionImport) { [self importConfiguration]; return; }
         if (home.action==NMSettingsHomeActionReset) { [self confirmResetConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionUndo) { [self confirmUndoConfiguration]; return; }
         UINavigationController *navigation=self.navigationController;
         if (!navigation || navigation.topViewController!=self || navigation.transitionCoordinator) return;
         NMEnhanceSettingsController *child=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -493,6 +497,7 @@
             });
             return;
         }
+        if (plan.changedIdentifiers.count) NMRecentConfigurationUndo=NMConfigurationReversePlan(plan);
         for (NSString *identifier in plan.changedIdentifiers) {
             NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
             if (feature) NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]);
@@ -525,6 +530,7 @@
             return;
         }
         NSUInteger updated=0;
+        if (plan.changedIdentifiers.count) NMRecentConfigurationUndo=NMConfigurationReversePlan(plan);
         for (NSString *identifier in plan.changedIdentifiers) {
             NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
             if (feature) { NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]); updated++; }
@@ -532,6 +538,43 @@
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];
         NMEventRecord(NMEventLevelInfo,@"settings",@"configuration reset",@{@"changed":@(updated)});
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)confirmUndoConfiguration {
+    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    NMConfigurationPlan *plan=NMRecentConfigurationUndo;
+    if (!plan.changedIdentifiers.count) {
+        [self showConfigurationMessage:@"没有可撤销的更改" message:@"只能撤销本次运行中最近一次配置导入或恢复默认。"];
+        return;
+    }
+    if (NMConfigurationConflicts(plan,[self configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
+        [self showConfigurationMessage:@"无法撤销" message:@"相关开关在配置更改后又发生了变化，为避免覆盖新设置，请手动调整。"];
+        return;
+    }
+    NSString *message=[NSString stringWithFormat:@"将撤销上次配置操作中更改的 %lu 个开关。其他开关保持不变。",
+                       (unsigned long)plan.changedIdentifiers.count];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"撤销配置更改" message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"撤销更改" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        typeof(self) strongSelf=weakSelf;
+        if (!strongSelf) return;
+        if (plan!=NMRecentConfigurationUndo ||
+            NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [strongSelf showConfigurationMessage:@"无法撤销" message:@"相关配置已发生变化，请重新检查。"];
+            });
+            return;
+        }
+        for (NSString *identifier in plan.changedIdentifiers) {
+            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+            if (feature) NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]);
+        }
+        NMRecentConfigurationUndo=nil;
+        [strongSelf applyAdaptiveAppearance];
+        [strongSelf.tableView reloadData];
+        NMEventRecord(NMEventLevelInfo,@"settings",@"configuration change undone",@{@"changed":@(plan.changedIdentifiers.count)});
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
