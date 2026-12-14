@@ -124,6 +124,14 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     if (needsReload) [self.tableView reloadData];
     else [self refreshVisibleFeatureSwitches];
 }
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.isMovingFromParentViewController || self.isBeingDismissed || self.navigationController.isBeingDismissed) {
+        self.configurationImportGeneration++;
+        self.configurationStatusGeneration++;
+        self.navigationItem.prompt=nil;
+    }
+}
 - (void)toggleEnabledOnly {
     BOOL next=!self.settingsDataSource.enabledOnly;
     // Apply pending text before changing the filter so both criteria stay in sync.
@@ -438,6 +446,8 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
 - (void)importConfiguration {
     if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
     self.configurationImportGeneration++;
+    self.configurationStatusGeneration++;
+    self.navigationItem.prompt=nil;
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[UTTypeJSON] asCopy:YES];
     picker.delegate=self;
@@ -448,6 +458,8 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     NSURL *url=urls.firstObject;
     if (!url) return;
     NSUInteger generation=self.configurationImportGeneration;
+    self.configurationStatusGeneration++;
+    self.navigationItem.prompt=@"正在读取配置…";
     BOOL scoped=[url startAccessingSecurityScopedResource];
     __weak typeof(self) weakSelf=self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
@@ -457,6 +469,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) strongSelf=weakSelf;
             if (!strongSelf || generation!=strongSelf.configurationImportGeneration) return;
+            strongSelf.navigationItem.prompt=nil;
             void (^finish)(void)=^{
                 if (generation!=strongSelf.configurationImportGeneration || !strongSelf.view.window ||
                     (strongSelf.navigationController && strongSelf.navigationController.topViewController!=strongSelf)) return;
@@ -474,6 +487,11 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
             }
         });
     });
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    self.configurationImportGeneration++;
+    self.configurationStatusGeneration++;
+    self.navigationItem.prompt=nil;
 }
 - (void)finishConfigurationImportWithData:(NSData *)data error:(NSError *)error {
     if (!data) {
