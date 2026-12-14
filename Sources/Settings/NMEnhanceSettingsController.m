@@ -16,6 +16,7 @@
 #import "../Core/NMNativeSettingsVerificationReport.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
+#import "../Core/NMSettingsHome.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMEventStore.h"
@@ -187,33 +188,28 @@
         [strongSelf.tableView reloadData];
     });
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSections].count : 3;}
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].items.count : (section==0 ? 2 : (section==1 ? 1 : 3));}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSections].count : NMSettingsHomeSections().count;}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].items.count : ((section>=0 && (NSUInteger)section<NMSettingsHomeSections().count) ? NMSettingsHomeSections()[(NSUInteger)section].count : 0);}
 - (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section { if (!self.categoryPage && !self.showingGlobalSearch) return nil; NMSettingsSection *s=[self visibleSectionAtIndex:section]; if(s.items.count)return nil; UILabel *label=[UILabel new]; label.text=@"当前分类暂无可用功能"; label.textAlignment=NSTextAlignmentCenter; label.textColor=UIColor.secondaryLabelColor; label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; return label; }
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section { return (!self.categoryPage && !self.showingGlobalSearch) || [self visibleSectionAtIndex:section].items.count?UITableViewAutomaticDimension:52.0; }
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].title : (@[@"功能设置",@"高级功能",@"配置管理"][(NSUInteger)section]);}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].title : ((section>=0 && (NSUInteger)section<NMSettingsHomeSectionTitles().count) ? NMSettingsHomeSectionTitles()[(NSUInteger)section] : nil);}
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].footer : nil;}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (!self.categoryPage && !self.showingGlobalSearch) {
         UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"NMCategoryCell"];
         if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"NMCategoryCell"];
-        NSArray *titles=@[@"体验功能",@"界面功能",@"运行诊断",@"导出插件配置",@"导入插件配置",@"恢复默认开关"];
-        NSArray *symbols=@[@"sparkles",@"rectangle.3.group",@"stethoscope",@"square.and.arrow.up",@"square.and.arrow.down",@"arrow.counterclockwise"];
-        NSInteger index=indexPath.section==0 ? indexPath.row : (indexPath.section==1 ? 2 : 3+indexPath.row);
-        cell.textLabel.text=titles[index];
-        if (index<2) {
-            NMFeatureCategory category=index==0 ? NMFeatureCategoryExperience : NMFeatureCategoryInterface;
+        NMSettingsHomeItem *home=NMSettingsHomeItemAt(indexPath.section,indexPath.row);
+        cell.textLabel.text=home.title;
+        if (home.action==NMSettingsHomeActionExperience || home.action==NMSettingsHomeActionInterface) {
+            NMFeatureCategory category=home.action==NMSettingsHomeActionExperience ? NMFeatureCategoryExperience : NMFeatureCategoryInterface;
             NSArray<NMFeatureDescriptor *> *features=NMFeaturesInCategory(category);
             NSUInteger enabled=0;
             for (NMFeatureDescriptor *feature in features) if (NMFeatureIsEnabled(feature)) enabled++;
             cell.detailTextLabel.text=[NSString stringWithFormat:@"已开启 %lu / %lu",(unsigned long)enabled,(unsigned long)features.count];
-        } else if (index==2) cell.detailTextLabel.text=@"运行状态与诊断工具";
-        else if (index==3) cell.detailTextLabel.text=@"备份插件功能开关";
-        else if (index==4) cell.detailTextLabel.text=@"从备份恢复功能开关";
-        else cell.detailTextLabel.text=@"将插件功能开关恢复初始状态";
+        } else cell.detailTextLabel.text=home.detail;
         cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
         cell.detailTextLabel.numberOfLines=0;
-        cell.imageView.image=[UIImage systemImageNamed:symbols[index]];
+        cell.imageView.image=[UIImage systemImageNamed:home.symbol];
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         cell.backgroundColor=self.adaptiveAppearance ? UIColor.secondarySystemGroupedBackgroundColor : UIColor.systemBackgroundColor;
         return cell;
@@ -268,18 +264,18 @@
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if ([self synchronizePendingQuery]) return;
     if (!self.categoryPage && !self.showingGlobalSearch) {
-        if (indexPath.section==2) {
-            if (indexPath.row==0) [self exportConfiguration];
-            else if (indexPath.row==1) [self importConfiguration];
-            else if (indexPath.row==2) [self confirmResetConfiguration];
-            return;
-        }
+        NMSettingsHomeItem *home=NMSettingsHomeItemAt(indexPath.section,indexPath.row);
+        if (!home) return;
+        if (home.action==NMSettingsHomeActionExport) { [self exportConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionImport) { [self importConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionReset) { [self confirmResetConfiguration]; return; }
         UINavigationController *navigation=self.navigationController;
         if (!navigation || navigation.topViewController!=self || navigation.transitionCoordinator) return;
         NMEnhanceSettingsController *child=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
         child.categoryPage=YES;
         child.settingsOriginHost=self.settingsOriginHost;
-        child.initialCategory=(NMFeatureCategory)(indexPath.section==0 ? indexPath.row : 2);
+        child.initialCategory=home.action==NMSettingsHomeActionExperience ? NMFeatureCategoryExperience :
+            (home.action==NMSettingsHomeActionInterface ? NMFeatureCategoryInterface : NMFeatureCategoryDiagnostics);
         [navigation pushViewController:child animated:YES];
         return;
     }
