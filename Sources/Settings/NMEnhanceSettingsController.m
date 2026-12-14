@@ -38,6 +38,7 @@
 @property(nonatomic,assign) BOOL showingGlobalSearch;
 @property(nonatomic,copy) NSString *appliedSearchQuery;
 @property(nonatomic,assign) NSUInteger configurationImportGeneration;
+@property(nonatomic,assign) NSUInteger configurationStatusGeneration;
 @end
 
 // This undo record lives only for the current app process and is accessed on the main thread.
@@ -241,6 +242,12 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
             NSUInteger enabled=0;
             for (NMFeatureDescriptor *feature in features) if (NMFeatureIsEnabled(feature)) enabled++;
             cell.detailTextLabel.text=[NSString stringWithFormat:@"已开启 %lu / %lu",(unsigned long)enabled,(unsigned long)features.count];
+        } else if (home.action==NMSettingsHomeActionUndo) {
+            NMConfigurationPlan *undo=NMRecentConfigurationUndo;
+            if (!undo.changedIdentifiers.count) cell.detailTextLabel.text=@"本次运行中暂无可撤销的配置更改";
+            else if (NMConfigurationConflicts(undo,[self configurationValuesForIdentifiers:undo.baseline.allKeys]).count)
+                cell.detailTextLabel.text=@"相关开关已变化，需要手动调整";
+            else cell.detailTextLabel.text=[NSString stringWithFormat:@"可撤销 %lu 项开关更改",(unsigned long)undo.changedIdentifiers.count];
         } else cell.detailTextLabel.text=home.detail;
         cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
         cell.detailTextLabel.numberOfLines=0;
@@ -405,6 +412,16 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         cell.detailTextLabel.text=[self detailForFeature:item.feature];
     }
 }
+- (void)showConfigurationStatus:(NSString *)message {
+    NSUInteger generation=++self.configurationStatusGeneration;
+    self.navigationItem.prompt=message;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,message);
+    __weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(4 * NSEC_PER_SEC)),dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf=weakSelf;
+        if (strongSelf && strongSelf.configurationStatusGeneration==generation) strongSelf.navigationItem.prompt=nil;
+    });
+}
 - (void)showConfigurationMessage:(NSString *)title message:(NSString *)message {
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
@@ -505,6 +522,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         }
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];
+        [strongSelf showConfigurationStatus:changed ? [NSString stringWithFormat:@"已恢复 %lu 项开关",(unsigned long)changed] : @"配置相同，无需更改"];
         NMEventRecord(NMEventLevelInfo,@"settings",@"configuration imported",@{@"count":@(recognized.count),@"changed":@(changed)});
     }]];
     [self presentViewController:preview animated:YES completion:nil];
@@ -538,6 +556,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         }
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];
+        [strongSelf showConfigurationStatus:updated ? [NSString stringWithFormat:@"已恢复 %lu 项默认开关",(unsigned long)updated] : @"开关已是默认状态"];
         NMEventRecord(NMEventLevelInfo,@"settings",@"configuration reset",@{@"changed":@(updated)});
     }]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -575,6 +594,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         NMRecentConfigurationUndo=nil;
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];
+        [strongSelf showConfigurationStatus:[NSString stringWithFormat:@"已撤销 %lu 项开关更改",(unsigned long)plan.changedIdentifiers.count]];
         NMEventRecord(NMEventLevelInfo,@"settings",@"configuration change undone",@{@"changed":@(plan.changedIdentifiers.count)});
     }]];
     [self presentViewController:alert animated:YES completion:nil];
