@@ -1,5 +1,4 @@
 #import "NMSettingsDataSource.h"
-#import <UIKit/UIKit.h>
 #import "../Core/NMSettingsSearch.h"
 
 @interface NMSettingsItem ()
@@ -150,8 +149,12 @@
     return self.sections[(NSUInteger)section];
 }
 - (NMSettingsItem *)itemAtIndexPath:(NSIndexPath *)indexPath {
-    NMSettingsSection *section=[self sectionAtIndex:indexPath.section];
-    if(!section || indexPath.row<0 || indexPath.row>=(NSInteger)section.items.count)return nil;
-    return section.items[(NSUInteger)indexPath.row];
+    if (indexPath.length<2) return nil;
+    NSUInteger sectionIndex=[indexPath indexAtPosition:0];
+    NSUInteger rowIndex=[indexPath indexAtPosition:1];
+    if (sectionIndex>=self.sections.count) return nil;
+    NMSettingsSection *section=self.sections[sectionIndex];
+    if (rowIndex>=section.items.count) return nil;
+    return section.items[rowIndex];
 }
 @end
