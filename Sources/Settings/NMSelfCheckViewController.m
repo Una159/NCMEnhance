@@ -8,7 +8,7 @@
 @property(nonatomic,copy) NSDictionary *summary;
 @property(nonatomic,strong) UISegmentedControl *resultFilter;
 @property(nonatomic,strong) UILabel *emptyState;
-@property(nonatomic,strong) UIBarButtonItem *copyButton;
+@property(nonatomic,strong) UIBarButtonItem *reportCopyButton;
 @property(nonatomic,strong) NSDate *checkedAt;
 @end
 
@@ -24,10 +24,10 @@
     UIBarButtonItem *refresh=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
         target:self action:@selector(runChecks)];
     refresh.accessibilityLabel=@"执行工程自检";
-    self.copyButton=[[UIBarButtonItem alloc] initWithTitle:@"复制结果" style:UIBarButtonItemStylePlain
+    self.reportCopyButton=[[UIBarButtonItem alloc] initWithTitle:@"复制结果" style:UIBarButtonItemStylePlain
         target:self action:@selector(copyResults)];
-    self.copyButton.enabled=NO;
-    self.navigationItem.rightBarButtonItems=@[refresh,self.copyButton];
+    self.reportCopyButton.enabled=NO;
+    self.navigationItem.rightBarButtonItems=@[refresh,self.reportCopyButton];
 
     UISegmentedControl *filter=[[UISegmentedControl alloc] initWithItems:@[@"全部",@"未通过",@"严重问题"]];
     filter.selectedSegmentIndex=0;
@@ -71,7 +71,7 @@
         [matches addObject:result];
     }
     self.visibleResults=matches;
-    self.copyButton.enabled=matches.count>0;
+    self.reportCopyButton.enabled=matches.count>0;
     self.emptyState.text=!self.checkedAt ? @"点击右上角刷新\n手动执行工程自检" :
         (self.results.count ? @"没有符合当前筛选的自检结果" : @"本次自检未返回结果");
     self.tableView.backgroundView=matches.count ? nil : self.emptyState;
