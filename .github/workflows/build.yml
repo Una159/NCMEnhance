@@ -23,6 +23,12 @@ jobs:
               assert plistlib.loads((p/f).read_bytes())['Filter']['Bundles'] == ['com.netease.cloudmusic']
           assert (p/'Tweak.xm').is_file()
           PY
+      - name: Test configuration codec
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation -framework CoreFoundation \
+            Sources/Core/NMConfigurationCodec.m Tests/NMConfigurationCodecTests.m \
+            -o "$RUNNER_TEMP/configuration-tests"
+          "$RUNNER_TEMP/configuration-tests"
       - name: Install build dependencies
         run: |
           brew install ldid xz make

@@ -1,0 +1,37 @@
+#import <Foundation/Foundation.h>
+#import "../Sources/Core/NMConfigurationCodec.h"
+
+static void Require(BOOL condition, NSString *message) {
+    if (!condition) { NSLog(@"FAIL: %@",message); exit(1); }
+}
+static NSData *JSON(NSString *value) { return [value dataUsingEncoding:NSUTF8StringEncoding]; }
+
+int main(void) {
+    @autoreleasepool {
+        NSSet *known=[NSSet setWithArray:@[@"one",@"two"]];
+        NSError *error=nil;
+        NSData *encoded=NMConfigurationEncode(@{@"one":@YES,@"two":@NO},&error);
+        Require(encoded!=nil && error==nil,@"encode booleans");
+        NMConfigurationImport *roundTrip=NMConfigurationDecode(encoded,known,&error);
+        Require(roundTrip && [roundTrip.features[@"one"] boolValue] &&
+                ![roundTrip.features[@"two"] boolValue] && !roundTrip.unknownIdentifiers.count,@"round trip");
+        error=nil;
+        NMConfigurationImport *partial=NMConfigurationDecode(JSON(@"{\"format\":\"NCMEnhance.settings\",\"version\":1,\"features\":{\"one\":true,\"future\":false}}"),known,&error);
+        Require(partial.features.count==1 && [partial.unknownIdentifiers isEqual:@[@"future"]],@"unknown ignored");
+        NSArray *invalid=@[@"{}",@"[]",@"not json",
+          @"{\"format\":\"NCMEnhance.settings\",\"version\":true,\"features\":{\"one\":true}}",
+          @"{\"format\":\"NCMEnhance.settings\",\"version\":2,\"features\":{\"one\":true}}",
+          @"{\"format\":\"NCMEnhance.settings\",\"version\":1,\"features\":{\"one\":1}}",
+          @"{\"format\":\"NCMEnhance.settings\",\"version\":1,\"features\":{\"future\":true}}"];
+        for (NSString *sample in invalid) {
+            error=nil;
+            Require(!NMConfigurationDecode(JSON(sample),known,&error) && error!=nil,@"reject invalid data");
+        }
+        error=nil;
+        Require(!NMConfigurationDecode([NSMutableData dataWithLength:NMConfigurationMaximumBytes+1],known,&error),@"reject oversized");
+        error=nil;
+        Require(!NMConfigurationEncode(@{@"one":@2},&error),@"reject numeric values");
+        NSLog(@"Configuration codec tests passed");
+    }
+    return 0;
+}

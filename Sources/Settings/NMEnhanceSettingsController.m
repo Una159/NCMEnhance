@@ -1,6 +1,6 @@
 #import "NMEnhanceSettingsController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#import <CoreFoundation/CoreFoundation.h>
+#import "../Core/NMConfigurationCodec.h"
 #import "NMSettingsDataSource.h"
 #import "NMDiagnosticsViewController.h"
 #import "NMExperienceStatisticsViewController.h"
@@ -31,6 +31,7 @@
 @property(nonatomic,assign) BOOL adaptiveAppearance;
 @property(nonatomic,strong) UILabel *emptyStateLabel;
 @property(nonatomic,copy) NSArray<NMSettingsSection *> *globalSearchSections;
+@property(nonatomic,copy) NSArray<NMSettingsDataSource *> *globalSearchSources;
 @property(nonatomic,assign) BOOL showingGlobalSearch;
 @property(nonatomic,copy) NSString *appliedSearchQuery;
 @end
@@ -137,9 +138,16 @@
     if (!self.showingGlobalSearch) { self.globalSearchSections=@[]; return; }
     NSMutableArray<NMSettingsSection *> *results=[NSMutableArray array];
     BOOL addedAbout=NO;
-    for (NSUInteger category=NMFeatureCategoryExperience;category<=NMFeatureCategoryDiagnostics;category++) {
-        NMSettingsDataSource *source=[NMSettingsDataSource new];
-        [source applyFeatureCategory:(NMFeatureCategory)category];
+    if (!self.globalSearchSources) {
+        NSMutableArray *sources=[NSMutableArray array];
+        for (NSUInteger category=NMFeatureCategoryExperience;category<=NMFeatureCategoryDiagnostics;category++) {
+            NMSettingsDataSource *source=[NMSettingsDataSource new];
+            [source applyFeatureCategory:(NMFeatureCategory)category];
+            [sources addObject:source];
+        }
+        self.globalSearchSources=sources;
+    }
+    for (NMSettingsDataSource *source in self.globalSearchSources) {
         [source applySearchQuery:query];
         for (NMSettingsSection *section in source.sections) {
             if ([section.identifier isEqualToString:@"about"]) {
@@ -339,7 +347,7 @@
     NSError *error=nil;
     BOOL sizeAvailable=[url getResourceValue:&size forKey:NSURLFileSizeKey error:&error];
     NSData *data=nil;
-    if (sizeAvailable && size && size.unsignedLongLongValue<=256*1024) {
+    if (sizeAvailable && size && size.unsignedLongLongValue<=NMConfigurationMaximumBytes) {
         data=[NSData dataWithContentsOfURL:url options:0 error:&error];
     }
     if (scoped) [url stopAccessingSecurityScopedResource];
@@ -347,38 +355,26 @@
         [self showConfigurationMessage:@"导入失败" message:@"无法读取文件，或文件超过 256 KB。"];
         return;
     }
-    id object=[NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
-    if (![object isKindOfClass:NSDictionary.class] ||
-        ![object[@"format"] isEqual:@"NCMEnhance.settings"] ||
-        ![object[@"version"] isKindOfClass:NSNumber.class] ||
-        CFGetTypeID((__bridge CFTypeRef)object[@"version"])==CFBooleanGetTypeID() ||
-        ![object[@"version"] isEqual:@1] ||
-        ![object[@"features"] isKindOfClass:NSDictionary.class]) {
-        [self showConfigurationMessage:@"导入失败" message:@"文件格式或版本不受支持。"];
+    NSMutableSet<NSString *> *known=[NSMutableSet set];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+        if (feature.identifier.length) [known addObject:feature.identifier];
+    }
+    NMConfigurationImport *decoded=NMConfigurationDecode(data,known,&error);
+    if (!decoded) {
+        [self showConfigurationMessage:@"导入失败" message:error.localizedDescription ?: @"配置无法读取。"];
         return;
     }
-    NSDictionary *input=object[@"features"];
-    NSMutableDictionary<NSString *,NSNumber *> *recognized=[NSMutableDictionary dictionary];
-    NSUInteger unknown=0, changed=0;
+    NSDictionary<NSString *,NSNumber *> *recognized=decoded.features;
+    NSUInteger unknown=decoded.unknownIdentifiers.count;
+    NSUInteger changed=0;
     NSMutableArray<NSString *> *changes=[NSMutableArray array];
-    for (id key in input) {
-        id value=input[key];
-        if (![key isKindOfClass:NSString.class] || ![value isKindOfClass:NSNumber.class] ||
-            CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID()) {
-            [self showConfigurationMessage:@"导入失败" message:@"配置中的开关值必须为 true 或 false。"];
-            return;
-        }
+    for (NSString *key in recognized) {
         NMFeatureDescriptor *feature=NMFeatureWithIdentifier(key);
-        if (!feature) { unknown++; continue; }
-        recognized[key]=value;
-        if (NMFeatureIsEnabled(feature)!=[value boolValue]) {
+        NSNumber *value=recognized[key];
+        if (feature && NMFeatureIsEnabled(feature)!=value.boolValue) {
             changed++;
-            [changes addObject:[NSString stringWithFormat:@"%@：%@",feature.title,[value boolValue]?@"开启":@"关闭"]];
+            [changes addObject:[NSString stringWithFormat:@"%@：%@",feature.title,value.boolValue?@"开启":@"关闭"]];
         }
-    }
-    if (!recognized.count) {
-        [self showConfigurationMessage:@"没有可导入的设置" message:@"文件中没有当前版本认识的功能开关。"];
-        return;
     }
     [changes sortUsingSelector:@selector(localizedStandardCompare:)];
     NSString *details=changes.count ? [changes componentsJoinedByString:@"\n"] : @"没有开关需要更改";
@@ -407,12 +403,8 @@
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         if (feature.identifier.length) features[feature.identifier]=@(NMFeatureIsEnabled(feature));
     }
-    NSDictionary *configuration=@{@"format":@"NCMEnhance.settings", @"version":@1,
-                                   @"features":features};
     NSError *error=nil;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:configuration
-                                                 options:NSJSONWritingPrettyPrinted
-                                                   error:&error];
+    NSData *data=NMConfigurationEncode(features,&error);
     NSString *fileName=[NSString stringWithFormat:@"NCMEnhance-settings-%@.json",NSUUID.UUID.UUIDString];
     NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:fileName]];
     if (!data || ![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
