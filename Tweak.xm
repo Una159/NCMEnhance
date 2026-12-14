@@ -115,7 +115,11 @@
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             @autoreleasepool {
-                NMScanAdClasses(@"delayed");
+                // Class enumeration can be expensive on launch. Keep the
+                // compatibility snapshot on the main queue, but scan separately.
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                    @autoreleasepool { NMScanAdClasses(@"delayed"); }
+                });
                 NSDictionary *trend=NMCompatibilityGateTrendSnapshot();
                 NSString *trendState=trend[@"state"]?:@"unknown";
                 BOOL persisted=NMCompatibilityGatePersistCurrentSnapshotIfHealthy();

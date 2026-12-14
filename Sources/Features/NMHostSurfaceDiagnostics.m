@@ -18,10 +18,8 @@ static NSMutableOrderedSet *NMSurfaceSamples(void) {
     dispatch_once(&once,^{samples=[NSMutableOrderedSet orderedSet];});
     return samples;
 }
-static NSString *NMSurfaceRole(NSString *name) {
+static NSString *NMSurfaceRole(NSString *name, BOOL navigation, BOOL playback) {
     NSString *value=name.lowercaseString;
-    BOOL navigation=NMPreferenceBool(NMPreferenceHostNavigationDiagnostics,YES);
-    BOOL playback=NMPreferenceBool(NMPreferencePlaybackSurfaceDiagnostics,YES);
     if(navigation && [value containsString:@"tab"])return @"tab";
     if(navigation && [value containsString:@"navigation"])return @"navigation";
     if(navigation && [value containsString:@"search"])return @"search";
@@ -32,8 +30,11 @@ static NSString *NMSurfaceRole(NSString *name) {
 }
 void NMHostSurfaceDiagnosticsObserveView(UIView *view) {
     if(!view||!view.window||objc_getAssociatedObject(view,NMHostSurfaceObservedKey))return;
+    BOOL navigation=NMPreferenceBool(NMPreferenceHostNavigationDiagnostics,YES);
+    BOOL playback=NMPreferenceBool(NMPreferencePlaybackSurfaceDiagnostics,YES);
+    if(!navigation && !playback)return;
     NSString *name=NSStringFromClass(view.class);
-    NSString *role=NMSurfaceRole(name);
+    NSString *role=NMSurfaceRole(name,navigation,playback);
     if(!role)return;
     objc_setAssociatedObject(view,NMHostSurfaceObservedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     dispatch_async(NMSurfaceQueue(),^{
