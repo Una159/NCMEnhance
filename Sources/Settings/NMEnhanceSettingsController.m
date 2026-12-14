@@ -39,6 +39,8 @@
 @property(nonatomic,copy) NSString *appliedSearchQuery;
 @property(nonatomic,assign) NSUInteger configurationImportGeneration;
 @property(nonatomic,assign) NSUInteger configurationStatusGeneration;
+@property(nonatomic,assign) BOOL configurationImportInProgress;
+@property(nonatomic,weak) UIDocumentPickerViewController *activeConfigurationPicker;
 @end
 
 // This undo record lives only for the current app process and is accessed on the main thread.
@@ -129,6 +131,8 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     if (self.isMovingFromParentViewController || self.isBeingDismissed || self.navigationController.isBeingDismissed) {
         self.configurationImportGeneration++;
         self.configurationStatusGeneration++;
+        self.configurationImportInProgress=NO;
+        self.activeConfigurationPicker=nil;
         self.navigationItem.prompt=nil;
     }
 }
@@ -443,8 +447,15 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     }
     return values;
 }
+- (BOOL)canStartConfigurationOperation {
+    if (self.configurationImportInProgress) {
+        [self showConfigurationStatus:@"配置正在读取，请稍候"];
+        return NO;
+    }
+    return !self.presentedViewController && !self.navigationController.transitionCoordinator;
+}
 - (void)importConfiguration {
-    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    if (![self canStartConfigurationOperation]) return;
     self.configurationImportGeneration++;
     self.configurationStatusGeneration++;
     self.navigationItem.prompt=nil;
@@ -452,11 +463,17 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         initForOpeningContentTypes:@[UTTypeJSON] asCopy:YES];
     picker.delegate=self;
     picker.allowsMultipleSelection=NO;
+    self.activeConfigurationPicker=picker;
     [self presentViewController:picker animated:YES completion:nil];
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (controller!=self.activeConfigurationPicker || self.configurationImportInProgress) return;
     NSURL *url=urls.firstObject;
-    if (!url) return;
+    if (!url) {
+        [self documentPickerWasCancelled:controller];
+        return;
+    }
+    self.configurationImportInProgress=YES;
     NSUInteger generation=self.configurationImportGeneration;
     self.configurationStatusGeneration++;
     self.navigationItem.prompt=@"正在读取配置…";
@@ -469,18 +486,25 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) strongSelf=weakSelf;
             if (!strongSelf || generation!=strongSelf.configurationImportGeneration) return;
-            strongSelf.navigationItem.prompt=nil;
             void (^finish)(void)=^{
-                if (generation!=strongSelf.configurationImportGeneration || !strongSelf.view.window ||
-                    (strongSelf.navigationController && strongSelf.navigationController.topViewController!=strongSelf)) return;
+                if (generation!=strongSelf.configurationImportGeneration) return;
+                strongSelf.configurationImportInProgress=NO;
+                strongSelf.activeConfigurationPicker=nil;
+                strongSelf.configurationStatusGeneration++;
+                strongSelf.navigationItem.prompt=nil;
+                if (!strongSelf.view.window ||
+                    (strongSelf.navigationController && strongSelf.navigationController.topViewController!=strongSelf) ||
+                    strongSelf.presentedViewController) return;
                 [strongSelf finishConfigurationImportWithData:data error:error];
             };
             id<UIViewControllerTransitionCoordinator> transition=controller.transitionCoordinator;
             if (controller.isBeingDismissed && transition) {
-                [transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                BOOL registered=[transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
                     finish();
                 }];
-            } else if (strongSelf.presentedViewController==controller) {
+                if (registered) return;
+            }
+            if (strongSelf.presentedViewController==controller) {
                 [controller dismissViewControllerAnimated:YES completion:finish];
             } else {
                 finish();
@@ -489,9 +513,24 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     });
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    if (controller!=self.activeConfigurationPicker) return;
+    self.activeConfigurationPicker=nil;
+    self.configurationImportInProgress=NO;
     self.configurationImportGeneration++;
     self.configurationStatusGeneration++;
     self.navigationItem.prompt=nil;
+}
+- (NSString *)configurationChangesDescription:(NMConfigurationPlan *)plan {
+    NSMutableArray<NSString *> *changes=[NSMutableArray array];
+    for (NSString *key in plan.changedIdentifiers) {
+        NMFeatureDescriptor *feature=NMFeatureWithIdentifier(key);
+        NSString *title=feature.title ?: key;
+        NSString *before=[plan.baseline[key] boolValue]?@"开启":@"关闭";
+        NSString *after=[plan.desired[key] boolValue]?@"开启":@"关闭";
+        [changes addObject:[NSString stringWithFormat:@"%@：%@ → %@",title,before,after]];
+    }
+    [changes sortUsingSelector:@selector(localizedStandardCompare:)];
+    return changes.count ? [changes componentsJoinedByString:@"\n"] : @"没有开关需要更改";
 }
 - (void)finishConfigurationImportWithData:(NSData *)data error:(NSError *)error {
     if (!data) {
@@ -511,14 +550,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     NSUInteger unknown=decoded.unknownIdentifiers.count;
     NMConfigurationPlan *plan=NMConfigurationMakePlan(recognized,[self configurationValuesForIdentifiers:recognized.allKeys]);
     NSUInteger changed=plan.changedIdentifiers.count;
-    NSMutableArray<NSString *> *changes=[NSMutableArray array];
-    for (NSString *key in plan.changedIdentifiers) {
-        NMFeatureDescriptor *feature=NMFeatureWithIdentifier(key);
-        if (feature) [changes addObject:[NSString stringWithFormat:@"%@：%@",feature.title,
-                                        [plan.desired[key] boolValue]?@"开启":@"关闭"]];
-    }
-    [changes sortUsingSelector:@selector(localizedStandardCompare:)];
-    NSString *details=changes.count ? [changes componentsJoinedByString:@"\n"] : @"没有开关需要更改";
+    NSString *details=[self configurationChangesDescription:plan];
     NSString *message=[NSString stringWithFormat:@"识别 %lu 项，将更改 %lu 项；忽略未知项 %lu 项。未包含的开关保持原值。\n\n%@",
                        (unsigned long)recognized.count,(unsigned long)changed,(unsigned long)unknown,details];
     UIAlertController *preview=[UIAlertController alertControllerWithTitle:@"恢复插件配置" message:message preferredStyle:UIAlertControllerStyleAlert];
@@ -528,9 +560,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf) return;
         if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [strongSelf showConfigurationMessage:@"配置已变化" message:@"开关在预览后发生变化，请重新选择文件并确认。"];
-            });
+            [strongSelf showConfigurationStatus:@"配置已变化，请重新选择文件"];
             return;
         }
         if (plan.changedIdentifiers.count) NMRecentConfigurationUndo=NMConfigurationReversePlan(plan);
@@ -546,14 +576,18 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     [self presentViewController:preview animated:YES completion:nil];
 }
 - (void)confirmResetConfiguration {
-    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    if (![self canStartConfigurationOperation]) return;
     NSMutableDictionary<NSString *,NSNumber *> *defaults=[NSMutableDictionary dictionary];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         if (feature.identifier.length) defaults[feature.identifier]=@(feature.defaultEnabled);
     }
     NMConfigurationPlan *plan=NMConfigurationMakePlan(defaults,[self configurationValuesForIdentifiers:defaults.allKeys]);
     NSUInteger changes=plan.changedIdentifiers.count;
-    NSString *message=[NSString stringWithFormat:@"将 %lu 个开关恢复为默认值。建议先导出配置备份。",(unsigned long)changes];
+    if (!changes) {
+        [self showConfigurationStatus:@"开关已是默认状态"];
+        return;
+    }
+    NSString *message=[NSString stringWithFormat:@"将 %lu 个开关恢复为默认值。\n\n%@",(unsigned long)changes,[self configurationChangesDescription:plan]];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"恢复默认开关" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
@@ -561,9 +595,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf) return;
         if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [strongSelf showConfigurationMessage:@"配置已变化" message:@"开关在确认前发生变化，请重新执行恢复默认。"];
-            });
+            [strongSelf showConfigurationStatus:@"配置已变化，请重新恢复默认"];
             return;
         }
         NSUInteger updated=0;
@@ -580,7 +612,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)confirmUndoConfiguration {
-    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    if (![self canStartConfigurationOperation]) return;
     NMConfigurationPlan *plan=NMRecentConfigurationUndo;
     if (!plan.changedIdentifiers.count) {
         [self showConfigurationMessage:@"没有可撤销的更改" message:@"只能撤销本次运行中最近一次配置导入或恢复默认。"];
@@ -590,8 +622,8 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         [self showConfigurationMessage:@"无法撤销" message:@"相关开关在配置更改后又发生了变化，为避免覆盖新设置，请手动调整。"];
         return;
     }
-    NSString *message=[NSString stringWithFormat:@"将撤销上次配置操作中更改的 %lu 个开关。其他开关保持不变。",
-                       (unsigned long)plan.changedIdentifiers.count];
+    NSString *message=[NSString stringWithFormat:@"将撤销上次配置操作中更改的 %lu 个开关。其他开关保持不变。\n\n%@",
+                       (unsigned long)plan.changedIdentifiers.count,[self configurationChangesDescription:plan]];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"撤销配置更改" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
@@ -600,9 +632,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         if (!strongSelf) return;
         if (plan!=NMRecentConfigurationUndo ||
             NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [strongSelf showConfigurationMessage:@"无法撤销" message:@"相关配置已发生变化，请重新检查。"];
-            });
+            [strongSelf showConfigurationStatus:@"配置已变化，无法撤销"];
             return;
         }
         for (NSString *identifier in plan.changedIdentifiers) {
@@ -618,7 +648,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)exportConfiguration {
-    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    if (![self canStartConfigurationOperation]) return;
     NSMutableDictionary<NSString *,NSNumber *> *features=[NSMutableDictionary dictionary];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         if (feature.identifier.length) features[feature.identifier]=@(NMFeatureIsEnabled(feature));

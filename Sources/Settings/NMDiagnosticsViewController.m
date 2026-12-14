@@ -2,6 +2,7 @@
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
+#import "../Core/NMBuildIdentity.h"
 
 @interface NMDiagnosticsViewController ()
 @property(nonatomic,strong) NMDiagnosticSnapshot *snapshot;
@@ -35,13 +36,18 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return self.snapshot ? 5 : 0;
+    if (section == 0) return self.snapshot ? 7 : 0;
     if (section == 1) return self.classNames.count;
     return self.features.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == 0) return self.snapshot ? @"环境" : @"点击右上角刷新采集运行状态";
+    if (section == 0) {
+        if (!self.snapshot) return @"点击右上角刷新采集运行状态";
+        NSString *time=[NSDateFormatter localizedStringFromDate:self.snapshot.capturedAt
+            dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle];
+        return [NSString stringWithFormat:@"环境 · %@",time ?: @"未知"];
+    }
     if (section == 1) return @"运行时组件";
     return @"功能开关（开启不代表已生效）";
 }
@@ -62,13 +68,15 @@
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [self cellForTableView:tableView];
     if (indexPath.section == 0) {
-        NSArray *titles = @[@"Bundle", @"App", @"Build", @"iOS", @"Device"];
+        NSArray *titles = @[@"Bundle", @"网易云版本", @"网易云构建", @"iOS", @"设备", @"插件构建", @"插件提交"];
         NSArray *values = @[
             self.snapshot.bundleIdentifier ?: @"unknown",
             self.snapshot.appVersion ?: @"unknown",
             self.snapshot.buildVersion ?: @"unknown",
             self.snapshot.systemVersion ?: @"unknown",
-            self.snapshot.deviceModel ?: @"unknown"
+            self.snapshot.deviceModel ?: @"unknown",
+            NM_BUILD_NUMBER,
+            NM_BUILD_COMMIT
         ];
         cell.textLabel.text = titles[indexPath.row];
         cell.detailTextLabel.text = values[indexPath.row];
