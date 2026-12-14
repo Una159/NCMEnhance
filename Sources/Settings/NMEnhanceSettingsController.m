@@ -51,7 +51,8 @@
         self.title=NMFeatureCategoryTitle(self.initialCategory);
     }
     UILabel *emptyState=[UILabel new];
-    emptyState.text=@"没有找到匹配的功能";
+    emptyState.text=@"没有找到匹配的功能\n试试其他关键词";
+    emptyState.numberOfLines=0;
     emptyState.textAlignment=NSTextAlignmentCenter;
     emptyState.textColor=UIColor.secondaryLabelColor;
     emptyState.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -62,7 +63,8 @@
     UISearchController *search=[[UISearchController alloc]initWithSearchResultsController:nil];
     search.obscuresBackgroundDuringPresentation=NO;
     search.searchResultsUpdater=self;
-    search.searchBar.placeholder=@"搜索功能";
+    search.searchBar.placeholder=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
+    search.searchBar.accessibilityLabel=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
     self.settingsSearchController=search;
     self.navigationItem.searchController=search;
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
@@ -200,6 +202,8 @@
         if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"NMCategoryCell"];
         NMSettingsHomeItem *home=NMSettingsHomeItemAt(indexPath.section,indexPath.row);
         cell.textLabel.text=home.title;
+        cell.textLabel.adjustsFontForContentSizeCategory=YES;
+        cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
         if (home.action==NMSettingsHomeActionExperience || home.action==NMSettingsHomeActionInterface) {
             NMFeatureCategory category=home.action==NMSettingsHomeActionExperience ? NMFeatureCategoryExperience : NMFeatureCategoryInterface;
             NSArray<NMFeatureDescriptor *> *features=NMFeaturesInCategory(category);

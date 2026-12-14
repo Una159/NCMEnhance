@@ -41,13 +41,15 @@ int main(void) {
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)]!=nil,@"multi-field search");
         [source applyFeatureCategory:NMFeatureCategoryInterface];
         Check(source.sections.count==0,@"query retained across category change");
-        [source applySearchQuery:@"glass"];
+        [source applySearchQuery:@"界面 glass"];
         Check(source.sections.count==1 && [[source itemAtIndexPath:Path(0,0)].feature.identifier isEqual:@"interface.glass"],@"interface search");
         [source applySearchQuery:@""];
         Check(source.sections.count==2,@"clear search");
         Check([source itemAtIndexPath:Path(99,0)]==nil && [source itemAtIndexPath:Path(0,99)]==nil,@"bounds");
         Check([source itemAtIndexPath:[NSIndexPath indexPathWithIndex:0]]==nil,@"short path");
         [source applyFeatureCategory:NMFeatureCategoryDiagnostics];
+        [source applySearchQuery:@"工程诊断"];
+        Check(source.sections.count==1 && [source sectionAtIndex:0].items.count>1,@"section title search");
         [source applySearchQuery:@"导出 插件 配置"];
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindExportConfiguration,@"configuration export discoverable");
         [source applySearchQuery:@"does-not-exist"];

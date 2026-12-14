@@ -129,7 +129,7 @@
     for(NMSettingsSection *section in self.allSections) {
         NSMutableArray *filteredItems=[NSMutableArray array];
         for(NMSettingsItem *item in section.items) {
-            NSArray<NSString *> *fields=@[item.title ?: @"",item.detail ?: @"",item.feature.identifier ?: @""];
+            NSArray<NSString *> *fields=@[section.title ?: @"",item.title ?: @"",item.detail ?: @"",item.feature.identifier ?: @""];
             if (NMSettingsSearchMatches(terms,fields)) [filteredItems addObject:item];
         }
         if(filteredItems.count) {
