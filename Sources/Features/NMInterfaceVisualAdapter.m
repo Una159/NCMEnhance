@@ -25,7 +25,7 @@ static NSUInteger appliedCount, restoredCount, refreshedCount;
 
 static NSString *NMRole(NSString *name) {
     NSString *value=name.lowercaseString;
-    if([value containsString:@"tab"]) return @"tab";
+    if([value containsString:@"tabbar"]) return @"tab";
     if([value containsString:@"navigation"]) return @"navigation";
     if([value containsString:@"search"]) return @"search";
     if([value containsString:@"playbar"]) return @"playbar";
@@ -42,7 +42,7 @@ static BOOL NMVisualAdapterApproved(UIView *view, NSString **roleOut) {
        !NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)) return NO;
     NSString *name=NSStringFromClass(view.class);
     NSString *role=NMRole(name);
-    if(!role) return NO;
+    if(!role || !NMInterfaceVerificationIsApproved(name,role)) return NO;
     if(roleOut) *roleOut=role;
     return YES;
 }
