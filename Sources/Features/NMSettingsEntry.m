@@ -173,6 +173,13 @@ void NMSettingsEntryAttach(UIViewController *host) {
         UIView *currentView=host.viewIfLoaded;
         NSValue *observedView=objc_getAssociatedObject(host,NMEntryObservedViewKey);
         BOOL rootViewChanged=!observedView || observedView.nonretainedObjectValue != currentView;
+        // A new root hierarchy invalidates the previous native insertion.
+        // Treat successful attachment in the rebuilt hierarchy as a fresh
+        // transition rather than silently inheriting the old success flag.
+        if (rootViewChanged) {
+            objc_setAssociatedObject(host,NMNativeEntryAttachedKey,nil,
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         // A first probe may return no result while the host is still laying out.
         // Retry that incomplete probe on the next appearance, without repeating
         // the more expensive evidence traversal for an unchanged root view.
