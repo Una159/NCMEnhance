@@ -258,10 +258,7 @@
 }
 - (void)featureSwitchChanged:(UISwitch *)sender {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
-    if ([self synchronizePendingQuery]) {
-        sender.on=NMFeatureIsEnabled(feature);
-        return;
-    }
+    if ([self synchronizePendingQuery]) return;
     NMSetFeatureEnabled(feature,sender.on);
     [self refreshVisibleFeatureSwitches];
     if([feature.identifier isEqualToString:@"interface.adaptive_settings"]){[self applyAdaptiveAppearance];[self.tableView reloadData];}
