@@ -48,6 +48,9 @@ jobs:
           echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
+      - name: Embed build identity
+        run: |
+          printf '#ifndef NM_BUILD_IDENTITY_H\n#define NM_BUILD_IDENTITY_H\n#define NM_BUILD_COMMIT @"%s"\n#define NM_BUILD_NUMBER @"%s"\n#endif\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_NUMBER" > Sources/Core/NMBuildIdentity.h
       - name: Build rootless package
         run: make package FINALPACKAGE=1
       - name: Export injectable bundle
@@ -59,6 +62,7 @@ jobs:
           cp "$DYLIB" artifacts/inject/NCMEnhance.dylib
           cp NeteaseCloudMusicTweak.plist artifacts/inject/NCMEnhance.plist
           file artifacts/inject/NCMEnhance.dylib
+          strings artifacts/inject/NCMEnhance.dylib | grep -F "$(git rev-parse HEAD)" >/dev/null
           ldid -e artifacts/inject/NCMEnhance.dylib >/dev/null
       - name: Build isolated NaiWa prototype
         run: make -C experimental/NaiWa package FINALPACKAGE=1

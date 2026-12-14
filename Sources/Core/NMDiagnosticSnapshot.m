@@ -1,4 +1,5 @@
 #import "NMDiagnosticSnapshot.h"
+#import "NMBuildIdentity.h"
 #import "NMDiagnostics.h"
 #import "NMCompatibility.h"
 #import "NMCompatibilityMatrix.h"
@@ -135,6 +136,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
     NMNativeMutationPlan *mutationPlan=NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime());
     return @{
         @"schema": @21,
+        @"plugin": @{@"commit": NM_BUILD_COMMIT, @"build": NM_BUILD_NUMBER},
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
             @"bundleIdentifier": self.bundleIdentifier ?: @"unknown",
@@ -207,6 +209,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 - (NSString *)textReport {
     NSMutableString *text = [NSMutableString string];
     [text appendString:@"NCMEnhance Diagnostic Report\n===========================\n"];
+    [text appendFormat:@"Plugin build: %@ | commit: %@\n", NM_BUILD_NUMBER, NM_BUILD_COMMIT];
     [text appendFormat:@"Bundle: %@\nApp: %@ (%@)\niOS: %@\nDevice: %@\n\n",
      self.bundleIdentifier, self.appVersion, self.buildVersion, self.systemVersion, self.deviceModel];
 
