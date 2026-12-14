@@ -285,15 +285,18 @@
 }
 - (void)featureSwitchChanged:(UISwitch *)sender {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
-    if ([self synchronizePendingQuery]) return;
-    NMSetFeatureEnabled(feature,sender.on);
+    // Reloading search results can reuse or remove the switch; preserve the
+    // user's requested value before synchronizing the pending query.
+    BOOL enabled=sender.on;
+    [self synchronizePendingQuery];
+    NMSetFeatureEnabled(feature,enabled);
     if (self.categoryPage && self.settingsDataSource.enabledOnly) {
         [self.settingsDataSource applyEnabledOnly:YES];
         [self updateEmptyState];
         [self.tableView reloadData];
     } else [self refreshVisibleFeatureSwitches];
     if([feature.identifier isEqualToString:@"interface.adaptive_settings"]){[self applyAdaptiveAppearance];[self.tableView reloadData];}
-    NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(sender.on)});
+    NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(enabled)});
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
@@ -423,7 +426,7 @@
         data=[NSData dataWithContentsOfURL:url options:0 error:&error];
     }
     if (scoped) [url stopAccessingSecurityScopedResource];
-    if (!data || data.length>256*1024) {
+    if (!data || data.length>NMConfigurationMaximumBytes) {
         [self showConfigurationMessage:@"导入失败" message:@"无法读取文件，或文件超过 256 KB。"];
         return;
     }
