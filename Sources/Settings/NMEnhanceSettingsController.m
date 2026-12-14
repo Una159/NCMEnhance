@@ -226,6 +226,17 @@
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    // Results may still reflect the previous query while typing is debounced.
+    // Refresh first instead of activating a row from an obsolete result set.
+    NSString *currentQuery=self.settingsSearchController.searchBar.text ?: @"";
+    if (![self.appliedSearchQuery isEqualToString:currentQuery]) {
+        self.searchGeneration++;
+        self.lastSearchQuery=currentQuery;
+        [self applySettingsQuery:currentQuery];
+        [self updateEmptyState];
+        [tableView reloadData];
+        return;
+    }
     if (!self.categoryPage && !self.showingGlobalSearch) {
         UINavigationController *navigation=self.navigationController;
         if (!navigation || navigation.topViewController!=self || navigation.transitionCoordinator) return;
