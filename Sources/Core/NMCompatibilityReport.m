@@ -39,7 +39,9 @@
 
     NSArray *checks=NMRunSelfChecks();
     NSDictionary *selfCheck=NMSelfCheckSummary(checks);
-    NSUInteger failures=[selfCheck[@"failed"] unsignedIntegerValue];
+    // Only failed checks classified as failures are blocking; informational
+    // misses and warnings are tracked separately in the summary.
+    NSUInteger failures=[selfCheck[@"failures"] unsignedIntegerValue];
     NSUInteger warnings=[selfCheck[@"warnings"] unsignedIntegerValue];
     if(failures) [blocking addObject:[NSString stringWithFormat:@"self-check failures=%lu",(unsigned long)failures]];
     if(warnings) [limited addObject:[NSString stringWithFormat:@"self-check warnings=%lu",(unsigned long)warnings]];
