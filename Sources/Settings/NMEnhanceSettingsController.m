@@ -37,6 +37,7 @@
 @property(nonatomic,copy) NSArray<NMSettingsDataSource *> *globalSearchSources;
 @property(nonatomic,assign) BOOL showingGlobalSearch;
 @property(nonatomic,copy) NSString *appliedSearchQuery;
+@property(nonatomic,assign) NSUInteger configurationImportGeneration;
 @end
 
 @implementation NMEnhanceSettingsController
@@ -414,6 +415,7 @@
 }
 - (void)importConfiguration {
     if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    self.configurationImportGeneration++;
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[UTTypeJSON] asCopy:YES];
     picker.delegate=self;
@@ -423,10 +425,35 @@
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url=urls.firstObject;
     if (!url) return;
+    NSUInteger generation=self.configurationImportGeneration;
     BOOL scoped=[url startAccessingSecurityScopedResource];
-    NSError *error=nil;
-    NSData *data=NMConfigurationReadFile(url,&error);
-    if (scoped) [url stopAccessingSecurityScopedResource];
+    __weak typeof(self) weakSelf=self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSError *error=nil;
+        NSData *data=NMConfigurationReadFile(url,&error);
+        if (scoped) [url stopAccessingSecurityScopedResource];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) strongSelf=weakSelf;
+            if (!strongSelf || generation!=strongSelf.configurationImportGeneration) return;
+            void (^finish)(void)=^{
+                if (generation!=strongSelf.configurationImportGeneration || !strongSelf.view.window ||
+                    (strongSelf.navigationController && strongSelf.navigationController.topViewController!=strongSelf)) return;
+                [strongSelf finishConfigurationImportWithData:data error:error];
+            };
+            id<UIViewControllerTransitionCoordinator> transition=controller.transitionCoordinator;
+            if (controller.isBeingDismissed && transition) {
+                [transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                    finish();
+                }];
+            } else if (strongSelf.presentedViewController==controller) {
+                [controller dismissViewControllerAnimated:YES completion:finish];
+            } else {
+                finish();
+            }
+        });
+    });
+}
+- (void)finishConfigurationImportWithData:(NSData *)data error:(NSError *)error {
     if (!data) {
         [self showConfigurationMessage:@"导入失败" message:error.localizedDescription ?: @"无法读取配置文件。"];
         return;
