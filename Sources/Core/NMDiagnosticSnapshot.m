@@ -90,6 +90,16 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
     return [items copy];
 }
 
+static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *states) {
+    NSMutableArray<NSString *> *active=[NSMutableArray array];
+    for (NSString *key in states) {
+        if (states[key].boolValue) [active addObject:key];
+    }
+    [active sortUsingSelector:@selector(compare:)];
+    NSString *mode=active.count==0 ? @"全关基线" : (active.count==1 ? @"单项开启" : @"多项开启，不能单独归因");
+    return @{@"mode":mode, @"enabled":[active copy], @"total":@(states.count)};
+}
+
 @implementation NMDiagnosticSnapshot
 + (instancetype)capture {
     NMDiagnosticSnapshot *snapshot = [NMDiagnosticSnapshot new];
@@ -149,6 +159,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         },
         @"classes": self.classStates ?: @{},
         @"features": self.featureStates ?: @{},
+        @"featureTestScope": NMFeatureTestScope(self.featureStates),
         @"featureStatus": featureStatus,
         @"experiencePolicy": NMExperienceSurfacePolicySnapshot() ?: @{},
         @"experienceSuppression": NMExperienceSuppressionStatistics() ?: @{},
@@ -244,10 +255,26 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
     [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@\n",visual[@"applied"]?:@0,visual[@"restored"]?:@0,visual[@"refreshed"]?:@0];
     [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 
-    NSDictionary *selfCheck = NMSelfCheckSummary(NMRunSelfChecks());
+    NSDictionary *scope=NMFeatureTestScope(self.featureStates);
+    NSArray *active=scope[@"enabled"];
+    [text appendFormat:@"\n开关快照：%@（%lu/%@）\n",scope[@"mode"],(unsigned long)active.count,scope[@"total"]];
+    if (active.count==1) [text appendFormat:@"单项：%@\n",active.firstObject];
+    NSSet *effects=[NSSet setWithArray:@[@"interface.glass_surface",@"interface.floating_shadow",
+        @"interface.verified_visual_adapter",@"interface.player_softening"]];
+    if ([effects intersectsSet:[NSSet setWithArray:active]] && visual[@"applied"] &&
+        [visual[@"applied"] unsignedIntegerValue]==0) {
+        [text appendString:@"视觉开关已开启，未记录到应用操作；不能据此判断单项效果。\n"];
+    }
+    NSArray<NMSelfCheckResult *> *checks=NMRunSelfChecks();
+    NSDictionary *selfCheck = NMSelfCheckSummary(checks);
     [text appendString:@"\nSelf check\n"];
     [text appendFormat:@"- passed: %@\n- failed: %@\n- warnings: %@\n",
      selfCheck[@"passed"], selfCheck[@"failed"], selfCheck[@"warnings"]];
+    for (NMSelfCheckResult *check in checks) {
+        if (check.passed) continue;
+        [text appendFormat:@"- [%@] %@ (%@)：%@\n",NMSelfCheckSeverityTitle(check.severity),
+         check.title ?: @"未命名",check.identifier ?: @"-",check.detail ?: @"无详细说明"];
+    }
 
     NSDictionary *lifecycle = NMHostLifecycleSummary();
     [text appendString:@"\nHost lifecycle\n"];
