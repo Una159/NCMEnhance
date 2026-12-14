@@ -27,13 +27,17 @@ static const NSUInteger NMEventMaximumCount = 250;
 }
 
 - (NSDictionary *)dictionaryRepresentation {
-    return @{
+    NSDictionary *metadata=self.metadata ?: @{};
+    BOOL valid=[NSJSONSerialization isValidJSONObject:metadata];
+    NSMutableDictionary *result=[@{
         @"date": @([self.date timeIntervalSince1970]),
         @"level": @(self.level),
         @"category": self.category ?: @"",
         @"message": self.message ?: @"",
-        @"metadata": self.metadata ?: @{}
-    };
+        @"metadata": valid ? metadata : @{}
+    } mutableCopy];
+    if (!valid) result[@"metadataOmitted"]=@YES;
+    return [result copy];
 }
 @end
 

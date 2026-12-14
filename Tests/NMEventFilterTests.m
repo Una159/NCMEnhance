@@ -33,6 +33,11 @@ int main(void) {
         Check([report[@"format"] isEqual:@"NCMEnhance.events"] && rows.count==2,@"event export format");
         Check([rows[0][@"metadata"][@"enabled"] boolValue] && [rows[0][@"metadata"][@"count"] intValue]==2,@"metadata included");
         Check([rows[1][@"metadataOmitted"] boolValue] && rows[1][@"metadata"]==nil,@"invalid metadata marked");
+        NSDictionary *safe=[invalid dictionaryRepresentation];
+        Check([NSJSONSerialization isValidJSONObject:safe],@"snapshot event remains JSON serializable");
+        Check([safe[@"metadataOmitted"] boolValue] && [safe[@"metadata"] count]==0,@"snapshot marks omitted metadata");
+        NSDictionary *normal=[detailed dictionaryRepresentation];
+        Check([normal[@"metadata"][@"count"] intValue]==2 && normal[@"metadataOmitted"]==nil,@"snapshot retains valid metadata");
         Check([rows[0][@"message"] isEqual:@"changed"],@"event message retained");
         NSLog(@"Event filter tests passed");
     }

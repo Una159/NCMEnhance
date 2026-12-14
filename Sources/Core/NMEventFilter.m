@@ -23,9 +23,9 @@ NSData *NMExportEvents(NSArray<NMEvent *> *events, NSError **error) {
                                       @"level":@(event.level),
                                       @"category":event.category ?: @"",
                                       @"message":event.message ?: @""} mutableCopy];
-        NSDictionary *metadata=event.metadata ?: @{};
-        if ([NSJSONSerialization isValidJSONObject:metadata]) item[@"metadata"]=metadata;
-        else item[@"metadataOmitted"]=@YES;
+        NSDictionary *representation=[event dictionaryRepresentation];
+        if ([representation[@"metadataOmitted"] boolValue]) item[@"metadataOmitted"]=@YES;
+        else item[@"metadata"]=representation[@"metadata"];
         [items addObject:item];
     }
     NSDictionary *report=@{@"format":@"NCMEnhance.events", @"version":@1,
