@@ -6,6 +6,8 @@ NSArray<NMEvent *> *NMFilterEvents(NSArray<NMEvent *> *events, NSString *query, 
     for (NMEvent *event in events) {
         if (level==NMEventFilterLevelWarning && event.level!=NMEventLevelWarning) continue;
         if (level==NMEventFilterLevelError && event.level!=NMEventLevelError) continue;
+        if (level==NMEventFilterLevelInfo && event.level!=NMEventLevelInfo) continue;
+        if (level==NMEventFilterLevelDebug && event.level!=NMEventLevelDebug) continue;
         if (needle.length &&
             [event.category rangeOfString:needle options:NSCaseInsensitiveSearch].location==NSNotFound &&
             [event.message rangeOfString:needle options:NSCaseInsensitiveSearch].location==NSNotFound) continue;

@@ -17,6 +17,10 @@ int main(void) {
         Check([NMFilterEvents(events,@"network",NMEventFilterLevelWarning) isEqual:@[warning]],@"warning exact");
         Check(NMFilterEvents(events,@"missing",NMEventFilterLevelAll).count==0,@"no match");
         Check(NMFilterEvents(@[],@"",NMEventFilterLevelAll).count==0,@"empty input");
+        NMEvent *debug=Event(NMEventLevelDebug,@"settings",@"trace");
+        Check([NMFilterEvents(@[info,debug,error],@"",NMEventFilterLevelInfo) isEqual:@[info]],@"info exact");
+        Check([NMFilterEvents(@[info,debug,error],@"settings",NMEventFilterLevelDebug) isEqual:@[debug]],@"debug and category");
+        Check(NMFilterEvents(@[info,error],@"",NMEventFilterLevelDebug).count==0,@"no debug entries");
         NMEvent *detailed=[[NMEvent alloc] initWithLevel:NMEventLevelWarning category:@"feature"
                                                           message:@"changed" metadata:@{@"enabled":@YES,@"count":@2}];
         NMEvent *invalid=[[NMEvent alloc] initWithLevel:NMEventLevelError category:@"test"

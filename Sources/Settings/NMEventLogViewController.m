@@ -20,7 +20,10 @@
     UIBarButtonItem *share=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
         target:self action:@selector(exportFilteredEvents)];
     share.accessibilityLabel=@"导出当前事件";
-    self.navigationItem.rightBarButtonItems=@[refresh,share];
+    UIBarButtonItem *clear=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemTrash
+        target:self action:@selector(confirmClearEvents)];
+    clear.accessibilityLabel=@"清空事件记录";
+    self.navigationItem.rightBarButtonItems=@[refresh,share,clear];
     self.timeFormatter = [NSDateFormatter new];
     self.timeFormatter.dateFormat = @"HH:mm:ss";
     UISearchController *search=[[UISearchController alloc] initWithSearchResultsController:nil];
@@ -31,7 +34,7 @@
     self.navigationItem.searchController=search;
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
     self.definesPresentationContext=YES;
-    UISegmentedControl *filter=[[UISegmentedControl alloc] initWithItems:@[@"全部",@"警告",@"错误"]];
+    UISegmentedControl *filter=[[UISegmentedControl alloc] initWithItems:@[@"全部",@"警告",@"错误",@"信息",@"调试"]];
     filter.selectedSegmentIndex=0;
     [filter addTarget:self action:@selector(applyEventFilter) forControlEvents:UIControlEventValueChanged];
     UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,52)];
@@ -49,6 +52,18 @@
 - (void)reloadEvents {
     self.allEvents = NMEventRecent(200);
     [self applyEventFilter];
+}
+- (void)confirmClearEvents {
+    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"清空事件记录？"
+        message:@"只清空本次进程中的事件记录，不会删除诊断日志文件。" preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        NMEventClear();
+        [weakSelf reloadEvents];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
     [self applyEventFilter];
