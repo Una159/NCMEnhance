@@ -125,6 +125,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
     }
 
     NSArray *checks = NMRunSelfChecks();
+    NMNativeMutationPlan *mutationPlan=NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime());
     return @{
         @"schema": @21,
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
@@ -160,8 +161,8 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         @"runtimeCompatibilityBaseline": NMRuntimeCompatibilityBaselineSnapshot() ?: @{},
         @"nativeSettingsTransactions": NMNativeSettingsTransactionSummary() ?: @{},
         @"nativeSettingsMutationExecutor": [[NMNativeSettingsMutationExecutor sharedExecutor] diagnosticSnapshot] ?: @{},
-        @"nativeMutationPlan": [NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime()) dictionaryRepresentation] ?: @{},
-        @"nativeInvocationAdapter": [NMNativeInvocationAdapter prepareInvocationForPlan:NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime()) host:nil] ?: @{},
+        @"nativeMutationPlan": [mutationPlan dictionaryRepresentation] ?: @{},
+        @"nativeInvocationAdapter": [NMNativeInvocationAdapter prepareInvocationForPlan:mutationPlan host:nil] ?: @{},
         @"arrowModelConstruction": NMSettingsArrowModelConstructionSnapshot() ?: @{},
         @"arrowActionContract": [NMResolveSettingsActionContract(@"SettingArrowCellModel") dictionaryRepresentation] ?: @{},
         @"deviceSettingsEvidence": [[NMNativeSettingsEvidenceCollector sharedCollector] snapshot] ?: @{},
@@ -209,7 +210,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
     [text appendString:@"\nFeatures\n"];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         [text appendFormat:@"- %@: %@ / %@\n", feature.identifier,
-         NMFeatureIsEnabled(feature) ? @"enabled" : @"disabled",
+         [self.featureStates[feature.identifier] boolValue] ? @"enabled" : @"disabled",
          NMFeatureAvailabilityTitle(feature.availability)];
     }
 
