@@ -7,10 +7,39 @@
 #import "../Core/NMEventStore.h"
 #import "NMNativeSettingsEvidenceCollector.h"
 #import <objc/runtime.h>
+#import <math.h>
 
 static const void *NMFallbackTargetKey=&NMFallbackTargetKey;
 static const void *NMFallbackItemKey=&NMFallbackItemKey;
 static const void *NMNativeEntryAttachedKey=&NMNativeEntryAttachedKey;
+
+// The plugin is presented as a sheet. UIKit's edge-pop gesture only works
+// on pushed pages, so provide the same edge gesture to close the root page.
+@interface NMSettingsNavigationController : UINavigationController <UIGestureRecognizerDelegate>
+@end
+@implementation NMSettingsNavigationController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UIScreenEdgePanGestureRecognizer *edge=[[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(nm_handleRootEdge:)];
+    edge.edges=UIRectEdgeLeft;
+    edge.delegate=self;
+    [self.view addGestureRecognizer:edge];
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
+    if (![gesture isKindOfClass:UIScreenEdgePanGestureRecognizer.class]) return YES;
+    if (self.viewControllers.count!=1 || self.transitionCoordinator || self.presentedViewController) return NO;
+    UIViewController *root=self.viewControllers.firstObject;
+    if (root.navigationItem.searchController.isActive) return NO;
+    CGPoint velocity=[(UIScreenEdgePanGestureRecognizer *)gesture velocityInView:self.view];
+    return velocity.x>0 && fabs(velocity.x)>fabs(velocity.y);
+}
+- (void)nm_handleRootEdge:(UIScreenEdgePanGestureRecognizer *)gesture {
+    if (gesture.state!=UIGestureRecognizerStateEnded || self.viewControllers.count!=1 || self.transitionCoordinator) return;
+    CGPoint movement=[gesture translationInView:self.view];
+    CGPoint velocity=[gesture velocityInView:self.view];
+    if (movement.x>60.0 || velocity.x>500.0) [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
 
 @interface NMSettingsFallbackTarget : NSObject
 @property(nonatomic,weak) UIViewController *host;
@@ -50,7 +79,7 @@ void NMSettingsEntryOpen(UIViewController *host) {
     controller.settingsOriginHost=host;
     // Keep plugin navigation independent of the host's hidden/custom bar.
     UINavigationController *wrapper =
-        [[UINavigationController alloc] initWithRootViewController:controller];
+        [[NMSettingsNavigationController alloc] initWithRootViewController:controller];
     wrapper.modalPresentationStyle = UIModalPresentationPageSheet;
     [wrapper setNavigationBarHidden:NO animated:NO];
     // A standalone modal has no host navigation back button.
