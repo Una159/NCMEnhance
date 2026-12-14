@@ -1,4 +1,5 @@
 #import "NMDiagnosticSnapshot.h"
+#import "NMDiagnostics.h"
 #import "NMCompatibility.h"
 #import "NMCompatibilityMatrix.h"
 #import "NMFeatureRegistry.h"
@@ -282,7 +283,7 @@ NSString *NMDiagnosticWriteSnapshot(NMDiagnosticSnapshot *snapshot, NSError **er
 NSString *NMDiagnosticWriteCombinedReport(NMDiagnosticSnapshot *snapshot, NSError **error) {
     if (!snapshot) snapshot = [NMDiagnosticSnapshot capture];
     NSMutableString *report = [[snapshot textReport] mutableCopy];
-    NSString *log = [NSString stringWithContentsOfFile:NMDiagnosticLogPath() encoding:NSUTF8StringEncoding error:nil];
+    NSString *log = NMDiagnosticReadLog();
     if (log.length) [report appendFormat:@"\nRuntime log\n-----------\n%@", log];
     NSString *path = [NMDiagnosticExportDirectory() stringByAppendingPathComponent:
                       [NSString stringWithFormat:@"NCMEnhance-%@.txt", NMDiagnosticTimestamp()]];
