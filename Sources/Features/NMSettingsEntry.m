@@ -50,13 +50,11 @@ void NMSettingsEntryOpen(UIViewController *host) {
     NMHostLifecycleRecord(host, @"openEnhanceSettings");
     NMEnhanceSettingsController *controller =
         [[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    if (navigation) {
-        [navigation pushViewController:controller animated:YES];
-        return;
-    }
+    // Keep plugin navigation independent of the host's hidden/custom bar.
     UINavigationController *wrapper =
         [[UINavigationController alloc] initWithRootViewController:controller];
     wrapper.modalPresentationStyle = UIModalPresentationPageSheet;
+    [wrapper setNavigationBarHidden:NO animated:NO];
     // A standalone modal has no host navigation back button.
     NMSettingsFallbackTarget *closeTarget=[NMSettingsFallbackTarget new];
     closeTarget.host=controller;
