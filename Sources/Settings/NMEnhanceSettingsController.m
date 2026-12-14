@@ -246,8 +246,22 @@
     NSString *status=NMFeatureStatusText(feature.identifier,NMFeatureIsEnabled(feature),feature.availability);
     return [NSString stringWithFormat:@"%@\n%@",feature.featureDescription ?: @"",status];
 }
+- (BOOL)synchronizePendingQuery {
+    NSString *query=self.settingsSearchController.searchBar.text ?: @"";
+    if ([self.appliedSearchQuery isEqualToString:query]) return NO;
+    self.searchGeneration++;
+    self.lastSearchQuery=query;
+    [self applySettingsQuery:query];
+    [self updateEmptyState];
+    [self.tableView reloadData];
+    return YES;
+}
 - (void)featureSwitchChanged:(UISwitch *)sender {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
+    if ([self synchronizePendingQuery]) {
+        sender.on=NMFeatureIsEnabled(feature);
+        return;
+    }
     NMSetFeatureEnabled(feature,sender.on);
     [self refreshVisibleFeatureSwitches];
     if([feature.identifier isEqualToString:@"interface.adaptive_settings"]){[self applyAdaptiveAppearance];[self.tableView reloadData];}
@@ -255,17 +269,7 @@
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    // Results may still reflect the previous query while typing is debounced.
-    // Refresh first instead of activating a row from an obsolete result set.
-    NSString *currentQuery=self.settingsSearchController.searchBar.text ?: @"";
-    if (![self.appliedSearchQuery isEqualToString:currentQuery]) {
-        self.searchGeneration++;
-        self.lastSearchQuery=currentQuery;
-        [self applySettingsQuery:currentQuery];
-        [self updateEmptyState];
-        [tableView reloadData];
-        return;
-    }
+    if ([self synchronizePendingQuery]) return;
     if (!self.categoryPage && !self.showingGlobalSearch) {
         if (indexPath.section==2) {
             if (indexPath.row==0) [self exportConfiguration];
