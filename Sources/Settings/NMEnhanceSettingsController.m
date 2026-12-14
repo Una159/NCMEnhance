@@ -15,6 +15,7 @@
 #import "NMProjectStatusViewController.h"
 #import "../Core/NMNativeSettingsVerificationReport.h"
 #import "../Core/NMFeatureRegistry.h"
+#import "../Core/NMFeatureStatus.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMEventStore.h"
@@ -228,6 +229,7 @@
     cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
     if(self.adaptiveAppearance){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}else{cell.backgroundColor=UIColor.systemBackgroundColor;cell.textLabel.font=[UIFont systemFontOfSize:17.0];cell.detailTextLabel.font=[UIFont systemFontOfSize:12.0];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
     if(item.kind==NMSettingsItemKindFeature){
+        cell.detailTextLabel.text=[self detailForFeature:item.feature];
         UISwitch *toggle=[cell.accessoryView isKindOfClass:UISwitch.class]?(UISwitch *)cell.accessoryView:[UISwitch new];
         [toggle removeTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
         toggle.on=NMFeatureIsEnabled(item.feature);
@@ -238,9 +240,14 @@
     }else {cell.accessoryView=nil;cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
     return cell;
 }
+- (NSString *)detailForFeature:(NMFeatureDescriptor *)feature {
+    NSString *status=NMFeatureStatusText(feature.identifier,NMFeatureIsEnabled(feature),feature.availability);
+    return [NSString stringWithFormat:@"%@\n%@",feature.featureDescription ?: @"",status];
+}
 - (void)featureSwitchChanged:(UISwitch *)sender {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
     NMSetFeatureEnabled(feature,sender.on);
+    [self refreshVisibleFeatureSwitches];
     if([feature.identifier isEqualToString:@"interface.adaptive_settings"]){[self applyAdaptiveAppearance];[self.tableView reloadData];}
     NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(sender.on)});
 }
@@ -343,6 +350,7 @@
         UITableViewCell *cell=[self.tableView cellForRowAtIndexPath:path];
         if (item.kind!=NMSettingsItemKindFeature || ![cell.accessoryView isKindOfClass:UISwitch.class]) continue;
         ((UISwitch *)cell.accessoryView).on=NMFeatureIsEnabled(item.feature);
+        cell.detailTextLabel.text=[self detailForFeature:item.feature];
     }
 }
 - (void)showConfigurationMessage:(NSString *)title message:(NSString *)message {
