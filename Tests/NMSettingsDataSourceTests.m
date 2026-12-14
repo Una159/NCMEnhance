@@ -66,6 +66,8 @@ int main(void) {
         Check(source.sections.count==1 && [source sectionAtIndex:0].items.count>1,@"section title search");
         [source applySearchQuery:@"导出 插件 配置"];
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindExportConfiguration,@"configuration export discoverable");
+        [source applySearchQuery:@"撤销 配置"];
+        Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindUndoConfiguration,@"configuration undo discoverable");
         [source applySearchQuery:@"does-not-exist"];
         Check(source.sections.count==0,@"no results");
         NSLog(@"Settings data source tests passed");

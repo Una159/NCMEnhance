@@ -380,6 +380,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         case NMSettingsItemKindExportConfiguration:[self exportConfiguration];return;
         case NMSettingsItemKindImportConfiguration:[self importConfiguration];return;
         case NMSettingsItemKindResetConfiguration:[self confirmResetConfiguration];return;
+        case NMSettingsItemKindUndoConfiguration:[self confirmUndoConfiguration];return;
         case NMSettingsItemKindAbout:controller=[[NMProjectStatusViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
     }
     if (controller) {
