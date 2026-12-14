@@ -30,6 +30,8 @@ int main(void) {
         error=nil;
         Require(!NMConfigurationDecode([NSMutableData dataWithLength:NMConfigurationMaximumBytes+1],known,&error),@"reject oversized");
         error=nil;
+        Require(!NMConfigurationEncode(@{},&error) && error.code==NMConfigurationErrorNoKnownFeatures,@"reject empty backup");
+        error=nil;
         Require(!NMConfigurationEncode(@{@"one":@2},&error),@"reject numeric values");
         NSLog(@"Configuration codec tests passed");
     }

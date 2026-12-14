@@ -62,6 +62,10 @@ NMConfigurationImport *NMConfigurationDecode(NSData *data, NSSet<NSString *> *kn
 }
 
 NSData *NMConfigurationEncode(NSDictionary<NSString *,NSNumber *> *features, NSError **error) {
+    if (![features isKindOfClass:NSDictionary.class] || !features.count) {
+        NMConfigurationFail(error,NMConfigurationErrorNoKnownFeatures,@"没有可导出的功能开关。");
+        return nil;
+    }
     for (id key in features) {
         if (![key isKindOfClass:NSString.class] || !NMConfigurationBoolean(features[key])) {
             NMConfigurationFail(error,NMConfigurationErrorInvalidFeatures,@"开关值必须为 true 或 false。");
