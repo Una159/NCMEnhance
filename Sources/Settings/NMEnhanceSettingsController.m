@@ -86,24 +86,23 @@
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    BOOL needsReload=NO;
     BOOL appearance=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
     if (appearance!=self.adaptiveAppearance) {
         [self applyAdaptiveAppearance];
-        [self.tableView reloadData];
-    } else {
-        [self refreshVisibleFeatureSwitches];
+        needsReload=YES;
     }
-    if (!self.categoryPage && !self.showingGlobalSearch) [self.tableView reloadData];
-    // A debounced search can be skipped while the page is offscreen.
-    // Reconcile the displayed data when it becomes visible again.
+    if (!self.categoryPage && !self.showingGlobalSearch) needsReload=YES;
     NSString *query=self.settingsSearchController.searchBar.text ?: @"";
     if (![self.appliedSearchQuery isEqualToString:query]) {
         self.searchGeneration++;
         self.lastSearchQuery=query;
         [self applySettingsQuery:query];
         [self updateEmptyState];
-        [self.tableView reloadData];
+        needsReload=YES;
     }
+    if (needsReload) [self.tableView reloadData];
+    else [self refreshVisibleFeatureSwitches];
 }
 - (void)applyAdaptiveAppearance {
     BOOL enabled=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
