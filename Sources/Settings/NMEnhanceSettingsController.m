@@ -100,9 +100,18 @@
     NSString *query=searchController.searchBar.text?:@"";
     if([self.lastSearchQuery isEqualToString:query])return;
     self.lastSearchQuery=query;
-    [self.settingsDataSource applySearchQuery:query];
-    [self updateEmptyState];
-    [self.tableView reloadData];
+    // Coalesce rapid typing into one table update. A stale queued update
+    // must never replace the user's latest query or refresh a dismissed page.
+    __weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf=weakSelf;
+        if (!strongSelf || !strongSelf.isViewLoaded ||
+            ![strongSelf.lastSearchQuery isEqualToString:query]) return;
+        [strongSelf.settingsDataSource applySearchQuery:query];
+        [strongSelf updateEmptyState];
+        [strongSelf.tableView reloadData];
+    });
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return self.settingsDataSource.sections.count;}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return [self.settingsDataSource sectionAtIndex:section].items.count;}
