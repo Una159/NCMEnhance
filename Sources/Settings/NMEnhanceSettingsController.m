@@ -300,9 +300,14 @@
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if ([self synchronizePendingQuery]) return;
-    if (!self.categoryPage && !self.showingGlobalSearch) {
-        NMSettingsHomeItem *home=NMSettingsHomeItemAt(indexPath.section,indexPath.row);
+    // Resolve the tapped row before applying pending search text. A reload can
+    // reorder or remove rows, so the old index path must not be reused.
+    BOOL homeWasVisible=!self.categoryPage && !self.showingGlobalSearch;
+    NMSettingsHomeItem *selectedHome=homeWasVisible ? NMSettingsHomeItemAt(indexPath.section,indexPath.row) : nil;
+    NMSettingsItem *selectedItem=homeWasVisible ? nil : [self visibleItemAtIndexPath:indexPath];
+    [self synchronizePendingQuery];
+    if (homeWasVisible) {
+        NMSettingsHomeItem *home=selectedHome;
         if (!home) return;
         if (home.action==NMSettingsHomeActionExport) { [self exportConfiguration]; return; }
         if (home.action==NMSettingsHomeActionImport) { [self importConfiguration]; return; }
@@ -317,7 +322,8 @@
         [navigation pushViewController:child animated:YES];
         return;
     }
-    NMSettingsItem *item=[self visibleItemAtIndexPath:indexPath];
+    NMSettingsItem *item=selectedItem;
+    if (!item) return;
     UIViewController *controller=nil;
     switch(item.kind){
         case NMSettingsItemKindFeature:return;
