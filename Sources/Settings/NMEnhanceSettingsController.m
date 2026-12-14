@@ -257,6 +257,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         if (!strongSelf || !strongSelf.isViewLoaded ||
             !strongSelf.view.window || strongSelf.searchGeneration!=generation ||
             ![strongSelf.lastSearchQuery isEqualToString:query]) return;
+        if ([strongSelf.appliedSearchQuery isEqualToString:query]) return;
         [strongSelf applySettingsQuery:query];
         [strongSelf updateEmptyState];
         [strongSelf.tableView reloadData];
@@ -314,7 +315,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable || toggle.on;
         toggle.accessibilityIdentifier=item.feature.identifier;
         toggle.accessibilityLabel=item.feature.title;
-        toggle.accessibilityHint=[self detailForFeature:item.feature];
+        toggle.accessibilityHint=cell.detailTextLabel.text;
         [toggle addTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
     }else {cell.accessoryView=nil;cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
@@ -339,14 +340,21 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     // Reloading search results can reuse or remove the switch; preserve the
     // user's requested value before synchronizing the pending query.
     BOOL enabled=sender.on;
-    [self synchronizePendingQuery];
     NMSetFeatureEnabled(feature,enabled);
-    if (self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll) {
-        [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
-        [self updateEmptyState];
-        [self.tableView reloadData];
-    } else [self refreshVisibleFeatureSwitches];
-    if([feature.identifier isEqualToString:@"interface.adaptive_settings"]){[self applyAdaptiveAppearance];[self.tableView reloadData];}
+    BOOL appearanceChanged=[feature.identifier isEqualToString:@"interface.adaptive_settings"];
+    if (appearanceChanged) [self applyAdaptiveAppearance];
+    BOOL filtered=self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll;
+    // Apply the new preference before building pending search results.
+    // Synchronization already refreshes the table when the query changed.
+    if (filtered) [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
+    if (![self synchronizePendingQuery]) {
+        if (filtered || appearanceChanged) {
+            [self updateEmptyState];
+            [self.tableView reloadData];
+        } else {
+            [self refreshVisibleFeatureSwitches];
+        }
+    }
     NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(enabled)});
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -448,8 +456,9 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         UISwitch *toggle=(UISwitch *)cell.accessoryView;
         toggle.on=NMFeatureIsEnabled(item.feature);
         toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable || toggle.on;
-        toggle.accessibilityHint=[self detailForFeature:item.feature];
-        cell.detailTextLabel.text=[self detailForFeature:item.feature];
+        NSString *detail=[self detailForFeature:item.feature];
+        toggle.accessibilityHint=detail;
+        cell.detailTextLabel.text=detail;
     }
 }
 - (void)showConfigurationStatus:(NSString *)message {
