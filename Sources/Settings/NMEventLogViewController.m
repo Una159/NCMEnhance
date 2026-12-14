@@ -14,10 +14,12 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"事件记录";
-    self.navigationItem.rightBarButtonItem =
-        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
-                                                     target:self
-                                                     action:@selector(reloadEvents)];
+    UIBarButtonItem *refresh=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
+        target:self action:@selector(reloadEvents)];
+    UIBarButtonItem *share=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+        target:self action:@selector(exportFilteredEvents)];
+    share.accessibilityLabel=@"导出当前事件";
+    self.navigationItem.rightBarButtonItems=@[refresh,share];
     self.timeFormatter = [NSDateFormatter new];
     self.timeFormatter.dateFormat = @"HH:mm:ss";
     UISearchController *search=[[UISearchController alloc] initWithSearchResultsController:nil];
@@ -69,6 +71,46 @@
                           (unsigned long)matches.count,(unsigned long)self.allEvents.count,
                           (unsigned long)warnings,(unsigned long)errors];
     [self.tableView reloadData];
+}
+- (void)exportFilteredEvents {
+    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    if (!self.events.count) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"没有可导出的事件"
+            message:@"当前筛选结果为空。" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    NSMutableArray *items=[NSMutableArray arrayWithCapacity:self.events.count];
+    for (NMEvent *event in self.events) {
+        [items addObject:@{@"time":@([event.date timeIntervalSince1970]),
+                           @"level":@(event.level),
+                           @"category":event.category ?: @"",
+                           @"message":event.message ?: @""}];
+    }
+    NSDictionary *report=@{@"format":@"NCMEnhance.events", @"version":@1,
+                            @"exportedAt":@([[NSDate date] timeIntervalSince1970]),
+                            @"events":items};
+    NSError *error=nil;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:&error];
+    NSString *name=[NSString stringWithFormat:@"NCMEnhance-events-%@.json",NSUUID.UUID.UUIDString];
+    NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    if (!data || ![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败"
+            message:error.localizedDescription ?: @"无法生成事件文件" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    UIActivityViewController *activity=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    if (activity.popoverPresentationController) {
+        activity.popoverPresentationController.sourceView=self.view;
+        activity.popoverPresentationController.sourceRect=self.view.bounds;
+    }
+    activity.completionWithItemsHandler=^(UIActivityType type,BOOL completed,NSArray *returnedItems,NSError *activityError) {
+        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    };
+    [self presentViewController:activity animated:YES completion:nil];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
