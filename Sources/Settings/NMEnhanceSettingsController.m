@@ -233,8 +233,10 @@
         UISwitch *toggle=[cell.accessoryView isKindOfClass:UISwitch.class]?(UISwitch *)cell.accessoryView:[UISwitch new];
         [toggle removeTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
         toggle.on=NMFeatureIsEnabled(item.feature);
-        toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable;
+        toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable || toggle.on;
         toggle.accessibilityIdentifier=item.feature.identifier;
+        toggle.accessibilityLabel=item.feature.title;
+        toggle.accessibilityHint=[self detailForFeature:item.feature];
         [toggle addTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
     }else {cell.accessoryView=nil;cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
@@ -349,7 +351,10 @@
         NMSettingsItem *item=[self visibleItemAtIndexPath:path];
         UITableViewCell *cell=[self.tableView cellForRowAtIndexPath:path];
         if (item.kind!=NMSettingsItemKindFeature || ![cell.accessoryView isKindOfClass:UISwitch.class]) continue;
-        ((UISwitch *)cell.accessoryView).on=NMFeatureIsEnabled(item.feature);
+        UISwitch *toggle=(UISwitch *)cell.accessoryView;
+        toggle.on=NMFeatureIsEnabled(item.feature);
+        toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable || toggle.on;
+        toggle.accessibilityHint=[self detailForFeature:item.feature];
         cell.detailTextLabel.text=[self detailForFeature:item.feature];
     }
 }
