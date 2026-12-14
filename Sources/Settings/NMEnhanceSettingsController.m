@@ -71,6 +71,19 @@
     [self updateEmptyState];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
 }
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    // A debounced search can be skipped while the page is offscreen.
+    // Reconcile the displayed data when it becomes visible again.
+    NSString *query=self.settingsSearchController.searchBar.text ?: @"";
+    if (![self.settingsDataSource.query isEqualToString:query]) {
+        self.searchGeneration++;
+        self.lastSearchQuery=query;
+        [self.settingsDataSource applySearchQuery:query];
+        [self updateEmptyState];
+        [self.tableView reloadData];
+    }
+}
 - (void)applyAdaptiveAppearance {
     BOOL enabled=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
     self.adaptiveAppearance=enabled;
