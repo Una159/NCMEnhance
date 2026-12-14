@@ -24,6 +24,7 @@
 @property(nonatomic,strong) UISearchController *settingsSearchController;
 @property(nonatomic,strong) UISegmentedControl *categoryControl;
 @property(nonatomic,copy) NSString *lastSearchQuery;
+@property(nonatomic,assign) NSUInteger searchGeneration;
 @property(nonatomic,assign) BOOL adaptiveAppearance;
 @property(nonatomic,strong) UILabel *emptyStateLabel;
 @end
@@ -91,6 +92,7 @@
     self.tableView.backgroundView=hasItems ? nil : self.emptyStateLabel;
 }
 - (void)categoryChanged:(UISegmentedControl *)sender {
+    self.searchGeneration++; // Invalidate queued search refreshes.
     NMFeatureCategory category=(NMFeatureCategory)MAX(0, sender.selectedSegmentIndex);
     if (category==self.settingsDataSource.selectedCategory) return;
     [self.settingsDataSource applyFeatureCategory:category];
@@ -107,6 +109,7 @@
     NSString *query=searchController.searchBar.text?:@"";
     if([self.lastSearchQuery isEqualToString:query])return;
     self.lastSearchQuery=query;
+    NSUInteger generation=++self.searchGeneration;
     // Coalesce rapid typing into one table update. A stale queued update
     // must never replace the user's latest query or refresh a dismissed page.
     __weak typeof(self) weakSelf=self;
@@ -114,6 +117,7 @@
                    dispatch_get_main_queue(), ^{
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf || !strongSelf.isViewLoaded ||
+            !strongSelf.view.window || strongSelf.searchGeneration!=generation ||
             ![strongSelf.lastSearchQuery isEqualToString:query]) return;
         [strongSelf.settingsDataSource applySearchQuery:query];
         [strongSelf updateEmptyState];
