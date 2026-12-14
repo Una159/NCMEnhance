@@ -276,6 +276,7 @@
         case NMSettingsItemKindEventLog:controller=[[NMEventLogViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
         case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;
+        case NMSettingsItemKindExportConfiguration:[self exportConfiguration];return;
         case NMSettingsItemKindAbout:controller=[[NMProjectStatusViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
     }
     if (controller) {
@@ -286,6 +287,38 @@
         controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
         [navigation pushViewController:controller animated:YES];
     }
+}
+- (void)exportConfiguration {
+    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    NSMutableDictionary<NSString *,NSNumber *> *features=[NSMutableDictionary dictionary];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+        if (feature.identifier.length) features[feature.identifier]=@(NMFeatureIsEnabled(feature));
+    }
+    NSDictionary *configuration=@{@"format":@"NCMEnhance.settings", @"version":@1,
+                                   @"features":features};
+    NSError *error=nil;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:configuration
+                                                 options:NSJSONWritingPrettyPrinted
+                                                   error:&error];
+    NSString *fileName=[NSString stringWithFormat:@"NCMEnhance-settings-%@.json",NSUUID.UUID.UUIDString];
+    NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:fileName]];
+    if (!data || ![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败"
+            message:error.localizedDescription ?: @"无法生成配置文件"
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    UIActivityViewController *activity=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    if (activity.popoverPresentationController) {
+        activity.popoverPresentationController.sourceView=self.view;
+        activity.popoverPresentationController.sourceRect=self.view.bounds;
+    }
+    activity.completionWithItemsHandler=^(UIActivityType type, BOOL completed, NSArray *items, NSError *activityError) {
+        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    };
+    [self presentViewController:activity animated:YES completion:nil];
 }
 - (void)exportDiagnostic:(BOOL)combined {
     if (self.presentedViewController || self.navigationController.transitionCoordinator) return;

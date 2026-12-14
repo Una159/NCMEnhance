@@ -16,6 +16,7 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindEventLog,
     NMSettingsItemKindExportJSON,
     NMSettingsItemKindExportReport,
+    NMSettingsItemKindExportConfiguration,
     NMSettingsItemKindAbout,
 };
 
