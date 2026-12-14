@@ -1,5 +1,6 @@
 #import "NMSettingsDataSource.h"
 #import <UIKit/UIKit.h>
+#import "../Core/NMSettingsSearch.h"
 
 @interface NMSettingsItem ()
 @property(nonatomic,assign,readwrite) NMSettingsItemKind kind;
@@ -119,8 +120,8 @@
 
 - (void)applySearchQuery:(NSString *)query {
     self.query=[query copy] ?: @"";
-    NSString *needle=[self.query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if(!needle.length) {
+    NSArray<NSString *> *terms=NMSettingsSearchTerms(self.query);
+    if(!terms.count) {
         self.sections=self.allSections;
         return;
     }
@@ -129,11 +130,8 @@
     for(NMSettingsSection *section in self.allSections) {
         NSMutableArray *filteredItems=[NSMutableArray array];
         for(NMSettingsItem *item in section.items) {
-            BOOL titleMatch=[item.title rangeOfString:needle options:NSCaseInsensitiveSearch].location!=NSNotFound;
-            BOOL detailMatch=[item.detail rangeOfString:needle options:NSCaseInsensitiveSearch].location!=NSNotFound;
-            BOOL identifierMatch=item.feature &&
-                [item.feature.identifier rangeOfString:needle options:NSCaseInsensitiveSearch].location!=NSNotFound;
-            if(titleMatch || detailMatch || identifierMatch)[filteredItems addObject:item];
+            NSArray<NSString *> *fields=@[item.title ?: @"",item.detail ?: @"",item.feature.identifier ?: @""];
+            if (NMSettingsSearchMatches(terms,fields)) [filteredItems addObject:item];
         }
         if(filteredItems.count) {
             NMSettingsSection *filtered=[[NMSettingsSection alloc]

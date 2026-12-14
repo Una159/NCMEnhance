@@ -46,6 +46,11 @@ jobs:
             Sources/Core/NMEventStore.m Sources/Core/NMDiagnostics.m Tests/NMEventFilterTests.m \
             -o "$RUNNER_TEMP/event-filter-tests"
           "$RUNNER_TEMP/event-filter-tests"
+      - name: Test settings search
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMSettingsSearch.m \
+            Tests/NMSettingsSearchTests.m -o "$RUNNER_TEMP/settings-search-tests"
+          "$RUNNER_TEMP/settings-search-tests"
       - name: Install build dependencies
         run: |
           brew install ldid xz make
