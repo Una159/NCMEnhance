@@ -13,3 +13,21 @@ NSArray<NMEvent *> *NMFilterEvents(NSArray<NMEvent *> *events, NSString *query, 
     }
     return [result copy];
 }
+
+NSData *NMExportEvents(NSArray<NMEvent *> *events, NSError **error) {
+    NSMutableArray *items=[NSMutableArray arrayWithCapacity:events.count];
+    for (NMEvent *event in events) {
+        NSMutableDictionary *item=[@{@"time":@([event.date timeIntervalSince1970]),
+                                      @"level":@(event.level),
+                                      @"category":event.category ?: @"",
+                                      @"message":event.message ?: @""} mutableCopy];
+        NSDictionary *metadata=event.metadata ?: @{};
+        if ([NSJSONSerialization isValidJSONObject:metadata]) item[@"metadata"]=metadata;
+        else item[@"metadataOmitted"]=@YES;
+        [items addObject:item];
+    }
+    NSDictionary *report=@{@"format":@"NCMEnhance.events", @"version":@1,
+                           @"exportedAt":@([[NSDate date] timeIntervalSince1970]),
+                           @"events":items};
+    return [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:error];
+}

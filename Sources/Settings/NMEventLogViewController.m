@@ -75,18 +75,8 @@
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
-    NSMutableArray *items=[NSMutableArray arrayWithCapacity:self.events.count];
-    for (NMEvent *event in self.events) {
-        [items addObject:@{@"time":@([event.date timeIntervalSince1970]),
-                           @"level":@(event.level),
-                           @"category":event.category ?: @"",
-                           @"message":event.message ?: @""}];
-    }
-    NSDictionary *report=@{@"format":@"NCMEnhance.events", @"version":@1,
-                            @"exportedAt":@([[NSDate date] timeIntervalSince1970]),
-                            @"events":items};
     NSError *error=nil;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:&error];
+    NSData *data=NMExportEvents(self.events,&error);
     NSString *name=[NSString stringWithFormat:@"NCMEnhance-events-%@.json",NSUUID.UUID.UUIDString];
     NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     if (!data || ![data writeToURL:url options:NSDataWritingAtomic error:&error]) {

@@ -17,6 +17,19 @@ int main(void) {
         Check([NMFilterEvents(events,@"network",NMEventFilterLevelWarning) isEqual:@[warning]],@"warning exact");
         Check(NMFilterEvents(events,@"missing",NMEventFilterLevelAll).count==0,@"no match");
         Check(NMFilterEvents(@[],@"",NMEventFilterLevelAll).count==0,@"empty input");
+        NMEvent *detailed=[[NMEvent alloc] initWithLevel:NMEventLevelWarning category:@"feature"
+                                                          message:@"changed" metadata:@{@"enabled":@YES,@"count":@2}];
+        NMEvent *invalid=[[NMEvent alloc] initWithLevel:NMEventLevelError category:@"test"
+                                                         message:@"invalid" metadata:@{@"value":[NSDate date]}];
+        NSError *errorOut=nil;
+        NSData *exported=NMExportEvents(@[detailed,invalid],&errorOut);
+        Check(exported!=nil && errorOut==nil,@"event export succeeds");
+        NSDictionary *report=[NSJSONSerialization JSONObjectWithData:exported options:0 error:nil];
+        NSArray *rows=report[@"events"];
+        Check([report[@"format"] isEqual:@"NCMEnhance.events"] && rows.count==2,@"event export format");
+        Check([rows[0][@"metadata"][@"enabled"] boolValue] && [rows[0][@"metadata"][@"count"] intValue]==2,@"metadata included");
+        Check([rows[1][@"metadataOmitted"] boolValue] && rows[1][@"metadata"]==nil,@"invalid metadata marked");
+        Check([rows[0][@"message"] isEqual:@"changed"],@"event message retained");
         NSLog(@"Event filter tests passed");
     }
     return 0;
