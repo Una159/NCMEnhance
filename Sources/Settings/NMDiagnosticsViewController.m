@@ -1,6 +1,7 @@
 #import "NMDiagnosticsViewController.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMFeatureRegistry.h"
+#import "../Core/NMFeatureStatus.h"
 
 @interface NMDiagnosticsViewController ()
 @property(nonatomic,strong) NMDiagnosticSnapshot *snapshot;
@@ -40,7 +41,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 0) return self.snapshot ? @"环境" : @"点击右上角刷新采集运行状态";
     if (section == 1) return @"运行时组件";
-    return @"功能";
+    return @"功能开关（开启不代表已生效）";
 }
 
 - (UITableViewCell *)cellForTableView:(UITableView *)tableView {
@@ -79,10 +80,8 @@
 
     NMFeatureDescriptor *feature = self.features[indexPath.row];
     cell.textLabel.text = feature.title;
-    NSString *enabled = NMFeatureIsEnabled(feature) ? @"开启" : @"关闭";
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@",
-                                 enabled,
-                                 NMFeatureAvailabilityTitle(feature.availability)];
+    BOOL enabled=self.snapshot ? [self.snapshot.featureStates[feature.identifier] boolValue] : NMFeatureIsEnabled(feature);
+    cell.detailTextLabel.text=NMFeatureStatusText(feature.identifier,enabled,feature.availability);
     return cell;
 }
 @end

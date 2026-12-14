@@ -3,6 +3,7 @@
 #import "NMCompatibility.h"
 #import "NMCompatibilityMatrix.h"
 #import "NMFeatureRegistry.h"
+#import "NMFeatureStatus.h"
 #import "NMRuntimeIntrospection.h"
 #import "NMEventStore.h"
 #import "NMExperienceSurfacePolicy.h"
@@ -126,6 +127,11 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
     }
 
     NSArray *checks = NMRunSelfChecks();
+    NSMutableDictionary *featureStatus=[NSMutableDictionary dictionary];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+        BOOL enabled=[self.featureStates[feature.identifier] boolValue];
+        featureStatus[feature.identifier]=NMFeatureStatusText(feature.identifier,enabled,feature.availability);
+    }
     NMNativeMutationPlan *mutationPlan=NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime());
     return @{
         @"schema": @21,
@@ -141,6 +147,7 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
         },
         @"classes": self.classStates ?: @{},
         @"features": self.featureStates ?: @{},
+        @"featureStatus": featureStatus,
         @"experiencePolicy": NMExperienceSurfacePolicySnapshot() ?: @{},
         @"experienceSuppression": NMExperienceSuppressionStatistics() ?: @{},
         @"experienceSuppressionEngine": [[NMExperienceSuppressionEngine sharedEngine] snapshot] ?: @{},
@@ -210,9 +217,10 @@ static NSArray<NSDictionary *> *NMBridgeEvidenceSnapshot(NSUInteger limit) {
 
     [text appendString:@"\nFeatures\n"];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        [text appendFormat:@"- %@: %@ / %@\n", feature.identifier,
-         [self.featureStates[feature.identifier] boolValue] ? @"enabled" : @"disabled",
-         NMFeatureAvailabilityTitle(feature.availability)];
+        BOOL enabled=[self.featureStates[feature.identifier] boolValue];
+        [text appendFormat:@"- %@: %@ / %@ · %@\n",feature.identifier,
+         enabled ? @"enabled" : @"disabled", NMFeatureAvailabilityTitle(feature.availability),
+         NMFeatureStatusText(feature.identifier,enabled,feature.availability)];
     }
 
     [text appendString:@"\nCompatibility\n"];
