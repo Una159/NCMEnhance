@@ -424,16 +424,11 @@
     NSURL *url=urls.firstObject;
     if (!url) return;
     BOOL scoped=[url startAccessingSecurityScopedResource];
-    NSNumber *size=nil;
     NSError *error=nil;
-    BOOL sizeAvailable=[url getResourceValue:&size forKey:NSURLFileSizeKey error:&error];
-    NSData *data=nil;
-    if (sizeAvailable && size && size.unsignedLongLongValue<=NMConfigurationMaximumBytes) {
-        data=[NSData dataWithContentsOfURL:url options:0 error:&error];
-    }
+    NSData *data=NMConfigurationReadFile(url,&error);
     if (scoped) [url stopAccessingSecurityScopedResource];
-    if (!data || data.length>NMConfigurationMaximumBytes) {
-        [self showConfigurationMessage:@"导入失败" message:@"无法读取文件，或文件超过 256 KB。"];
+    if (!data) {
+        [self showConfigurationMessage:@"导入失败" message:error.localizedDescription ?: @"无法读取配置文件。"];
         return;
     }
     NSMutableSet<NSString *> *known=[NSMutableSet set];

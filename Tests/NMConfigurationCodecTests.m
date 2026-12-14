@@ -40,6 +40,24 @@ int main(void) {
         NSData *partialExport=NMConfigurationEncode(@{@"one":@NO},&error);
         NMConfigurationImport *partialRoundTrip=NMConfigurationDecode(partialExport,known,&error);
         Require(partialRoundTrip.features.count==1 && partialRoundTrip.features[@"two"]==nil,@"partial backup preserves omitted keys");
+        NSURL *fileURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+        NSData *fixture=JSON(@"{\"format\":\"NCMEnhance.settings\",\"version\":1,\"features\":{\"one\":true}}");
+        Require([fixture writeToURL:fileURL options:NSDataWritingAtomic error:nil],@"write file fixture");
+        error=nil;
+        Require([NMConfigurationReadFile(fileURL,&error) isEqual:fixture] && error==nil,@"read bounded backup");
+        NSData *maximum=[NSMutableData dataWithLength:NMConfigurationMaximumBytes];
+        Require([maximum writeToURL:fileURL options:NSDataWritingAtomic error:nil],@"write maximum file");
+        error=nil;
+        Require(NMConfigurationReadFile(fileURL,&error).length==NMConfigurationMaximumBytes,@"accept exact size limit");
+        NSData *oversized=[NSMutableData dataWithLength:NMConfigurationMaximumBytes+1];
+        Require([oversized writeToURL:fileURL options:NSDataWritingAtomic error:nil],@"write oversized file");
+        error=nil;
+        Require(!NMConfigurationReadFile(fileURL,&error) && error.code==NMConfigurationErrorInvalidData,@"reject oversized file");
+        [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
+        error=nil;
+        Require(!NMConfigurationReadFile(fileURL,&error) && error!=nil,@"report missing file");
+        error=nil;
+        Require(!NMConfigurationReadFile([NSURL URLWithString:@"https://example.com/file.json"],&error) && error!=nil,@"reject non-file URL");
         NSLog(@"Configuration codec tests passed");
     }
     return 0;

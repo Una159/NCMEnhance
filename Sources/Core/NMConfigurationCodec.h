@@ -17,6 +17,10 @@ typedef NS_ENUM(NSInteger, NMConfigurationErrorCode) {
 @property(nonatomic,copy,readonly) NSArray<NSString *> *unknownIdentifiers;
 @end
 
+// Reads at most the size limit plus one byte before accepting a local backup.
+FOUNDATION_EXPORT NSData * _Nullable
+NMConfigurationReadFile(NSURL *url, NSError **error);
+
 // Values must be JSON booleans. Unknown identifiers are reported but never applied.
 FOUNDATION_EXPORT NMConfigurationImport * _Nullable
 NMConfigurationDecode(NSData *data, NSSet<NSString *> *knownIdentifiers, NSError **error);

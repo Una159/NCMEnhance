@@ -16,6 +16,28 @@ static void NMConfigurationFail(NSError **error, NMConfigurationErrorCode code, 
                                      userInfo:@{NSLocalizedDescriptionKey:message}];
 }
 
+NSData *NMConfigurationReadFile(NSURL *url, NSError **error) {
+    if (!url.isFileURL) {
+        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"请选择本地配置文件。");
+        return nil;
+    }
+    NSFileHandle *handle=[NSFileHandle fileHandleForReadingFromURL:url error:error];
+    if (!handle) return nil;
+    NSData *data=nil;
+    @try {
+        data=[handle readDataOfLength:NMConfigurationMaximumBytes+1];
+    } @catch (NSException *exception) {
+        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"无法读取配置文件。");
+    } @finally {
+        [handle closeFile];
+    }
+    if (data.length>NMConfigurationMaximumBytes) {
+        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"文件超过 256 KB。");
+        return nil;
+    }
+    return data;
+}
+
 static BOOL NMConfigurationBoolean(id value) {
     return [value isKindOfClass:NSNumber.class] &&
            CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID();
