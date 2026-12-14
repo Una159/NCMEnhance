@@ -32,7 +32,9 @@ static NSSet<NSString *> *NMSuppressedPopupClasses(void) {
 
 void NMPopupSuppressionHandleView(UIView *view) {
     if (!view || !NMPreferenceBool(NMPreferencePopupSuppression, YES)) return;
-    if ([[NMExperienceSuppressionEngine sharedEngine] suppressKnownAdView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseWindowAttach]) {
+    NMExperienceSuppressionEngine *engine=[NMExperienceSuppressionEngine sharedEngine];
+    BOOL wasSuppressed=[engine isSuppressedView:view];
+    if ([engine suppressKnownAdView:view module:@"popup_suppression" allowlist:NMSuppressedPopupClasses() phase:NMSuppressionLifecyclePhaseWindowAttach] && !wasSuppressed) {
         NMDiagnosticLog(@"nuisance popup lifecycle suppression class=%@", NSStringFromClass(view.class));
     }
 }
