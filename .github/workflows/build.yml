@@ -40,6 +40,12 @@ jobs:
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMFeatureStatus.m \
             Tests/NMFeatureStatusTests.m -o "$RUNNER_TEMP/feature-status-tests"
           "$RUNNER_TEMP/feature-status-tests"
+      - name: Test event filtering
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMEventFilter.m \
+            Sources/Core/NMEventStore.m Sources/Core/NMDiagnostics.m Tests/NMEventFilterTests.m \
+            -o "$RUNNER_TEMP/event-filter-tests"
+          "$RUNNER_TEMP/event-filter-tests"
       - name: Install build dependencies
         run: |
           brew install ldid xz make

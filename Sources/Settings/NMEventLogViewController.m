@@ -1,5 +1,6 @@
 #import "NMEventLogViewController.h"
 #import "../Core/NMEventStore.h"
+#import "../Core/NMEventFilter.h"
 
 @interface NMEventLogViewController () <UISearchResultsUpdating>
 @property(nonatomic,copy) NSArray<NMEvent *> *events;
@@ -53,18 +54,11 @@
     [self applyEventFilter];
 }
 - (void)applyEventFilter {
-    NSString *query=[self.eventSearch.searchBar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
-    NSInteger level=self.levelFilter.selectedSegmentIndex;
-    NSMutableArray<NMEvent *> *matches=[NSMutableArray array];
+    NSArray<NMEvent *> *matches=NMFilterEvents(self.allEvents,self.eventSearch.searchBar.text,(NMEventFilterLevel)self.levelFilter.selectedSegmentIndex);
     NSUInteger warnings=0, errors=0;
     for (NMEvent *event in self.allEvents) {
         if (event.level==NMEventLevelWarning) warnings++;
         if (event.level==NMEventLevelError) errors++;
-        if (level==1 && event.level!=NMEventLevelWarning) continue;
-        if (level==2 && event.level!=NMEventLevelError) continue;
-        if (query.length && [event.category rangeOfString:query options:NSCaseInsensitiveSearch].location==NSNotFound &&
-            [event.message rangeOfString:query options:NSCaseInsensitiveSearch].location==NSNotFound) continue;
-        [matches addObject:event];
     }
     self.events=matches;
     self.statisticsTitle=[NSString stringWithFormat:@"显示 %lu / %lu 条 · 警告 %lu · 错误 %lu",
