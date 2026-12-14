@@ -1,8 +1,11 @@
 #import "NMEventLogViewController.h"
 #import "../Core/NMEventStore.h"
 
-@interface NMEventLogViewController ()
+@interface NMEventLogViewController () <UISearchResultsUpdating>
 @property(nonatomic,copy) NSArray<NMEvent *> *events;
+@property(nonatomic,copy) NSArray<NMEvent *> *allEvents;
+@property(nonatomic,strong) UISearchController *eventSearch;
+@property(nonatomic,strong) UISegmentedControl *levelFilter;
 @property(nonatomic,strong) NSDateFormatter *timeFormatter;
 @property(nonatomic,copy) NSString *statisticsTitle;
 @end
@@ -17,13 +20,54 @@
                                                      action:@selector(reloadEvents)];
     self.timeFormatter = [NSDateFormatter new];
     self.timeFormatter.dateFormat = @"HH:mm:ss";
+    UISearchController *search=[[UISearchController alloc] initWithSearchResultsController:nil];
+    search.obscuresBackgroundDuringPresentation=NO;
+    search.searchResultsUpdater=self;
+    search.searchBar.placeholder=@"搜索事件或分类";
+    self.eventSearch=search;
+    self.navigationItem.searchController=search;
+    self.navigationItem.hidesSearchBarWhenScrolling=NO;
+    self.definesPresentationContext=YES;
+    UISegmentedControl *filter=[[UISegmentedControl alloc] initWithItems:@[@"全部",@"警告",@"错误"]];
+    filter.selectedSegmentIndex=0;
+    [filter addTarget:self action:@selector(applyEventFilter) forControlEvents:UIControlEventValueChanged];
+    UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,52)];
+    filter.translatesAutoresizingMaskIntoConstraints=NO;
+    [header addSubview:filter];
+    [NSLayoutConstraint activateConstraints:@[
+        [filter.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [filter.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
+        [filter.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]
+    ]];
+    self.levelFilter=filter;
+    self.tableView.tableHeaderView=header;
     [self reloadEvents];
 }
 - (void)reloadEvents {
-    self.events = NMEventRecent(200);
-    NSDictionary *stats = NMEventStatistics();
-    self.statisticsTitle = [NSString stringWithFormat:@"共 %@ 条 · 警告 %@ · 错误 %@",
-                            stats[@"total"], stats[@"warning"], stats[@"error"]];
+    self.allEvents = NMEventRecent(200);
+    [self applyEventFilter];
+}
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
+    [self applyEventFilter];
+}
+- (void)applyEventFilter {
+    NSString *query=[self.eventSearch.searchBar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    NSInteger level=self.levelFilter.selectedSegmentIndex;
+    NSMutableArray<NMEvent *> *matches=[NSMutableArray array];
+    NSUInteger warnings=0, errors=0;
+    for (NMEvent *event in self.allEvents) {
+        if (event.level==NMEventLevelWarning) warnings++;
+        if (event.level==NMEventLevelError) errors++;
+        if (level==1 && event.level!=NMEventLevelWarning) continue;
+        if (level==2 && event.level!=NMEventLevelError) continue;
+        if (query.length && [event.category rangeOfString:query options:NSCaseInsensitiveSearch].location==NSNotFound &&
+            [event.message rangeOfString:query options:NSCaseInsensitiveSearch].location==NSNotFound) continue;
+        [matches addObject:event];
+    }
+    self.events=matches;
+    self.statisticsTitle=[NSString stringWithFormat:@"显示 %lu / %lu 条 · 警告 %lu · 错误 %lu",
+                          (unsigned long)matches.count,(unsigned long)self.allEvents.count,
+                          (unsigned long)warnings,(unsigned long)errors];
     [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
