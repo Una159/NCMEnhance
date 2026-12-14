@@ -130,19 +130,38 @@
     else if (event.level == NMEventLevelWarning) level = @"WARN";
     else if (event.level == NMEventLevelError) level = @"ERROR";
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", [self.timeFormatter stringFromDate:event.date], level];
-    cell.accessoryType = event.metadata.count ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NMEvent *event = self.events[indexPath.row];
-    if (!event.metadata.count) return;
-    NSData *data = [NSJSONSerialization dataWithJSONObject:event.metadata options:NSJSONWritingPrettyPrinted error:nil];
-    NSString *json = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : event.metadata.description;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:event.category
-                                                                   message:json
-                                                            preferredStyle:UIAlertControllerStyleAlert];
+    if (indexPath.row<0 || (NSUInteger)indexPath.row>=self.events.count ||
+        self.presentedViewController || self.navigationController.transitionCoordinator) return;
+    NMEvent *event=self.events[(NSUInteger)indexPath.row];
+    NSString *level=@"INFO";
+    if (event.level==NMEventLevelDebug) level=@"DEBUG";
+    else if (event.level==NMEventLevelWarning) level=@"WARN";
+    else if (event.level==NMEventLevelError) level=@"ERROR";
+    NSString *time=[NSDateFormatter localizedStringFromDate:event.date
+        dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle];
+    NSMutableString *details=[NSMutableString stringWithFormat:@"%@ · %@\n[%@] %@",
+                              time,level,event.category,event.message];
+    if (event.metadata.count) {
+        NSData *data=nil;
+        if ([NSJSONSerialization isValidJSONObject:event.metadata]) {
+            data=[NSJSONSerialization dataWithJSONObject:event.metadata options:NSJSONWritingPrettyPrinted error:nil];
+        }
+        NSString *metadata=data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : event.metadata.description;
+        [details appendFormat:@"\n\n%@",metadata ?: @""];
+    }
+    NSString *copyText=[details copy];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"事件详情"
+        message:copyText preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"复制" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        UIPasteboard.generalPasteboard.string=copyText;
+    }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
+
 @end
