@@ -6,6 +6,7 @@
 #include <string.h>
 
 static char kLaunchState;
+static char kLaunchRetryPending;
 static char kOriginalHidden;
 static char kOriginalAlpha;
 static char kOriginalInteraction;
@@ -35,12 +36,22 @@ static void SuppressVisualImmediately(UIView *v){
 }
 
 static void TryCompleteSkip(UIView *v,NSUInteger retry){
-    if(!v||!Enabled()||State(v)==NMLaunchAdStateCompleted)return;
+    if(!v)return;
     if(!NSThread.isMainThread){
         __weak UIView *weakView=v;
         dispatch_async(dispatch_get_main_queue(),^{if(weakView)TryCompleteSkip(weakView,retry);});
         return;
     }
+    if (!Enabled()) {
+        if (State(v)==NMLaunchAdStateVisuallySuppressed) {
+            v.hidden=[objc_getAssociatedObject(v,&kOriginalHidden) boolValue];
+            v.alpha=[objc_getAssociatedObject(v,&kOriginalAlpha) doubleValue];
+            v.userInteractionEnabled=[objc_getAssociatedObject(v,&kOriginalInteraction) boolValue];
+            SetState(v,NMLaunchAdStateNone);
+        }
+        return;
+    }
+    if (State(v)==NMLaunchAdStateCompleted)return;
     SuppressVisualImmediately(v);
     Class c=object_getClass(v);
     SEL buttonSelector=NSSelectorFromString(@"topRightSkipBtn");
@@ -56,9 +67,17 @@ static void TryCompleteSkip(UIView *v,NSUInteger retry){
         return;
     }
     if(retry<32){
+        // Multiple layout callbacks may arrive before a retry executes.
+        if ([objc_getAssociatedObject(v,&kLaunchRetryPending) boolValue]) return;
+        objc_setAssociatedObject(v,&kLaunchRetryPending,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         __weak UIView *weakView=v;
         NSTimeInterval delay=retry<12?0.004:0.012;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(weakView)TryCompleteSkip(weakView,retry+1);});
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            UIView *strongView=weakView;
+            if (!strongView) return;
+            objc_setAssociatedObject(strongView,&kLaunchRetryPending,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            TryCompleteSkip(strongView,retry+1);
+        });
     }else{
         NMDiagnosticLog(@"launch ad remains visually suppressed; callback unavailable %@",NSStringFromClass(c));
     }
@@ -74,7 +93,7 @@ BOOL NMLaunchAdCanInstall(void){
 }
 
 void NMLaunchAdHandleView(UIView *v){
-    if(!v||!Enabled())return;
-    if(NSThread.isMainThread){SuppressVisualImmediately(v);TryCompleteSkip(v,0);}
-    else{__weak UIView *weakView=v;dispatch_async(dispatch_get_main_queue(),^{if(weakView){SuppressVisualImmediately(weakView);TryCompleteSkip(weakView,0);}});}
+    if(!v)return;
+    if(NSThread.isMainThread){TryCompleteSkip(v,0);}
+    else{__weak UIView *weakView=v;dispatch_async(dispatch_get_main_queue(),^{if(weakView)TryCompleteSkip(weakView,0);});}
 }
