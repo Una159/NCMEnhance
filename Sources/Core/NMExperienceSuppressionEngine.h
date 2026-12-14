@@ -8,5 +8,7 @@ typedef NS_ENUM(NSUInteger,NMSuppressionLifecyclePhase){NMSuppressionLifecyclePh
 - (void)reassertSuppressionForView:(UIView *)view module:(NSString *)module allowlist:(NSSet<NSString *> *)allowlist phase:(NMSuppressionLifecyclePhase)phase;
 - (BOOL)isSuppressedView:(UIView *)view;
 - (void)restoreViewIfSuppressed:(UIView *)view;
+// Call on preference changes to restore tracked views for one module.
+- (void)restoreViewsForModule:(NSString *)module;
 - (NSDictionary *)snapshot;
 @end

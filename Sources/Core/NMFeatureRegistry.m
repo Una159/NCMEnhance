@@ -2,6 +2,7 @@
 #import "NMPreferences.h"
 #import "NMCompatibility.h"
 #import "NMDiagnostics.h"
+#import "NMExperienceSuppressionEngine.h"
 
 @implementation NMFeatureDescriptor
 - (instancetype)initWithIdentifier:(NSString *)identifier
@@ -173,6 +174,19 @@ BOOL NMFeatureIsEnabled(NMFeatureDescriptor *feature) {
 void NMSetFeatureEnabled(NMFeatureDescriptor *feature, BOOL enabled) {
     if (!feature || feature.preferenceKey.length == 0) return;
     NMSetPreferenceBool(feature.preferenceKey, enabled);
+    if (!enabled) {
+        NSString *module=nil;
+        if ([feature.identifier isEqualToString:@"experience.internal_ads"]) module=@"internal_ads";
+        else if ([feature.identifier isEqualToString:@"experience.popup_suppression"]) module=@"popup_suppression";
+        if (module) {
+            void (^restore)(void)=^{
+                // A later enable must win if the request was queued off the main thread.
+                if (!NMFeatureIsEnabled(feature)) [[NMExperienceSuppressionEngine sharedEngine] restoreViewsForModule:module];
+            };
+            if (NSThread.isMainThread) restore();
+            else dispatch_async(dispatch_get_main_queue(),restore);
+        }
+    }
     NMDiagnosticLog(@"feature preference changed id=%@ enabled=%d", feature.identifier, enabled);
 }
 

@@ -17,6 +17,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
 @interface NMExperienceSuppressionEngine()
 @property(nonatomic,strong) dispatch_queue_t queue;
 @property(nonatomic,strong) NSMutableDictionary *phaseCounts;
+@property(nonatomic,strong) NSHashTable<UIView *> *suppressedViews;
 @property(nonatomic,assign) NSUInteger duplicateSkips;
 @property(nonatomic,assign) NSUInteger protectedSkips;
 @property(nonatomic,assign) NSUInteger reassertions;
@@ -31,6 +32,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
         engine=[self new];
         engine.queue=dispatch_queue_create("com.una159.ncmenhance.suppression",DISPATCH_QUEUE_SERIAL);
         engine.phaseCounts=[NSMutableDictionary dictionary];
+        engine.suppressedViews=[NSHashTable weakObjectsHashTable];
     });
     return engine;
 }
@@ -45,6 +47,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     if(!state){
         state=[NMExperienceSuppressionState new]; state.hidden=view.hidden; state.userInteractionEnabled=view.userInteractionEnabled; state.alpha=view.alpha; state.module=module?:@"unknown";
         objc_setAssociatedObject(view,NMSuppressionStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self.suppressedViews addObject:view];
         NMRecordExperienceSuppression(module,name);
     }
     if (!view.hidden) view.hidden=YES;
@@ -75,6 +78,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     state.alpha=view.alpha;
     state.module=module?:@"unknown";
     objc_setAssociatedObject(view,NMSuppressionStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self.suppressedViews addObject:view];
     view.hidden=YES;
     view.userInteractionEnabled=NO;
     view.alpha=0.0;
@@ -114,11 +118,26 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     if(!view)return;
     NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
     if(!state)return;
+    // Clear tracking first so callbacks triggered by restoring properties
+    // cannot re-enter restoration for the same view.
+    objc_setAssociatedObject(view,NMSuppressionStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self.suppressedViews removeObject:view];
     view.hidden=state.hidden;
     view.userInteractionEnabled=state.userInteractionEnabled;
     view.alpha=state.alpha;
-    objc_setAssociatedObject(view,NMSuppressionStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     dispatch_async(self.queue,^{self.restorations++;});
+}
+- (void)restoreViewsForModule:(NSString *)module {
+    if (!module.length) return;
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self restoreViewsForModule:module]; });
+        return;
+    }
+    // Copy the weak table before restoration removes entries.
+    for (UIView *view in self.suppressedViews.allObjects) {
+        NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
+        if ([state.module isEqualToString:module]) [self restoreViewIfSuppressed:view];
+    }
 }
 - (NSDictionary *)snapshot {
     __block NSDictionary *snapshot;
