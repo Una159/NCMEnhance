@@ -19,7 +19,9 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
     dispatch_once(&once,^{
         features=@[
           [[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ads" title:@"广告清理" featureDescription:@"隐藏推广" preferenceKey:@"ads" defaultEnabled:NO category:NMFeatureCategoryExperience availability:NMFeatureAvailabilityReady requiredClasses:@[]],
-          [[NMFeatureDescriptor alloc] initWithIdentifier:@"interface.glass" title:@"玻璃效果" featureDescription:@"底栏" preferenceKey:@"glass" defaultEnabled:NO category:NMFeatureCategoryInterface availability:NMFeatureAvailabilityReady requiredClasses:@[]]
+          [[NMFeatureDescriptor alloc] initWithIdentifier:@"interface.glass" title:@"玻璃效果" featureDescription:@"底栏" preferenceKey:@"glass" defaultEnabled:NO category:NMFeatureCategoryInterface availability:NMFeatureAvailabilityReady requiredClasses:@[]],
+          [[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.unavailable" title:@"不可用示例" featureDescription:@"测试" preferenceKey:@"missing" defaultEnabled:NO category:NMFeatureCategoryExperience availability:NMFeatureAvailabilityUnavailable requiredClasses:@[]],
+          [[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.observed" title:@"待验证示例" featureDescription:@"测试" preferenceKey:@"observed" defaultEnabled:NO category:NMFeatureCategoryExperience availability:NMFeatureAvailabilityObserved requiredClasses:@[]]
         ];
     });
     return features;
@@ -59,8 +61,30 @@ int main(void) {
         Check(source.sections.count==1,@"filter retained after clearing search");
         [source applyEnabledOnly:NO];
         Check(source.sections.count==2,@"clear search");
+        [source applyFeatureFilter:NMSettingsFeatureFilterDisabled];
+        Check(source.sections.count==0,@"enabled feature excluded from disabled filter");
+        [enabledFeatures removeObject:@"interface.glass"];
+        [source applyFeatureFilter:NMSettingsFeatureFilterDisabled];
+        Check(source.sections.count==1 && [[source itemAtIndexPath:Path(0,0)].feature.identifier isEqual:@"interface.glass"],@"disabled only");
+        [source applyFeatureFilter:NMSettingsFeatureFilterReady];
+        Check(source.sections.count==1,@"ready filter");
+        [source applySearchQuery:@"missing"];
+        Check(source.sections.count==0,@"search still applies to status filter");
+        [source applySearchQuery:@""];
+        [source applyFeatureFilter:NMSettingsFeatureFilterUnavailable];
+        Check(source.sections.count==0,@"ready feature excluded from unavailable");
+        [source applyFeatureFilter:NMSettingsFeatureFilterObserved];
+        Check(source.sections.count==0,@"ready feature excluded from observed");
+        [source applyFeatureFilter:(NMSettingsFeatureFilter)999];
+        Check(source.featureFilter==NMSettingsFeatureFilterAll && source.sections.count==2,@"invalid filter restores all");
         Check([source itemAtIndexPath:Path(99,0)]==nil && [source itemAtIndexPath:Path(0,99)]==nil,@"bounds");
         Check([source itemAtIndexPath:[NSIndexPath indexPathWithIndex:0]]==nil,@"short path");
+        [source applyFeatureCategory:NMFeatureCategoryExperience];
+        [source applyFeatureFilter:NMSettingsFeatureFilterUnavailable];
+        Check(source.sections.count==1 && [[source itemAtIndexPath:Path(0,0)].feature.identifier isEqual:@"experience.unavailable"],@"unavailable feature shown");
+        [source applyFeatureFilter:NMSettingsFeatureFilterObserved];
+        Check(source.sections.count==1 && [[source itemAtIndexPath:Path(0,0)].feature.identifier isEqual:@"experience.observed"],@"observed feature shown");
+        [source applyFeatureFilter:NMSettingsFeatureFilterAll];
         [source applyFeatureCategory:NMFeatureCategoryDiagnostics];
         [source applySearchQuery:@"工程诊断"];
         Check(source.sections.count==1 && [source sectionAtIndex:0].items.count>1,@"section title search");

@@ -45,15 +45,26 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
                              items:(NSArray<NMSettingsItem *> *)items;
 @end
 
+typedef NS_ENUM(NSUInteger, NMSettingsFeatureFilter) {
+    NMSettingsFeatureFilterAll = 0,
+    NMSettingsFeatureFilterEnabled,
+    NMSettingsFeatureFilterDisabled,
+    NMSettingsFeatureFilterUnavailable,
+    NMSettingsFeatureFilterObserved,
+    NMSettingsFeatureFilterReady,
+};
+
 @interface NMSettingsDataSource : NSObject
 @property(nonatomic,copy,readonly) NSArray<NMSettingsSection *> *sections;
 @property(nonatomic,copy,readonly) NSString *query;
 @property(nonatomic,assign,readonly) NMFeatureCategory selectedCategory;
 @property(nonatomic,assign,readonly) BOOL enabledOnly;
+@property(nonatomic,assign,readonly) NMSettingsFeatureFilter featureFilter;
 - (void)reload;
 - (void)applySearchQuery:(NSString *)query;
 - (void)applyFeatureCategory:(NMFeatureCategory)category;
 - (void)applyEnabledOnly:(BOOL)enabledOnly;
+- (void)applyFeatureFilter:(NMSettingsFeatureFilter)filter;
 - (NMSettingsSection *)sectionAtIndex:(NSInteger)section;
 - (NMSettingsItem *)itemAtIndexPath:(NSIndexPath *)indexPath;
 @end

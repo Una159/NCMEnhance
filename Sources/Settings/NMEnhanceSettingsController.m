@@ -58,9 +58,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         [self.settingsDataSource applyFeatureCategory:self.initialCategory];
         self.title=NMFeatureCategoryTitle(self.initialCategory);
         if (self.initialCategory!=NMFeatureCategoryDiagnostics) {
-            self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"只看开启"
-                style:UIBarButtonItemStylePlain target:self action:@selector(toggleEnabledOnly)];
-            self.navigationItem.rightBarButtonItem.accessibilityHint=@"筛选已开启的功能";
+            [self updateFeatureFilterMenu];
         }
     }
     UILabel *emptyState=[UILabel new];
@@ -110,8 +108,8 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         needsReload=YES;
     }
     if (!self.categoryPage && !self.showingGlobalSearch) needsReload=YES;
-    if (self.categoryPage && self.settingsDataSource.enabledOnly) {
-        [self.settingsDataSource applyEnabledOnly:YES];
+    if (self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll) {
+        [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
         [self updateEmptyState];
         needsReload=YES;
     }
@@ -136,17 +134,45 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         self.navigationItem.prompt=nil;
     }
 }
-- (void)toggleEnabledOnly {
-    BOOL next=!self.settingsDataSource.enabledOnly;
-    // Apply pending text before changing the filter so both criteria stay in sync.
+- (NSString *)titleForFeatureFilter:(NMSettingsFeatureFilter)filter {
+    switch (filter) {
+        case NMSettingsFeatureFilterAll: return @"全部";
+        case NMSettingsFeatureFilterEnabled: return @"已开启";
+        case NMSettingsFeatureFilterDisabled: return @"已关闭";
+        case NMSettingsFeatureFilterUnavailable: return @"当前不可用";
+        case NMSettingsFeatureFilterObserved: return @"待验证";
+        case NMSettingsFeatureFilterReady: return @"标记可用";
+    }
+    return @"全部";
+}
+- (void)updateFeatureFilterMenu {
+    NSMutableArray<UIAction *> *actions=[NSMutableArray array];
+    __weak typeof(self) weakSelf=self;
+    for (NSUInteger value=NMSettingsFeatureFilterAll;value<=NMSettingsFeatureFilterReady;value++) {
+        NMSettingsFeatureFilter filter=(NMSettingsFeatureFilter)value;
+        UIAction *action=[UIAction actionWithTitle:[self titleForFeatureFilter:filter]
+            image:nil identifier:nil handler:^(__kindof UIAction *selected) {
+                [weakSelf selectFeatureFilter:filter];
+            }];
+        action.state=filter==self.settingsDataSource.featureFilter ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [actions addObject:action];
+    }
+    UIBarButtonItem *button=[[UIBarButtonItem alloc] initWithTitle:@"筛选"
+        style:UIBarButtonItemStylePlain target:nil action:nil];
+    button.menu=[UIMenu menuWithTitle:@"功能状态" children:actions];
+    NMSettingsFeatureFilter filter=self.settingsDataSource.featureFilter;
+    button.title=filter==NMSettingsFeatureFilterAll ? @"筛选" : [self titleForFeatureFilter:filter];
+    button.accessibilityLabel=[NSString stringWithFormat:@"功能筛选，当前%@",[self titleForFeatureFilter:filter]];
+    self.navigationItem.rightBarButtonItem=button;
+}
+- (void)selectFeatureFilter:(NMSettingsFeatureFilter)filter {
     NSString *query=self.settingsSearchController.searchBar.text ?: @"";
     self.searchGeneration++;
     self.lastSearchQuery=query;
     self.appliedSearchQuery=query;
     [self.settingsDataSource applySearchQuery:query];
-    [self.settingsDataSource applyEnabledOnly:next];
-    self.navigationItem.rightBarButtonItem.title=next ? @"显示全部" : @"只看开启";
-    self.navigationItem.rightBarButtonItem.accessibilityHint=next ? @"显示全部功能" : @"筛选已开启的功能";
+    [self.settingsDataSource applyFeatureFilter:filter];
+    [self updateFeatureFilterMenu];
     [self updateEmptyState];
     [self.tableView reloadData];
 }
@@ -169,8 +195,10 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     for (NMSettingsSection *section in [self visibleSections]) {
         if (section.items.count) { hasItems=YES; break; }
     }
-    self.emptyStateLabel.text=self.categoryPage && self.settingsDataSource.enabledOnly
-        ? @"没有符合条件的已开启功能\n可关闭筛选或更换关键词" : @"没有找到匹配的功能\n试试其他关键词";
+    NMSettingsFeatureFilter filter=self.settingsDataSource.featureFilter;
+    self.emptyStateLabel.text=self.categoryPage && filter!=NMSettingsFeatureFilterAll
+        ? [NSString stringWithFormat:@"没有符合「%@」的功能\n可切换筛选或更换关键词",[self titleForFeatureFilter:filter]]
+        : @"没有找到匹配的功能\n试试其他关键词";
     self.tableView.backgroundView=hasItems ? nil : self.emptyStateLabel;
 }
 - (NSArray<NMSettingsSection *> *)visibleSections {
@@ -313,8 +341,8 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     BOOL enabled=sender.on;
     [self synchronizePendingQuery];
     NMSetFeatureEnabled(feature,enabled);
-    if (self.categoryPage && self.settingsDataSource.enabledOnly) {
-        [self.settingsDataSource applyEnabledOnly:YES];
+    if (self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll) {
+        [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
         [self updateEmptyState];
         [self.tableView reloadData];
     } else [self refreshVisibleFeatureSwitches];

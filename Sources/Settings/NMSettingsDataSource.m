@@ -50,7 +50,7 @@
 @property(nonatomic,copy,readwrite) NSString *query;
 @property(nonatomic,copy) NSArray<NMSettingsSection *> *allSections;
 @property(nonatomic,assign,readwrite) NMFeatureCategory selectedCategory;
-@property(nonatomic,assign,readwrite) BOOL enabledOnly;
+@property(nonatomic,assign,readwrite) NMSettingsFeatureFilter featureFilter;
 @end
 
 @implementation NMSettingsDataSource
@@ -119,15 +119,37 @@
     [self reload];
 }
 
+- (BOOL)enabledOnly {
+    return self.featureFilter==NMSettingsFeatureFilterEnabled;
+}
+
 - (void)applyEnabledOnly:(BOOL)enabledOnly {
-    self.enabledOnly=enabledOnly;
+    [self applyFeatureFilter:enabledOnly ? NMSettingsFeatureFilterEnabled : NMSettingsFeatureFilterAll];
+}
+
+- (void)applyFeatureFilter:(NMSettingsFeatureFilter)filter {
+    self.featureFilter=filter<=NMSettingsFeatureFilterReady ? filter : NMSettingsFeatureFilterAll;
     [self applySearchQuery:self.query ?: @""];
+}
+
+- (BOOL)itemMatchesFeatureFilter:(NMSettingsItem *)item {
+    if (self.featureFilter==NMSettingsFeatureFilterAll) return YES;
+    if (item.kind!=NMSettingsItemKindFeature || !item.feature) return NO;
+    switch (self.featureFilter) {
+        case NMSettingsFeatureFilterAll: return YES;
+        case NMSettingsFeatureFilterEnabled: return NMFeatureIsEnabled(item.feature);
+        case NMSettingsFeatureFilterDisabled: return !NMFeatureIsEnabled(item.feature);
+        case NMSettingsFeatureFilterUnavailable: return item.feature.availability==NMFeatureAvailabilityUnavailable;
+        case NMSettingsFeatureFilterObserved: return item.feature.availability==NMFeatureAvailabilityObserved;
+        case NMSettingsFeatureFilterReady: return item.feature.availability==NMFeatureAvailabilityReady;
+    }
+    return NO;
 }
 
 - (void)applySearchQuery:(NSString *)query {
     self.query=[query copy] ?: @"";
     NSArray<NSString *> *terms=NMSettingsSearchTerms(self.query);
-    if(!terms.count && !self.enabledOnly) {
+    if(!terms.count && self.featureFilter==NMSettingsFeatureFilterAll) {
         self.sections=self.allSections;
         return;
     }
@@ -136,7 +158,7 @@
     for(NMSettingsSection *section in self.allSections) {
         NSMutableArray *filteredItems=[NSMutableArray array];
         for(NMSettingsItem *item in section.items) {
-            if (self.enabledOnly && (item.kind!=NMSettingsItemKindFeature || !NMFeatureIsEnabled(item.feature))) continue;
+            if (![self itemMatchesFeatureFilter:item]) continue;
             NSArray<NSString *> *fields=@[section.title ?: @"",item.title ?: @"",item.detail ?: @"",item.feature.identifier ?: @""];
             if (NMSettingsSearchMatches(terms,fields)) [filteredItems addObject:item];
         }
