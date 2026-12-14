@@ -29,6 +29,12 @@ jobs:
             Sources/Core/NMConfigurationCodec.m Tests/NMConfigurationCodecTests.m \
             -o "$RUNNER_TEMP/configuration-tests"
           "$RUNNER_TEMP/configuration-tests"
+      - name: Test diagnostic log
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMDiagnostics.m \
+            Tests/NMDiagnosticsTests.m -o "$RUNNER_TEMP/diagnostics-tests"
+          mkdir -p "$RUNNER_TEMP/diagnostics-tmp"
+          TMPDIR="$RUNNER_TEMP/diagnostics-tmp/" "$RUNNER_TEMP/diagnostics-tests"
       - name: Install build dependencies
         run: |
           brew install ldid xz make
