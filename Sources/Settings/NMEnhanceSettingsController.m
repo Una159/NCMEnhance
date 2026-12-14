@@ -92,7 +92,14 @@
 }
 - (void)categoryChanged:(UISegmentedControl *)sender {
     NMFeatureCategory category=(NMFeatureCategory)MAX(0, sender.selectedSegmentIndex);
+    if (category==self.settingsDataSource.selectedCategory) return;
     [self.settingsDataSource applyFeatureCategory:category];
+    // A search update may still be waiting in the debounce queue.
+    // Apply the latest text now so category switches never briefly show
+    // results for the previous query.
+    NSString *currentQuery=self.settingsSearchController.searchBar.text ?: @"";
+    self.lastSearchQuery=currentQuery;
+    [self.settingsDataSource applySearchQuery:currentQuery];
     [self updateEmptyState];
     [self.tableView reloadData];
 }
