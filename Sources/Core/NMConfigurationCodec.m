@@ -73,7 +73,12 @@ NSData *NMConfigurationEncode(NSDictionary<NSString *,NSNumber *> *features, NSE
         }
     }
     NSDictionary *root=@{@"format":@"NCMEnhance.settings",@"version":@1,@"features":features};
-    return [NSJSONSerialization dataWithJSONObject:root
-                                           options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
-                                             error:error];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:root
+                                                   options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
+                                                     error:error];
+    if (data.length>NMConfigurationMaximumBytes) {
+        NMConfigurationFail(error,NMConfigurationErrorInvalidData,@"配置超过 256 KB，无法导出。");
+        return nil;
+    }
+    return data;
 }

@@ -33,6 +33,13 @@ int main(void) {
         Require(!NMConfigurationEncode(@{},&error) && error.code==NMConfigurationErrorNoKnownFeatures,@"reject empty backup");
         error=nil;
         Require(!NMConfigurationEncode(@{@"one":@2},&error),@"reject numeric values");
+        error=nil;
+        NSString *largeKey=[@"" stringByPaddingToLength:NMConfigurationMaximumBytes withString:@"x" startingAtIndex:0];
+        Require(!NMConfigurationEncode(@{largeKey:@YES},&error) && error.code==NMConfigurationErrorInvalidData,@"reject oversized export");
+        error=nil;
+        NSData *partialExport=NMConfigurationEncode(@{@"one":@NO},&error);
+        NMConfigurationImport *partialRoundTrip=NMConfigurationDecode(partialExport,known,&error);
+        Require(partialRoundTrip.features.count==1 && partialRoundTrip.features[@"two"]==nil,@"partial backup preserves omitted keys");
         NSLog(@"Configuration codec tests passed");
     }
     return 0;
