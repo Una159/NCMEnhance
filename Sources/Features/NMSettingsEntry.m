@@ -10,6 +10,7 @@
 
 static const void *NMFallbackTargetKey=&NMFallbackTargetKey;
 static const void *NMFallbackItemKey=&NMFallbackItemKey;
+static const void *NMNativeEntryAttachedKey=&NMNativeEntryAttachedKey;
 
 @interface NMSettingsFallbackTarget : NSObject
 @property(nonatomic,weak) UIViewController *host;
@@ -151,6 +152,10 @@ void NMSettingsEntryAttach(UIViewController *host) {
                           @"stale settings fallback removed from unsupported host",
                           @{@"class": NSStringFromClass(host.class)});
         }
+        // Reset native attachment state when the host leaves settings,
+        // so a later successful reattachment is recorded correctly.
+        objc_setAssociatedObject(host,NMNativeEntryAttachedKey,nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
 
@@ -183,7 +188,6 @@ void NMSettingsEntryAttach(UIViewController *host) {
         BOOL nativeAttached=[[NMNativeSettingsBridge sharedBridge] attachToHostIfVerified:host];
         // Record only attachment state transitions; repeated appearances
         // should not flood the event store with identical success messages.
-        static const void *NMNativeEntryAttachedKey=&NMNativeEntryAttachedKey;
         BOOL wasNativeAttached=[objc_getAssociatedObject(host,NMNativeEntryAttachedKey) boolValue];
         if(nativeAttached){
             NMSettingsEntryDetachFallback(host);
