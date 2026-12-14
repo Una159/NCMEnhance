@@ -91,7 +91,8 @@
         [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"生成结构化兼容性与 Bridge 快照"],
         [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"合并快照、Bridge Evidence、事件与运行日志"],
         [NMSettingsItem actionItem:NMSettingsItemKindExportConfiguration title:@"导出插件配置" detail:@"备份插件功能开关，不包含账号与诊断日志"],
-        [NMSettingsItem actionItem:NMSettingsItemKindImportConfiguration title:@"导入插件配置" detail:@"预览并恢复已导出的插件开关"]
+        [NMSettingsItem actionItem:NMSettingsItemKindImportConfiguration title:@"导入插件配置" detail:@"预览并恢复已导出的插件开关"],
+        [NMSettingsItem actionItem:NMSettingsItemKindResetConfiguration title:@"恢复默认开关" detail:@"恢复插件功能的初始开关状态"]
     ];
     NMSettingsSection *engineering=[[NMSettingsSection alloc]
         initWithIdentifier:@"engineering"
