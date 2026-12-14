@@ -85,7 +85,13 @@
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [self refreshVisibleFeatureSwitches];
+    BOOL appearance=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
+    if (appearance!=self.adaptiveAppearance) {
+        [self applyAdaptiveAppearance];
+        [self.tableView reloadData];
+    } else {
+        [self refreshVisibleFeatureSwitches];
+    }
     // A debounced search can be skipped while the page is offscreen.
     // Reconcile the displayed data when it becomes visible again.
     NSString *query=self.settingsSearchController.searchBar.text ?: @"";
@@ -343,6 +349,7 @@
     NSDictionary *input=object[@"features"];
     NSMutableDictionary<NSString *,NSNumber *> *recognized=[NSMutableDictionary dictionary];
     NSUInteger unknown=0, changed=0;
+    NSMutableArray<NSString *> *changes=[NSMutableArray array];
     for (id key in input) {
         id value=input[key];
         if (![key isKindOfClass:NSString.class] || ![value isKindOfClass:NSNumber.class] ||
@@ -353,14 +360,19 @@
         NMFeatureDescriptor *feature=NMFeatureWithIdentifier(key);
         if (!feature) { unknown++; continue; }
         recognized[key]=value;
-        if (NMFeatureIsEnabled(feature)!=[value boolValue]) changed++;
+        if (NMFeatureIsEnabled(feature)!=[value boolValue]) {
+            changed++;
+            [changes addObject:[NSString stringWithFormat:@"%@：%@",feature.title,[value boolValue]?@"开启":@"关闭"]];
+        }
     }
     if (!recognized.count) {
         [self showConfigurationMessage:@"没有可导入的设置" message:@"文件中没有当前版本认识的功能开关。"];
         return;
     }
-    NSString *message=[NSString stringWithFormat:@"识别 %lu 项，将更改 %lu 项；忽略未知项 %lu 项。未包含的开关保持原值。",
-                       (unsigned long)recognized.count,(unsigned long)changed,(unsigned long)unknown];
+    [changes sortUsingSelector:@selector(localizedStandardCompare:)];
+    NSString *details=changes.count ? [changes componentsJoinedByString:@"\n"] : @"没有开关需要更改";
+    NSString *message=[NSString stringWithFormat:@"识别 %lu 项，将更改 %lu 项；忽略未知项 %lu 项。未包含的开关保持原值。\n\n%@",
+                       (unsigned long)recognized.count,(unsigned long)changed,(unsigned long)unknown,details];
     UIAlertController *preview=[UIAlertController alertControllerWithTitle:@"恢复插件配置" message:message preferredStyle:UIAlertControllerStyleAlert];
     [preview addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
@@ -369,7 +381,8 @@
         if (!strongSelf) return;
         for (NSString *identifier in recognized) {
             NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
-            if (feature) NMSetFeatureEnabled(feature,[recognized[identifier] boolValue]);
+            if (feature && NMFeatureIsEnabled(feature)!=[recognized[identifier] boolValue])
+                NMSetFeatureEnabled(feature,[recognized[identifier] boolValue]);
         }
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];
