@@ -38,18 +38,16 @@ void NMSettingsEntryOpen(UIViewController *host) {
     // settings controller or interrupt an ongoing transition.
     if (host.presentedViewController || host.transitionCoordinator ||
         navigation.transitionCoordinator) return;
+    if ([host isKindOfClass:NMEnhanceSettingsController.class]) return;
     if (navigation) {
         if (navigation.topViewController != host) return;
-        for (UIViewController *existing in navigation.viewControllers) {
-            if ([existing isKindOfClass:NMEnhanceSettingsController.class]) {
-                [navigation popToViewController:existing animated:YES];
-                return;
-            }
-        }
+        // A gesture inside any plugin page must not open another plugin sheet.
+        if ([navigation.viewControllers.firstObject isKindOfClass:NMEnhanceSettingsController.class]) return;
     }
     NMHostLifecycleRecord(host, @"openEnhanceSettings");
     NMEnhanceSettingsController *controller =
         [[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    controller.settingsOriginHost=host;
     // Keep plugin navigation independent of the host's hidden/custom bar.
     UINavigationController *wrapper =
         [[UINavigationController alloc] initWithRootViewController:controller];

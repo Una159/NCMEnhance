@@ -186,6 +186,7 @@
         if (!navigation || navigation.topViewController!=self || navigation.transitionCoordinator) return;
         NMEnhanceSettingsController *child=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
         child.categoryPage=YES;
+        child.settingsOriginHost=self.settingsOriginHost;
         child.initialCategory=(NMFeatureCategory)(indexPath.section==0 ? indexPath.row : 2);
         [navigation pushViewController:child animated:YES];
         return;
@@ -199,7 +200,15 @@
         case NMSettingsItemKindRuntimeInspector:controller=[[NMRuntimeInspectorViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindSelfCheck:controller=[[NMSelfCheckViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindSettingsProbe:{
-            UIViewController *host=self.navigationController.viewControllers.firstObject ?: self;
+            UIViewController *host=self.settingsOriginHost;
+            if (!host || !host.isViewLoaded) {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"无法探测宿主"
+                    message:@"原页面已不可用，请返回网易云设置页后重新打开插件。"
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:alert animated:YES completion:nil];
+                return;
+            }
             NMNativeSettingsProbeResult *probe=NMProbeNativeSettingsHost(host);
             controller=[[NMSettingsProbeViewController alloc]initWithProbeResult:probe]; break;
         }
