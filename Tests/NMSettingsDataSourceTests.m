@@ -24,6 +24,8 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
     });
     return features;
 }
+static NSMutableSet<NSString *> *enabledFeatures;
+BOOL NMFeatureIsEnabled(NMFeatureDescriptor *feature) { return [enabledFeatures containsObject:feature.identifier]; }
 NSString *NMFeatureCategoryTitle(NMFeatureCategory category) {
     return category==NMFeatureCategoryExperience?@"体验":category==NMFeatureCategoryInterface?@"界面":@"诊断";
 }
@@ -34,16 +36,28 @@ static NSIndexPath *Path(NSUInteger section,NSUInteger row) {
 }
 int main(void) {
     @autoreleasepool {
+        enabledFeatures=[NSMutableSet setWithObject:@"experience.ads"];
         NMSettingsDataSource *source=[NMSettingsDataSource new];
         Check(source.sections.count==3,@"experience sections");
         Check([[source itemAtIndexPath:Path(0,0)].feature.identifier isEqual:@"experience.ads"],@"experience feature");
+        [source applyEnabledOnly:YES];
+        Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindFeature,@"enabled only hides actions");
+        [enabledFeatures removeObject:@"experience.ads"];
+        [source applyEnabledOnly:YES];
+        Check(source.sections.count==0,@"no enabled features");
+        [source applyEnabledOnly:NO];
+        Check(source.sections.count==3,@"clear filter restores sections");
         [source applySearchQuery:@"广告 ADS"];
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)]!=nil,@"multi-field search");
         [source applyFeatureCategory:NMFeatureCategoryInterface];
         Check(source.sections.count==0,@"query retained across category change");
+        [enabledFeatures addObject:@"interface.glass"];
+        [source applyEnabledOnly:YES];
         [source applySearchQuery:@"界面 glass"];
         Check(source.sections.count==1 && [[source itemAtIndexPath:Path(0,0)].feature.identifier isEqual:@"interface.glass"],@"interface search");
         [source applySearchQuery:@""];
+        Check(source.sections.count==1,@"filter retained after clearing search");
+        [source applyEnabledOnly:NO];
         Check(source.sections.count==2,@"clear search");
         Check([source itemAtIndexPath:Path(99,0)]==nil && [source itemAtIndexPath:Path(0,99)]==nil,@"bounds");
         Check([source itemAtIndexPath:[NSIndexPath indexPathWithIndex:0]]==nil,@"short path");

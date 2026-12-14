@@ -49,6 +49,11 @@
     else {
         [self.settingsDataSource applyFeatureCategory:self.initialCategory];
         self.title=NMFeatureCategoryTitle(self.initialCategory);
+        if (self.initialCategory!=NMFeatureCategoryDiagnostics) {
+            self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"只看开启"
+                style:UIBarButtonItemStylePlain target:self action:@selector(toggleEnabledOnly)];
+            self.navigationItem.rightBarButtonItem.accessibilityHint=@"筛选已开启的功能";
+        }
     }
     UILabel *emptyState=[UILabel new];
     emptyState.text=@"没有找到匹配的功能\n试试其他关键词";
@@ -97,6 +102,11 @@
         needsReload=YES;
     }
     if (!self.categoryPage && !self.showingGlobalSearch) needsReload=YES;
+    if (self.categoryPage && self.settingsDataSource.enabledOnly) {
+        [self.settingsDataSource applyEnabledOnly:YES];
+        [self updateEmptyState];
+        needsReload=YES;
+    }
     NSString *query=self.settingsSearchController.searchBar.text ?: @"";
     if (![self.appliedSearchQuery isEqualToString:query]) {
         self.searchGeneration++;
@@ -107,6 +117,20 @@
     }
     if (needsReload) [self.tableView reloadData];
     else [self refreshVisibleFeatureSwitches];
+}
+- (void)toggleEnabledOnly {
+    BOOL next=!self.settingsDataSource.enabledOnly;
+    // Apply pending text before changing the filter so both criteria stay in sync.
+    NSString *query=self.settingsSearchController.searchBar.text ?: @"";
+    self.searchGeneration++;
+    self.lastSearchQuery=query;
+    self.appliedSearchQuery=query;
+    [self.settingsDataSource applySearchQuery:query];
+    [self.settingsDataSource applyEnabledOnly:next];
+    self.navigationItem.rightBarButtonItem.title=next ? @"显示全部" : @"只看开启";
+    self.navigationItem.rightBarButtonItem.accessibilityHint=next ? @"显示全部功能" : @"筛选已开启的功能";
+    [self updateEmptyState];
+    [self.tableView reloadData];
 }
 - (void)applyAdaptiveAppearance {
     BOOL enabled=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
@@ -127,6 +151,8 @@
     for (NMSettingsSection *section in [self visibleSections]) {
         if (section.items.count) { hasItems=YES; break; }
     }
+    self.emptyStateLabel.text=self.categoryPage && self.settingsDataSource.enabledOnly
+        ? @"没有符合条件的已开启功能\n可关闭筛选或更换关键词" : @"没有找到匹配的功能\n试试其他关键词";
     self.tableView.backgroundView=hasItems ? nil : self.emptyStateLabel;
 }
 - (NSArray<NMSettingsSection *> *)visibleSections {
@@ -260,7 +286,11 @@
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
     if ([self synchronizePendingQuery]) return;
     NMSetFeatureEnabled(feature,sender.on);
-    [self refreshVisibleFeatureSwitches];
+    if (self.categoryPage && self.settingsDataSource.enabledOnly) {
+        [self.settingsDataSource applyEnabledOnly:YES];
+        [self updateEmptyState];
+        [self.tableView reloadData];
+    } else [self refreshVisibleFeatureSwitches];
     if([feature.identifier isEqualToString:@"interface.adaptive_settings"]){[self applyAdaptiveAppearance];[self.tableView reloadData];}
     NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(sender.on)});
 }

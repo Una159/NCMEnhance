@@ -50,6 +50,7 @@
 @property(nonatomic,copy,readwrite) NSString *query;
 @property(nonatomic,copy) NSArray<NMSettingsSection *> *allSections;
 @property(nonatomic,assign,readwrite) NMFeatureCategory selectedCategory;
+@property(nonatomic,assign,readwrite) BOOL enabledOnly;
 @end
 
 @implementation NMSettingsDataSource
@@ -117,10 +118,15 @@
     [self reload];
 }
 
+- (void)applyEnabledOnly:(BOOL)enabledOnly {
+    self.enabledOnly=enabledOnly;
+    [self applySearchQuery:self.query ?: @""];
+}
+
 - (void)applySearchQuery:(NSString *)query {
     self.query=[query copy] ?: @"";
     NSArray<NSString *> *terms=NMSettingsSearchTerms(self.query);
-    if(!terms.count) {
+    if(!terms.count && !self.enabledOnly) {
         self.sections=self.allSections;
         return;
     }
@@ -129,6 +135,7 @@
     for(NMSettingsSection *section in self.allSections) {
         NSMutableArray *filteredItems=[NSMutableArray array];
         for(NMSettingsItem *item in section.items) {
+            if (self.enabledOnly && (item.kind!=NMSettingsItemKindFeature || !NMFeatureIsEnabled(item.feature))) continue;
             NSArray<NSString *> *fields=@[section.title ?: @"",item.title ?: @"",item.detail ?: @"",item.feature.identifier ?: @""];
             if (NMSettingsSearchMatches(terms,fields)) [filteredItems addObject:item];
         }
