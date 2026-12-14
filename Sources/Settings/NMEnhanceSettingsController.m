@@ -85,6 +85,21 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
 }
 - (void)setupCategoryHome {
+    __weak typeof(self) weakSelf=self;
+    NSMutableArray<UIMenuElement *> *choices=[NSMutableArray array];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+        UIAction *choice=[UIAction actionWithTitle:feature.title image:nil identifier:nil
+            handler:^(__kindof UIAction *action) {
+                [weakSelf confirmConfigurationForSingleFeature:feature];
+            }];
+        if (feature.availability==NMFeatureAvailabilityUnavailable)
+            choice.attributes=UIMenuElementAttributesDisabled;
+        [choices addObject:choice];
+    }
+    UIBarButtonItem *testButton=[[UIBarButtonItem alloc] initWithTitle:@"单项测试"
+        style:UIBarButtonItemStylePlain target:nil action:nil];
+    testButton.menu=[UIMenu menuWithTitle:@"仅开启所选功能" children:choices];
+    self.navigationItem.rightBarButtonItem=testButton;
     UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,76)];
     UILabel *label=[UILabel new];
     label.text=@"NCMEnhance";
@@ -617,30 +632,36 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     [self presentViewController:preview animated:YES completion:nil];
 }
 - (void)confirmResetConfiguration {
+    [self confirmConfigurationForSingleFeature:nil];
+}
+- (void)confirmConfigurationForSingleFeature:(NMFeatureDescriptor *)target {
+    if (target && (target.availability==NMFeatureAvailabilityUnavailable ||
+                   !target.identifier.length || ![NMAllFeatures() containsObject:target])) return;
     if (![self canStartConfigurationOperation]) return;
     NSMutableDictionary<NSString *,NSNumber *> *defaults=[NSMutableDictionary dictionary];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        if (feature.identifier.length) defaults[feature.identifier]=@(feature.defaultEnabled);
+        if (feature.identifier.length) defaults[feature.identifier]=target ? @([feature.identifier isEqualToString:target.identifier]) : @(feature.defaultEnabled);
     }
     NMConfigurationPlan *plan=NMConfigurationMakePlan(defaults,[self configurationValuesForIdentifiers:defaults.allKeys]);
     if (plan.unresolvedIdentifiers.count) {
-        [self showConfigurationMessage:@"无法恢复默认" message:@"部分开关状态无法读取，请重新打开插件后再试。"];
+        [self showConfigurationMessage:(target ? @"无法开始测试" : @"无法恢复默认") message:@"部分开关状态无法读取，请重新打开插件后再试。"];
         return;
     }
     NSUInteger changes=plan.changedIdentifiers.count;
     if (!changes) {
-        [self showConfigurationStatus:@"开关已是默认状态"];
+        [self showConfigurationStatus:(target ? @"当前仅开启所选功能" : @"开关已是默认状态")];
         return;
     }
     NSString *message=[NSString stringWithFormat:@"将 %lu 个开关恢复为默认值。\n\n%@",(unsigned long)changes,[self configurationChangesDescription:plan]];
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"恢复默认开关" message:message preferredStyle:UIAlertControllerStyleAlert];
+    if (target) message=[NSString stringWithFormat:@"仅开启「%@」，关闭其他功能。配置会保留，覆盖上次撤销记录。本次运行内可撤销。仅测试开关隔离，不保证效果生效。\n\n%@",target.title,[self configurationChangesDescription:plan]];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:(target ? @"单项测试" : @"恢复默认开关") message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:(target ? @"确认切换" : @"恢复默认") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf) return;
         if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
-            [strongSelf showConfigurationStatus:@"配置已变化，请重新恢复默认"];
+            [strongSelf showConfigurationStatus:@"配置已变化，请重新确认"];
             return;
         }
         NSUInteger updated=0;
@@ -651,8 +672,8 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         }
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];
-        [strongSelf showConfigurationStatus:updated ? [NSString stringWithFormat:@"已恢复 %lu 项默认开关",(unsigned long)updated] : @"开关已是默认状态"];
-        NMEventRecord(NMEventLevelInfo,@"settings",@"configuration reset",@{@"changed":@(updated)});
+        [strongSelf showConfigurationStatus:target ? @"已切换至单项测试，可在首页撤销" : updated ? [NSString stringWithFormat:@"已恢复 %lu 项默认开关",(unsigned long)updated] : @"开关已是默认状态"];
+        NMEventRecord(NMEventLevelInfo,@"settings",(target ? @"single feature test" : @"configuration reset"),@{@"changed":@(updated)});
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
