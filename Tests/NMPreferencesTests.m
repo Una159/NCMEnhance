@@ -50,6 +50,39 @@ int main(void) {
                 else [defaults removeObjectForKey:key];
             }
         }
+        Check([NSSet setWithArray:keys].count==keys.count,@"feature keys must be unique");
+        NSMutableDictionary *snapshot=[NSMutableDictionary dictionary];
+        for (NSString *key in keys) {
+            id value=[defaults objectForKey:key];
+            if (value) snapshot[key]=value;
+        }
+        NSString *failure=nil;
+        @try {
+            for (NSString *key in keys) NMSetPreferenceBool(key,NO);
+            for (NSString *target in keys) {
+                for (NSNumber *phase in @[@YES,@NO]) {
+                    NMSetPreferenceBool(target,phase.boolValue);
+                    for (NSString *peer in keys) {
+                        BOOL expected=phase.boolValue && [peer isEqualToString:target];
+                        if (NMPreferenceBool(peer,!expected)!=expected ||
+                            ![[defaults objectForKey:peer] isEqual:@(expected)]) {
+                            failure=[NSString stringWithFormat:@"%@=%@ affected %@; expected %d",
+                                     target,phase,peer,(int)expected];
+                            break;
+                        }
+                    }
+                    if (failure) break;
+                }
+                if (failure) break;
+                NSLog(@"PASS isolated enable and reset: %@",target);
+            }
+        } @finally {
+            for (NSString *key in keys) {
+                if (snapshot[key]) [defaults setObject:snapshot[key] forKey:key];
+                else [defaults removeObjectForKey:key];
+            }
+        }
+        Check(!failure,failure ?: @"feature isolation");
         NSLog(@"Preference tests passed");
     }
     return 0;
