@@ -16,6 +16,9 @@ int main(void) {
         Check([NMFilterEvents(events,@"timeOUT",NMEventFilterLevelError) isEqual:@[error]],@"message and level");
         Check([NMFilterEvents(events,@"network",NMEventFilterLevelWarning) isEqual:@[warning]],@"warning exact");
         Check(NMFilterEvents(events,@"missing",NMEventFilterLevelAll).count==0,@"no match");
+        Check([NMFilterEvents(events,@"network slow",NMEventFilterLevelAll) isEqual:@[warning]],@"terms across event fields");
+        Check([NMFilterEvents(events,@"slow response",NMEventFilterLevelWarning) isEqual:@[warning]],@"multiple words and level");
+        Check(NMFilterEvents(events,@"network absent",NMEventFilterLevelAll).count==0,@"all terms required");
         Check(NMFilterEvents(@[],@"",NMEventFilterLevelAll).count==0,@"empty input");
         NMEvent *debug=Event(NMEventLevelDebug,@"settings",@"trace");
         Check([NMFilterEvents(@[info,debug,error],@"",NMEventFilterLevelInfo) isEqual:@[info]],@"info exact");

@@ -9,6 +9,8 @@
 @property(nonatomic,strong) UISegmentedControl *levelFilter;
 @property(nonatomic,strong) NSDateFormatter *timeFormatter;
 @property(nonatomic,copy) NSString *statisticsTitle;
+@property(nonatomic,strong) UILabel *emptyStateLabel;
+@property(nonatomic,strong) UIBarButtonItem *exportButton;
 @end
 
 @implementation NMEventLogViewController
@@ -20,6 +22,7 @@
     UIBarButtonItem *share=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
         target:self action:@selector(exportFilteredEvents)];
     share.accessibilityLabel=@"导出当前事件";
+    self.exportButton=share;
     UIBarButtonItem *clear=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemTrash
         target:self action:@selector(confirmClearEvents)];
     clear.accessibilityLabel=@"清空事件记录";
@@ -30,6 +33,7 @@
     search.obscuresBackgroundDuringPresentation=NO;
     search.searchResultsUpdater=self;
     search.searchBar.placeholder=@"搜索事件或分类";
+    search.searchBar.accessibilityLabel=@"搜索事件或分类";
     self.eventSearch=search;
     self.navigationItem.searchController=search;
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
@@ -46,11 +50,23 @@
         [filter.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]
     ]];
     self.levelFilter=filter;
+    filter.accessibilityLabel=@"事件级别";
     self.tableView.tableHeaderView=header;
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight=64.0;
+    self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
+    UILabel *empty=[UILabel new];
+    empty.textAlignment=NSTextAlignmentCenter;
+    empty.textColor=UIColor.secondaryLabelColor;
+    empty.numberOfLines=0;
+    empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    empty.adjustsFontForContentSizeCategory=YES;
+    self.emptyStateLabel=empty;
     [self reloadEvents];
 }
 - (void)reloadEvents {
-    self.allEvents = NMEventRecent(200);
+    // Use the store's retention limit rather than hiding the oldest retained events.
+    self.allEvents = NMEventRecent(0);
     [self applyEventFilter];
 }
 - (void)confirmClearEvents {
@@ -79,6 +95,9 @@
     self.statisticsTitle=[NSString stringWithFormat:@"显示 %lu / %lu 条 · 警告 %lu · 错误 %lu",
                           (unsigned long)matches.count,(unsigned long)self.allEvents.count,
                           (unsigned long)warnings,(unsigned long)errors];
+    self.exportButton.enabled=matches.count>0;
+    self.emptyStateLabel.text=self.allEvents.count ? @"没有符合当前筛选的事件\n试试其他关键词或级别" : @"本次运行暂无事件记录";
+    self.tableView.backgroundView=matches.count ? nil : self.emptyStateLabel;
     [self.tableView reloadData];
 }
 - (void)exportFilteredEvents {
@@ -124,7 +143,10 @@
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
     NMEvent *event = self.events[indexPath.row];
     cell.textLabel.text = [NSString stringWithFormat:@"[%@] %@", event.category, event.message];
-    cell.textLabel.numberOfLines = 2;
+    cell.textLabel.numberOfLines = 0;
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;
+    cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
+    cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
     NSString *level = @"INFO";
     if (event.level == NMEventLevelDebug) level = @"DEBUG";
     else if (event.level == NMEventLevelWarning) level = @"WARN";

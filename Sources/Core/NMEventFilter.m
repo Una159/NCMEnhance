@@ -1,16 +1,15 @@
 #import "NMEventFilter.h"
+#import "NMSettingsSearch.h"
 
 NSArray<NMEvent *> *NMFilterEvents(NSArray<NMEvent *> *events, NSString *query, NMEventFilterLevel level) {
-    NSString *needle=[query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    NSArray<NSString *> *terms=NMSettingsSearchTerms(query);
     NSMutableArray<NMEvent *> *result=[NSMutableArray array];
     for (NMEvent *event in events) {
         if (level==NMEventFilterLevelWarning && event.level!=NMEventLevelWarning) continue;
         if (level==NMEventFilterLevelError && event.level!=NMEventLevelError) continue;
         if (level==NMEventFilterLevelInfo && event.level!=NMEventLevelInfo) continue;
         if (level==NMEventFilterLevelDebug && event.level!=NMEventLevelDebug) continue;
-        if (needle.length &&
-            [event.category rangeOfString:needle options:NSCaseInsensitiveSearch].location==NSNotFound &&
-            [event.message rangeOfString:needle options:NSCaseInsensitiveSearch].location==NSNotFound) continue;
+        if (!NMSettingsSearchMatches(terms,@[event.category ?: @"", event.message ?: @""])) continue;
         [result addObject:event];
     }
     return [result copy];

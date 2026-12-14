@@ -48,7 +48,7 @@ jobs:
       - name: Test event filtering
         run: |
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMEventFilter.m \
-            Sources/Core/NMEventStore.m Sources/Core/NMDiagnostics.m Tests/NMEventFilterTests.m \
+            Sources/Core/NMSettingsSearch.m Sources/Core/NMEventStore.m Sources/Core/NMDiagnostics.m Tests/NMEventFilterTests.m \
             -o "$RUNNER_TEMP/event-filter-tests"
           "$RUNNER_TEMP/event-filter-tests"
       - name: Test settings search
