@@ -1,6 +1,7 @@
 #import "NMEnhanceSettingsController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "../Core/NMConfigurationCodec.h"
+#import "../Core/NMConfigurationPlan.h"
 #import "NMSettingsDataSource.h"
 #import "NMDiagnosticsViewController.h"
 #import "NMExperienceStatisticsViewController.h"
@@ -394,6 +395,14 @@
     [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
+- (NSDictionary<NSString *,NSNumber *> *)configurationValuesForIdentifiers:(NSArray<NSString *> *)identifiers {
+    NSMutableDictionary *values=[NSMutableDictionary dictionary];
+    for (NSString *identifier in identifiers) {
+        NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+        if (feature) values[identifier]=@(NMFeatureIsEnabled(feature));
+    }
+    return values;
+}
 - (void)importConfiguration {
     if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
@@ -429,15 +438,13 @@
     }
     NSDictionary<NSString *,NSNumber *> *recognized=decoded.features;
     NSUInteger unknown=decoded.unknownIdentifiers.count;
-    NSUInteger changed=0;
+    NMConfigurationPlan *plan=NMConfigurationMakePlan(recognized,[self configurationValuesForIdentifiers:recognized.allKeys]);
+    NSUInteger changed=plan.changedIdentifiers.count;
     NSMutableArray<NSString *> *changes=[NSMutableArray array];
-    for (NSString *key in recognized) {
+    for (NSString *key in plan.changedIdentifiers) {
         NMFeatureDescriptor *feature=NMFeatureWithIdentifier(key);
-        NSNumber *value=recognized[key];
-        if (feature && NMFeatureIsEnabled(feature)!=value.boolValue) {
-            changed++;
-            [changes addObject:[NSString stringWithFormat:@"%@：%@",feature.title,value.boolValue?@"开启":@"关闭"]];
-        }
+        if (feature) [changes addObject:[NSString stringWithFormat:@"%@：%@",feature.title,
+                                        [plan.desired[key] boolValue]?@"开启":@"关闭"]];
     }
     [changes sortUsingSelector:@selector(localizedStandardCompare:)];
     NSString *details=changes.count ? [changes componentsJoinedByString:@"\n"] : @"没有开关需要更改";
@@ -449,10 +456,15 @@
     [preview addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf) return;
-        for (NSString *identifier in recognized) {
+        if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [strongSelf showConfigurationMessage:@"配置已变化" message:@"开关在预览后发生变化，请重新选择文件并确认。"];
+            });
+            return;
+        }
+        for (NSString *identifier in plan.changedIdentifiers) {
             NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
-            if (feature && NMFeatureIsEnabled(feature)!=[recognized[identifier] boolValue])
-                NMSetFeatureEnabled(feature,[recognized[identifier] boolValue]);
+            if (feature) NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]);
         }
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];
@@ -462,10 +474,12 @@
 }
 - (void)confirmResetConfiguration {
     if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
-    NSUInteger changes=0;
+    NSMutableDictionary<NSString *,NSNumber *> *defaults=[NSMutableDictionary dictionary];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        if (NMFeatureIsEnabled(feature)!=feature.defaultEnabled) changes++;
+        if (feature.identifier.length) defaults[feature.identifier]=@(feature.defaultEnabled);
     }
+    NMConfigurationPlan *plan=NMConfigurationMakePlan(defaults,[self configurationValuesForIdentifiers:defaults.allKeys]);
+    NSUInteger changes=plan.changedIdentifiers.count;
     NSString *message=[NSString stringWithFormat:@"将 %lu 个开关恢复为默认值。建议先导出配置备份。",(unsigned long)changes];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"恢复默认开关" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -473,12 +487,16 @@
     [alert addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf) return;
+        if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [strongSelf showConfigurationMessage:@"配置已变化" message:@"开关在确认前发生变化，请重新执行恢复默认。"];
+            });
+            return;
+        }
         NSUInteger updated=0;
-        for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-            if (NMFeatureIsEnabled(feature)!=feature.defaultEnabled) {
-                NMSetFeatureEnabled(feature,feature.defaultEnabled);
-                updated++;
-            }
+        for (NSString *identifier in plan.changedIdentifiers) {
+            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+            if (feature) { NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]); updated++; }
         }
         [strongSelf applyAdaptiveAppearance];
         [strongSelf.tableView reloadData];

@@ -62,6 +62,11 @@ jobs:
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMSettingsHome.m \
             Tests/NMSettingsHomeTests.m -o "$RUNNER_TEMP/settings-home-tests"
           "$RUNNER_TEMP/settings-home-tests"
+      - name: Test configuration change plans
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMConfigurationPlan.m \
+            Tests/NMConfigurationPlanTests.m -o "$RUNNER_TEMP/configuration-plan-tests"
+          "$RUNNER_TEMP/configuration-plan-tests"
       - name: Install build dependencies
         run: |
           brew install ldid xz make

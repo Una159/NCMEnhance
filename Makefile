@@ -17,6 +17,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMCompatibilityReport.m \
     Sources/Core/NMPreferences.m \
     Sources/Core/NMConfigurationCodec.m \
+    Sources/Core/NMConfigurationPlan.m \
     Sources/Core/NMFeatureRegistry.m \
     Sources/Core/NMFeatureStatus.m \
     Sources/Core/NMSettingsSearch.m \

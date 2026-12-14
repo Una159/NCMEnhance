@@ -1,0 +1,23 @@
+#import <Foundation/Foundation.h>
+#import "../Sources/Core/NMConfigurationPlan.h"
+#include <stdlib.h>
+static void Check(BOOL condition,NSString *message) { if (!condition) { NSLog(@"FAIL %@",message); exit(1); } }
+int main(void) {
+    @autoreleasepool {
+        NSDictionary *before=@{@"a":@NO,@"b":@YES,@"omitted":@YES};
+        NSDictionary *desired=@{@"a":@YES,@"b":@YES};
+        NMConfigurationPlan *plan=NMConfigurationMakePlan(desired,before);
+        Check([plan.changedIdentifiers isEqual:@[@"a"]],@"only changed keys");
+        Check(plan.desired[@"omitted"]==nil && plan.baseline[@"omitted"]==nil,@"omitted key unaffected");
+        Check(NMConfigurationConflicts(plan,before).count==0,@"unchanged baseline");
+        Check([NMConfigurationConflicts(plan,@{@"a":@NO,@"b":@NO}) isEqual:@[@"b"]],@"changed setting conflict");
+        Check([NMConfigurationConflicts(plan,@{@"a":@NO}) isEqual:@[@"b"]],@"missing setting conflict");
+        NSMutableDictionary *mutable=[desired mutableCopy];
+        NMConfigurationPlan *snapshot=NMConfigurationMakePlan(mutable,before);
+        mutable[@"a"]=@NO;
+        Check([snapshot.desired[@"a"] boolValue],@"plan copied");
+        Check(NMConfigurationMakePlan(@{},before).changedIdentifiers.count==0,@"empty input");
+        NSLog(@"Configuration plan tests passed");
+    }
+    return 0;
+}
