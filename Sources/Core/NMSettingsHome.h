@@ -20,3 +20,28 @@ typedef NS_ENUM(NSInteger,NMSettingsHomeAction) {
 FOUNDATION_EXPORT NSArray<NSString *> *NMSettingsHomeSectionTitles(void);
 FOUNDATION_EXPORT NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void);
 FOUNDATION_EXPORT NMSettingsHomeItem *NMSettingsHomeItemAt(NSInteger section, NSInteger row);
+
+// Aggregate only plugin-owned pages. No query strings, account data, view
+// references or per-event history are retained.
+typedef NS_ENUM(NSUInteger,NMSettingsPage) {
+    NMSettingsPageHome,
+    NMSettingsPageExperience,
+    NMSettingsPageInterface,
+    NMSettingsPageDiagnostics,
+    NMSettingsPageCount
+};
+
+typedef NS_ENUM(NSUInteger,NMSettingsMeasurement) {
+    NMSettingsMeasurementSetup,       // viewDidLoad, synchronous work only
+    NMSettingsMeasurementAppearance,  // viewWillAppear through viewDidAppear
+    NMSettingsMeasurementFilter,      // query/filter evaluation, without debounce
+    NMSettingsMeasurementReload,      // calls to reloadData, not a frame time
+    NMSettingsMeasurementCount
+};
+
+@interface NMSettingsPageMetrics : NSObject
++ (instancetype)shared;
+- (void)record:(NMSettingsMeasurement)measurement page:(NMSettingsPage)page seconds:(NSTimeInterval)seconds;
+- (NSArray<NSDictionary *> *)snapshot;
++ (NSString *)detailForPage:(NSDictionary *)page;
+@end

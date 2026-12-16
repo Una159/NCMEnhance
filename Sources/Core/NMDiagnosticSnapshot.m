@@ -1,4 +1,5 @@
 #import "NMDiagnosticSnapshot.h"
+#import "NMSettingsHome.h"
 #import "NMBuildIdentity.h"
 #import "NMDiagnostics.h"
 #import "NMCompatibility.h"
@@ -77,6 +78,7 @@ static NSString *NMClassStateLabel(NSString *name) {
 @property(nonatomic,copy,readwrite) NSString *systemVersion;
 @property(nonatomic,copy,readwrite) NSString *deviceModel;
 @property(nonatomic,copy,readwrite) NSDate *capturedAt;
+@property(nonatomic,copy,readwrite) NSArray<NSDictionary *> *settingsPageMetrics;
 @property(nonatomic,copy,readwrite) NSDictionary<NSString *,NSString *> *classStates;
 @property(nonatomic,copy,readwrite) NSDictionary<NSString *,NSNumber *> *featureStates;
 @end
@@ -111,6 +113,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     snapshot.systemVersion = UIDevice.currentDevice.systemVersion ?: @"unknown";
     snapshot.deviceModel = NMDeviceMachine();
     snapshot.capturedAt = [NSDate date];
+    snapshot.settingsPageMetrics = [[NMSettingsPageMetrics shared] snapshot];
 
     NSMutableDictionary *classes = [NSMutableDictionary dictionary];
     for (NSString *name in NMObservedClassNames()) classes[name] = NMClassStateLabel(name);
@@ -161,6 +164,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         @"features": self.featureStates ?: @{},
         @"featureTestScope": NMFeatureTestScope(self.featureStates),
         @"diagnosticLog": NMDiagnosticLogStatistics(),
+        @"settingsPageMetrics": self.settingsPageMetrics ?: @[],
         @"featureStatus": featureStatus,
         @"experiencePolicy": NMExperienceSurfacePolicySnapshot() ?: @{},
         @"experienceSuppression": NMExperienceSuppressionStatistics() ?: @{},
@@ -259,6 +263,12 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@\n",visual[@"applied"]?:@0,visual[@"restored"]?:@0,visual[@"refreshed"]?:@0];
     [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 
+    if (self.settingsPageMetrics.count) {
+        [text appendString:@"\n插件设置页（本次运行，最近 / 最长耗时；显示含转场，不是掉帧统计）\n"];
+        for (NSDictionary *page in self.settingsPageMetrics) {
+            [text appendFormat:@"- %@：%@\n",page[@"title"],[NMSettingsPageMetrics detailForPage:page]];
+        }
+    }
     NSDictionary *scope=NMFeatureTestScope(self.featureStates);
     NSArray *active=scope[@"enabled"];
     [text appendFormat:@"\n开关快照：%@（%lu/%@）\n",scope[@"mode"],(unsigned long)active.count,scope[@"total"]];

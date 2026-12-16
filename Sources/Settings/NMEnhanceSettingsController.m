@@ -24,7 +24,7 @@
 #import "../Core/NMPreferences.h"
 #import "../Features/NMNativeSettingsProbe.h"
 
-@interface NMEnhanceSettingsController () <UISearchResultsUpdating, UIDocumentPickerDelegate>
+@interface NMEnhanceSettingsController () <UISearchResultsUpdating, UISearchControllerDelegate, UIDocumentPickerDelegate>
 @property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
 @property(nonatomic,strong) UISearchController *settingsSearchController;
 @property(nonatomic,assign) BOOL categoryPage;
@@ -33,8 +33,10 @@
 @property(nonatomic,assign) NSUInteger searchGeneration;
 @property(nonatomic,assign) BOOL adaptiveAppearance;
 @property(nonatomic,strong) UILabel *emptyStateLabel;
-@property(nonatomic,copy) NSArray<NMSettingsSection *> *globalSearchSections;
-@property(nonatomic,copy) NSArray<NMSettingsDataSource *> *globalSearchSources;
+@property(nonatomic,assign) NSTimeInterval appearanceStart;
+@property(nonatomic,assign) BOOL hasAppeared;
+@property(nonatomic,strong) UIView *categoryHeader;
+@property(nonatomic,strong) NSNumber *pendingSearchAction;
 @property(nonatomic,assign) BOOL showingGlobalSearch;
 @property(nonatomic,copy) NSString *appliedSearchQuery;
 @property(nonatomic,assign) NSUInteger configurationImportGeneration;
@@ -43,6 +45,9 @@
 @property(nonatomic,assign) NSUInteger exportGeneration;
 @property(nonatomic,assign) BOOL exportInProgress;
 @property(nonatomic,weak) UIDocumentPickerViewController *activeConfigurationPicker;
+- (BOOL)applySettingsQuery:(NSString *)query filter:(NMSettingsFeatureFilter)filter;
+- (NSString *)committedQuery;
+- (BOOL)canPresentExport;
 @end
 
 // This undo record lives only for the current app process and is accessed on the main thread.
@@ -58,15 +63,38 @@ static void NMRemoveSharedFile(NSURL *url) {
 }
 
 @implementation NMEnhanceSettingsController
+- (NMSettingsPage)metricsPage {
+    if (!self.categoryPage) return NMSettingsPageHome;
+    switch (self.initialCategory) {
+        case NMFeatureCategoryExperience: return NMSettingsPageExperience;
+        case NMFeatureCategoryInterface: return NMSettingsPageInterface;
+        case NMFeatureCategoryDiagnostics: return NMSettingsPageDiagnostics;
+    }
+    return NMSettingsPageCount;
+}
+
+- (void)recordMeasurement:(NMSettingsMeasurement)kind since:(NSTimeInterval)start {
+    [[NMSettingsPageMetrics shared] record:kind page:[self metricsPage]
+        seconds:NSProcessInfo.processInfo.systemUptime-start];
+}
+
+- (void)reloadSettingsTable {
+    NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
+    [self.tableView reloadData];
+    [self recordMeasurement:NMSettingsMeasurementReload since:start];
+}
+
 - (void)viewDidLoad {
+    NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
     [super viewDidLoad];
     self.title=@"NCMEnhance";
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     self.lastSearchQuery=@"";
-    self.settingsDataSource=[NMSettingsDataSource new];
+    self.appliedSearchQuery=@"";
+    self.showingGlobalSearch=NO;
     if (!self.categoryPage) [self setupCategoryHome];
     else {
-        [self.settingsDataSource applyFeatureCategory:self.initialCategory];
+        self.settingsDataSource=[[NMSettingsDataSource alloc] initWithFeatureCategory:self.initialCategory];
         self.title=NMFeatureCategoryTitle(self.initialCategory);
         if (self.initialCategory!=NMFeatureCategoryDiagnostics) {
             [self updateFeatureFilterMenu];
@@ -85,6 +113,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     UISearchController *search=[[UISearchController alloc]initWithSearchResultsController:nil];
     search.obscuresBackgroundDuringPresentation=NO;
     search.searchResultsUpdater=self;
+    search.delegate=self;
     search.searchBar.placeholder=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
     search.searchBar.accessibilityLabel=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
     self.settingsSearchController=search;
@@ -94,6 +123,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     [self applyAdaptiveAppearance];
     [self updateEmptyState];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
+    [self recordMeasurement:NMSettingsMeasurementSetup since:start];
 }
 - (NSArray<UIMenuElement *> *)singleFeatureActions {
     __weak typeof(self) weakSelf=self;
@@ -149,35 +179,32 @@ static void NMRemoveSharedFile(NSURL *url) {
         [label.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-24],
         [label.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]
     ]];
+    self.categoryHeader=header;
     self.tableView.tableHeaderView=header;
 }
 - (void)viewWillAppear:(BOOL)animated {
+    self.appearanceStart=NSProcessInfo.processInfo.systemUptime;
     [super viewWillAppear:animated];
-    BOOL needsReload=NO;
-    BOOL appearance=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
-    if (appearance!=self.adaptiveAppearance) {
-        [self applyAdaptiveAppearance];
-        needsReload=YES;
-    }
-    if (!self.categoryPage && !self.showingGlobalSearch) needsReload=YES;
-    if (self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll) {
-        [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
-        [self updateEmptyState];
-        needsReload=YES;
-    }
-    NSString *query=self.settingsSearchController.searchBar.text ?: @"";
-    if (![self.appliedSearchQuery isEqualToString:query]) {
-        self.searchGeneration++;
-        self.lastSearchQuery=query;
-        [self applySettingsQuery:query];
-        [self updateEmptyState];
-        needsReload=YES;
-    }
-    if (needsReload) [self.tableView reloadData];
-    else [self refreshVisibleFeatureSwitches];
+    BOOL appearanceChanged=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES)!=self.adaptiveAppearance;
+    if (appearanceChanged) [self applyAdaptiveAppearance];
+    [self refreshSettingsAfterChange:nil forceReload:appearanceChanged];
 }
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    self.hasAppeared=YES;
+    if (self.appearanceStart>0) {
+        [self recordMeasurement:NMSettingsMeasurementAppearance since:self.appearanceStart];
+        self.appearanceStart=0;
+    }
+}
+
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
+    self.appearanceStart=0;
+    self.searchGeneration++;
+    self.lastSearchQuery=self.appliedSearchQuery;
+    self.pendingSearchAction=nil;
     if (self.exportInProgress) {
         self.exportGeneration++;
         self.exportInProgress=NO;
@@ -224,15 +251,13 @@ static void NMRemoveSharedFile(NSURL *url) {
     self.navigationItem.rightBarButtonItem=button;
 }
 - (void)selectFeatureFilter:(NMSettingsFeatureFilter)filter {
-    NSString *query=self.settingsSearchController.searchBar.text ?: @"";
-    self.searchGeneration++;
-    self.lastSearchQuery=query;
-    self.appliedSearchQuery=query;
-    [self.settingsDataSource applySearchQuery:query];
-    [self.settingsDataSource applyFeatureFilter:filter];
+    if (!self.categoryPage) return;
+    NSString *query=[self committedQuery];
+    BOOL changed=[self applySettingsQuery:query filter:filter];
     [self updateFeatureFilterMenu];
     [self updateEmptyState];
-    [self.tableView reloadData];
+    if (changed) [self reloadSettingsTable];
+    else [self refreshVisibleSettingsForIdentifier:nil];
 }
 - (void)applyAdaptiveAppearance {
     BOOL enabled=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES);
@@ -245,9 +270,17 @@ static void NMRemoveSharedFile(NSURL *url) {
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
-    if(previousTraitCollection.userInterfaceStyle!=self.traitCollection.userInterfaceStyle){[self applyAdaptiveAppearance];[self.tableView reloadData];}
+    if (!self.isViewLoaded || !self.settingsSearchController || !previousTraitCollection) return;
+    if (previousTraitCollection.userInterfaceStyle!=self.traitCollection.userInterfaceStyle) {
+        [self applyAdaptiveAppearance];
+        [self reloadSettingsTable];
+    }
 }
 - (void)updateEmptyState {
+    if (!self.categoryPage) {
+        UIView *header=self.showingGlobalSearch ? nil : self.categoryHeader;
+        if (self.tableView.tableHeaderView!=header) self.tableView.tableHeaderView=header;
+    }
     BOOL hasItems=NO;
     if (!self.categoryPage && !self.showingGlobalSearch) { self.tableView.backgroundView=nil; return; }
     for (NMSettingsSection *section in [self visibleSections]) {
@@ -260,94 +293,96 @@ static void NMRemoveSharedFile(NSURL *url) {
     self.tableView.backgroundView=hasItems ? nil : self.emptyStateLabel;
 }
 - (NSArray<NMSettingsSection *> *)visibleSections {
-    return self.categoryPage ? self.settingsDataSource.sections : self.globalSearchSections;
+    return self.settingsDataSource.sections ?: @[];
 }
-- (void)applySettingsQuery:(NSString *)query {
-    self.appliedSearchQuery=query ?: @"";
+
+// A filter and a pending query are one transition. Returning to the home
+// rows must reload even when the previous global search produced no items.
+- (BOOL)applySettingsQuery:(NSString *)query filter:(NMSettingsFeatureFilter)filter {
+    NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
+    self.searchGeneration++;
+    self.lastSearchQuery=query ?: @"";
+    self.appliedSearchQuery=self.lastSearchQuery;
+    BOOL changed=NO;
     if (self.categoryPage) {
-        [self.settingsDataSource applySearchQuery:query];
-        return;
-    }
-    self.showingGlobalSearch=[[query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] length]>0;
-    if (!self.showingGlobalSearch) { self.globalSearchSections=@[]; return; }
-    NSMutableArray<NMSettingsSection *> *results=[NSMutableArray array];
-    BOOL addedAbout=NO;
-    if (!self.globalSearchSources) {
-        NSMutableArray *sources=[NSMutableArray array];
-        for (NSUInteger category=NMFeatureCategoryExperience;category<=NMFeatureCategoryDiagnostics;category++) {
-            NMSettingsDataSource *source=[NMSettingsDataSource new];
-            [source applyFeatureCategory:(NMFeatureCategory)category];
-            [sources addObject:source];
-        }
-        self.globalSearchSources=sources;
-    }
-    for (NMSettingsDataSource *source in self.globalSearchSources) {
-        [source applySearchQuery:query];
-        for (NMSettingsSection *section in source.sections) {
-            if ([section.identifier isEqualToString:@"about"]) {
-                if (addedAbout) continue;
-                addedAbout=YES;
-            }
-            [results addObject:section];
+        changed=[self.settingsDataSource updateQuery:self.appliedSearchQuery featureFilter:filter];
+    } else {
+        BOOL active=[self.appliedSearchQuery stringByTrimmingCharactersInSet:
+                     NSCharacterSet.whitespaceAndNewlineCharacterSet].length>0;
+        changed=active!=self.showingGlobalSearch;
+        self.showingGlobalSearch=active;
+        if (active) {
+            if (!self.settingsDataSource) self.settingsDataSource=[NMSettingsDataSource globalSearchDataSource];
+            BOOL rowsChanged=[self.settingsDataSource updateQuery:self.appliedSearchQuery
+                                                    featureFilter:NMSettingsFeatureFilterAll];
+            changed=changed || rowsChanged;
         }
     }
-    self.globalSearchSections=results;
+    [self recordMeasurement:NMSettingsMeasurementFilter since:start];
+    return changed;
 }
+
 - (NMSettingsSection *)visibleSectionAtIndex:(NSInteger)index {
-    NSArray<NMSettingsSection *> *sections=[self visibleSections];
-    return index>=0 && (NSUInteger)index<sections.count ? sections[(NSUInteger)index] : nil;
+    return [self.settingsDataSource sectionAtIndex:index];
 }
 - (NMSettingsItem *)visibleItemAtIndexPath:(NSIndexPath *)path {
-    NMSettingsSection *section=[self visibleSectionAtIndex:path.section];
-    return path.row>=0 && (NSUInteger)path.row<section.items.count ? section.items[(NSUInteger)path.row] : nil;
+    return [self.settingsDataSource itemAtIndexPath:path];
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
-    NSString *query=searchController.searchBar.text?:@"";
-    if([self.lastSearchQuery isEqualToString:query])return;
+    if (searchController!=self.settingsSearchController) return;
+    // Avoid flashing an empty result list for uncommitted Pinyin input.
+    if (searchController.searchBar.searchTextField.markedTextRange) {
+        self.searchGeneration++;
+        self.lastSearchQuery=self.appliedSearchQuery;
+        return;
+    }
+    NSString *query=[searchController.searchBar.text copy] ?: @"";
+    if ([self.lastSearchQuery isEqualToString:query]) return;
     self.lastSearchQuery=query;
     NSUInteger generation=++self.searchGeneration;
-    // Coalesce rapid typing into one table update. A stale queued update
-    // must never replace the user's latest query or refresh a dismissed page.
+    if ([self.appliedSearchQuery isEqualToString:query]) return;
+    if (!query.length) {
+        [self synchronizePendingQuery];
+        return;
+    }
     __weak typeof(self) weakSelf=self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,120*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
         typeof(self) strongSelf=weakSelf;
-        if (!strongSelf || !strongSelf.isViewLoaded ||
-            !strongSelf.view.window || strongSelf.searchGeneration!=generation ||
+        if (!strongSelf.viewIfLoaded.window || strongSelf.searchGeneration!=generation ||
             ![strongSelf.lastSearchQuery isEqualToString:query]) return;
-        if ([strongSelf.appliedSearchQuery isEqualToString:query]) return;
-        [strongSelf applySettingsQuery:query];
-        [strongSelf updateEmptyState];
-        [strongSelf.tableView reloadData];
+        [strongSelf synchronizePendingQuery];
     });
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSections].count : NMSettingsHomeSections().count;}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].items.count : ((section>=0 && (NSUInteger)section<NMSettingsHomeSections().count) ? NMSettingsHomeSections()[(NSUInteger)section].count : 0);}
-- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section { if (!self.categoryPage && !self.showingGlobalSearch) return nil; NMSettingsSection *s=[self visibleSectionAtIndex:section]; if(s.items.count)return nil; UILabel *label=[UILabel new]; label.text=@"当前分类暂无可用功能"; label.textAlignment=NSTextAlignmentCenter; label.textColor=UIColor.secondaryLabelColor; label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; return label; }
-- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section { return (!self.categoryPage && !self.showingGlobalSearch) || [self visibleSectionAtIndex:section].items.count?UITableViewAutomaticDimension:52.0; }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].title : ((section>=0 && (NSUInteger)section<NMSettingsHomeSectionTitles().count) ? NMSettingsHomeSectionTitles()[(NSUInteger)section] : nil);}
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].footer : nil;}
+- (void)updateHomeCell:(UITableViewCell *)cell item:(NMSettingsHomeItem *)home {
+    if (home.action==NMSettingsHomeActionExperience || home.action==NMSettingsHomeActionInterface) {
+        NMFeatureCategory category=home.action==NMSettingsHomeActionExperience ? NMFeatureCategoryExperience : NMFeatureCategoryInterface;
+        NSArray<NMFeatureDescriptor *> *features=NMFeaturesInCategory(category);
+        NSUInteger enabled=0;
+        for (NMFeatureDescriptor *feature in features) if (NMFeatureIsEnabled(feature)) enabled++;
+        cell.detailTextLabel.text=[NSString stringWithFormat:@"已开启 %lu / %lu",(unsigned long)enabled,(unsigned long)features.count];
+    } else if (home.action==NMSettingsHomeActionUndo) {
+        NMConfigurationPlan *undo=NMRecentConfigurationUndo;
+        if (!undo.changedIdentifiers.count) cell.detailTextLabel.text=@"本次运行中暂无可撤销的配置更改";
+        else if (NMConfigurationConflicts(undo,[self configurationValuesForIdentifiers:undo.baseline.allKeys]).count)
+            cell.detailTextLabel.text=@"相关开关已变化，需要手动调整";
+        else cell.detailTextLabel.text=[NSString stringWithFormat:@"可撤销 %lu 项开关更改",(unsigned long)undo.changedIdentifiers.count];
+    } else cell.detailTextLabel.text=home.detail;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (!self.categoryPage && !self.showingGlobalSearch) {
         UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"NMCategoryCell"];
         if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"NMCategoryCell"];
         NMSettingsHomeItem *home=NMSettingsHomeItemAt(indexPath.section,indexPath.row);
         cell.textLabel.text=home.title;
+        cell.textLabel.numberOfLines=0;
         cell.textLabel.adjustsFontForContentSizeCategory=YES;
         cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
-        if (home.action==NMSettingsHomeActionExperience || home.action==NMSettingsHomeActionInterface) {
-            NMFeatureCategory category=home.action==NMSettingsHomeActionExperience ? NMFeatureCategoryExperience : NMFeatureCategoryInterface;
-            NSArray<NMFeatureDescriptor *> *features=NMFeaturesInCategory(category);
-            NSUInteger enabled=0;
-            for (NMFeatureDescriptor *feature in features) if (NMFeatureIsEnabled(feature)) enabled++;
-            cell.detailTextLabel.text=[NSString stringWithFormat:@"已开启 %lu / %lu",(unsigned long)enabled,(unsigned long)features.count];
-        } else if (home.action==NMSettingsHomeActionUndo) {
-            NMConfigurationPlan *undo=NMRecentConfigurationUndo;
-            if (!undo.changedIdentifiers.count) cell.detailTextLabel.text=@"本次运行中暂无可撤销的配置更改";
-            else if (NMConfigurationConflicts(undo,[self configurationValuesForIdentifiers:undo.baseline.allKeys]).count)
-                cell.detailTextLabel.text=@"相关开关已变化，需要手动调整";
-            else cell.detailTextLabel.text=[NSString stringWithFormat:@"可撤销 %lu 项开关更改",(unsigned long)undo.changedIdentifiers.count];
-        } else cell.detailTextLabel.text=home.detail;
+        [self updateHomeCell:cell item:home];
         cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
         cell.detailTextLabel.numberOfLines=0;
         cell.imageView.image=[UIImage systemImageNamed:home.symbol];
@@ -361,10 +396,18 @@ static void NMRemoveSharedFile(NSURL *url) {
     if(!cell) cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuseID];
     cell.accessoryType=UITableViewCellAccessoryNone;
     cell.selectionStyle=UITableViewCellSelectionStyleDefault;
-    cell.textLabel.text=item.title; cell.detailTextLabel.text=item.detail; cell.detailTextLabel.numberOfLines=0;
+    cell.textLabel.text=item.title;
+    cell.textLabel.numberOfLines=0;
+    cell.detailTextLabel.text=item.detail;
+    cell.detailTextLabel.numberOfLines=0;
     cell.textLabel.adjustsFontForContentSizeCategory=YES;
     cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
-    if(self.adaptiveAppearance){cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}else{cell.backgroundColor=UIColor.systemBackgroundColor;cell.textLabel.font=[UIFont systemFontOfSize:17.0];cell.detailTextLabel.font=[UIFont systemFontOfSize:12.0];cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;}
+    cell.backgroundColor=self.adaptiveAppearance ? UIColor.secondarySystemGroupedBackgroundColor : UIColor.systemBackgroundColor;
+    cell.textLabel.font=self.adaptiveAppearance ? [UIFont preferredFontForTextStyle:UIFontTextStyleBody]
+        : [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:[UIFont systemFontOfSize:17.0]];
+    cell.detailTextLabel.font=self.adaptiveAppearance ? [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]
+        : [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[UIFont systemFontOfSize:12.0]];
+    cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
     if(item.kind==NMSettingsItemKindFeature){
         cell.detailTextLabel.text=[self detailForFeature:item.feature];
         UISwitch *toggle=[cell.accessoryView isKindOfClass:UISwitch.class]?(UISwitch *)cell.accessoryView:[UISwitch new];
@@ -383,40 +426,78 @@ static void NMRemoveSharedFile(NSURL *url) {
     NSString *status=NMFeatureStatusText(feature.identifier,NMFeatureIsEnabled(feature),feature.availability);
     return [NSString stringWithFormat:@"%@\n%@",feature.featureDescription ?: @"",status];
 }
-- (BOOL)synchronizePendingQuery {
-    NSString *query=self.settingsSearchController.searchBar.text ?: @"";
-    if ([self.appliedSearchQuery isEqualToString:query]) return NO;
-    self.searchGeneration++;
-    self.lastSearchQuery=query;
-    [self applySettingsQuery:query];
+- (NSString *)committedQuery {
+    UISearchBar *bar=self.settingsSearchController.searchBar;
+    return bar.searchTextField.markedTextRange ? self.appliedSearchQuery : (bar.text ?: @"");
+}
+- (void)synchronizePendingQuery {
+    NSString *query=[self committedQuery];
+    if ([self.appliedSearchQuery isEqualToString:query]) return;
+    BOOL changed=[self applySettingsQuery:query filter:self.settingsDataSource.featureFilter];
     [self updateEmptyState];
-    [self.tableView reloadData];
-    return YES;
+    if (changed) [self reloadSettingsTable];
+}
+- (void)refreshSettingsAfterChange:(NSString *)identifier forceReload:(BOOL)force {
+    NMSettingsFeatureFilter filter=self.settingsDataSource.featureFilter;
+    BOOL dynamicFilter=filter==NMSettingsFeatureFilterEnabled || filter==NMSettingsFeatureFilterDisabled;
+    NSString *query=[self committedQuery];
+    if (dynamicFilter || ![self.appliedSearchQuery isEqualToString:query]) {
+        BOOL rowsChanged=[self applySettingsQuery:query filter:filter];
+        [self updateEmptyState];
+        force=force || rowsChanged;
+    }
+    if (force) [self reloadSettingsTable];
+    else if (self.hasAppeared) [self refreshVisibleSettingsForIdentifier:identifier];
 }
 - (void)featureSwitchChanged:(UISwitch *)sender {
-    NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier); if(!feature)return;
-    // Reloading search results can reuse or remove the switch; preserve the
-    // user's requested value before synchronizing the pending query.
+    NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier);
+    if (!feature) return;
     BOOL enabled=sender.on;
     NMSetFeatureEnabled(feature,enabled);
     BOOL appearanceChanged=[feature.identifier isEqualToString:@"interface.adaptive_settings"];
     if (appearanceChanged) [self applyAdaptiveAppearance];
-    BOOL filtered=self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll;
-    // Apply the new preference before building pending search results.
-    // Synchronization already refreshes the table when the query changed.
-    if (filtered) [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
-    if (![self synchronizePendingQuery]) {
-        if (filtered || appearanceChanged) {
-            [self updateEmptyState];
-            [self.tableView reloadData];
-        } else {
-            [self refreshVisibleFeatureSwitches];
-        }
-    }
+    [self refreshSettingsAfterChange:feature.identifier forceReload:appearanceChanged];
     NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(enabled)});
+}
+// The search controller itself is a presented controller. Dismiss it before
+// opening an alert, picker or share sheet; do not guess its animation length.
+- (void)performSettingsAction:(NMSettingsItemKind)kind {
+    switch (kind) {
+        case NMSettingsItemKindExportNativeVerification:
+        case NMSettingsItemKindExportJSON:
+        case NMSettingsItemKindExportReport:
+        case NMSettingsItemKindExportConfiguration:
+            [self beginSettingsExport:kind];
+            break;
+        case NMSettingsItemKindImportConfiguration: [self importConfiguration]; break;
+        case NMSettingsItemKindResetConfiguration: [self confirmResetConfiguration]; break;
+        case NMSettingsItemKindUndoConfiguration: [self confirmUndoConfiguration]; break;
+        default: break;
+    }
+}
+- (void)requestSettingsAction:(NMSettingsItemKind)kind {
+    if (self.pendingSearchAction) return;
+    if (self.settingsSearchController.active) {
+        self.pendingSearchAction=@(kind);
+        self.settingsSearchController.active=NO;
+        return;
+    }
+    [self performSettingsAction:kind];
+}
+- (void)didDismissSearchController:(UISearchController *)searchController {
+    if (searchController!=self.settingsSearchController || !self.pendingSearchAction) return;
+    __weak typeof(self) weakSelf=self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf=weakSelf;
+        NSNumber *action=strongSelf.pendingSearchAction;
+        strongSelf.pendingSearchAction=nil;
+        if (!action || strongSelf.settingsSearchController.active || ![strongSelf canPresentExport]) return;
+        [strongSelf performSettingsAction:(NMSettingsItemKind)action.unsignedIntegerValue];
+    });
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (self.pendingSearchAction) return;
     // Resolve the tapped row before applying pending search text. A reload can
     // reorder or remove rows, so the old index path must not be reused.
     BOOL homeWasVisible=!self.categoryPage && !self.showingGlobalSearch;
@@ -426,10 +507,10 @@ static void NMRemoveSharedFile(NSURL *url) {
     if (homeWasVisible) {
         NMSettingsHomeItem *home=selectedHome;
         if (!home) return;
-        if (home.action==NMSettingsHomeActionExport) { [self beginSettingsExport:NMSettingsItemKindExportConfiguration]; return; }
-        if (home.action==NMSettingsHomeActionImport) { [self importConfiguration]; return; }
-        if (home.action==NMSettingsHomeActionReset) { [self confirmResetConfiguration]; return; }
-        if (home.action==NMSettingsHomeActionUndo) { [self confirmUndoConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionExport) { [self requestSettingsAction:NMSettingsItemKindExportConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionImport) { [self requestSettingsAction:NMSettingsItemKindImportConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionReset) { [self requestSettingsAction:NMSettingsItemKindResetConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionUndo) { [self requestSettingsAction:NMSettingsItemKindUndoConfiguration]; return; }
         UINavigationController *navigation=self.navigationController;
         if (!navigation || navigation.topViewController!=self || navigation.transitionCoordinator) return;
         NMEnhanceSettingsController *child=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -471,11 +552,11 @@ static void NMRemoveSharedFile(NSURL *url) {
         case NMSettingsItemKindExportJSON:
         case NMSettingsItemKindExportReport:
         case NMSettingsItemKindExportConfiguration:
-            [self beginSettingsExport:item.kind];
+        case NMSettingsItemKindImportConfiguration:
+        case NMSettingsItemKindResetConfiguration:
+        case NMSettingsItemKindUndoConfiguration:
+            [self requestSettingsAction:item.kind];
             return;
-        case NMSettingsItemKindImportConfiguration:[self importConfiguration];return;
-        case NMSettingsItemKindResetConfiguration:[self confirmResetConfiguration];return;
-        case NMSettingsItemKindUndoConfiguration:[self confirmUndoConfiguration];return;
         case NMSettingsItemKindAbout:controller=[[NMProjectStatusViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
     }
     if (controller) {
@@ -487,18 +568,25 @@ static void NMRemoveSharedFile(NSURL *url) {
         [navigation pushViewController:controller animated:YES];
     }
 }
-- (void)refreshVisibleFeatureSwitches {
-    if (!self.categoryPage && !self.showingGlobalSearch) return;
+- (void)refreshVisibleSettingsForIdentifier:(NSString *)identifier {
+    BOOL home=!self.categoryPage && !self.showingGlobalSearch;
     for (NSIndexPath *path in self.tableView.indexPathsForVisibleRows) {
-        NMSettingsItem *item=[self visibleItemAtIndexPath:path];
         UITableViewCell *cell=[self.tableView cellForRowAtIndexPath:path];
-        if (item.kind!=NMSettingsItemKindFeature || ![cell.accessoryView isKindOfClass:UISwitch.class]) continue;
+        if (home) {
+            NMSettingsHomeItem *row=NMSettingsHomeItemAt(path.section,path.row);
+            if (row && [cell.reuseIdentifier isEqualToString:@"NMCategoryCell"]) [self updateHomeCell:cell item:row];
+            continue;
+        }
+        NMSettingsItem *item=[self visibleItemAtIndexPath:path];
+        if (!item.feature || (identifier && ![identifier isEqual:item.feature.identifier]) ||
+            ![cell.accessoryView isKindOfClass:UISwitch.class]) continue;
         UISwitch *toggle=(UISwitch *)cell.accessoryView;
+        if (![toggle.accessibilityIdentifier isEqual:item.feature.identifier]) continue;
         toggle.on=NMFeatureIsEnabled(item.feature);
         toggle.enabled=item.feature.availability!=NMFeatureAvailabilityUnavailable || toggle.on;
         NSString *detail=[self detailForFeature:item.feature];
         toggle.accessibilityHint=detail;
-        cell.detailTextLabel.text=detail;
+        if (![cell.detailTextLabel.text isEqualToString:detail]) cell.detailTextLabel.text=detail;
     }
 }
 - (void)showConfigurationStatus:(NSString *)message {
@@ -558,12 +646,9 @@ static void NMRemoveSharedFile(NSURL *url) {
     if (result==NMConfigurationWriteSuccess && plan.changedIdentifiers.count) {
         NMRecentConfigurationUndo=remember ? NMConfigurationReversePlan(plan) : nil;
     }
-    [self applyAdaptiveAppearance];
-    if (self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll) {
-        [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
-        [self updateEmptyState];
-    }
-    [self.tableView reloadData];
+    BOOL appearanceChanged=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,YES)!=self.adaptiveAppearance;
+    if (appearanceChanged) [self applyAdaptiveAppearance];
+    [self refreshSettingsAfterChange:nil forceReload:appearanceChanged];
     switch (result) {
         case NMConfigurationWriteSuccess: return YES;
         case NMConfigurationWriteConflict:

@@ -60,6 +60,13 @@ typedef NS_ENUM(NSUInteger, NMSettingsFeatureFilter) {
 @property(nonatomic,assign,readonly) NMFeatureCategory selectedCategory;
 @property(nonatomic,assign,readonly) BOOL enabledOnly;
 @property(nonatomic,assign,readonly) NMSettingsFeatureFilter featureFilter;
+// A category builds only its own rows. The home page requests the global
+// index lazily and uses one query pass for all categories.
+- (instancetype)initWithFeatureCategory:(NMFeatureCategory)category;
++ (instancetype)globalSearchDataSource;
+// YES only when the new section/row membership requires a table reload.
+// Enabled/disabled filters always re-read live preferences.
+- (BOOL)updateQuery:(NSString *)query featureFilter:(NMSettingsFeatureFilter)filter;
 - (void)reload;
 - (void)applySearchQuery:(NSString *)query;
 - (void)applyFeatureCategory:(NMFeatureCategory)category;

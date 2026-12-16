@@ -3,6 +3,7 @@
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
 #import "../Core/NMBuildIdentity.h"
+#import "../Core/NMSettingsHome.h"
 
 @interface NMDiagnosticsViewController ()
 @property(nonatomic,strong) NMDiagnosticSnapshot *snapshot;
@@ -32,24 +33,32 @@
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 3;
+    return self.snapshot ? 4 : 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return self.snapshot ? 7 : 0;
-    if (section == 1) return self.classNames.count;
+    if (!self.snapshot) return self.features.count;
+    if (section == 0) return 7;
+    if (section == 1) return self.snapshot.settingsPageMetrics.count;
+    if (section == 2) return self.classNames.count;
     return self.features.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 0) {
-        if (!self.snapshot) return @"点击右上角刷新采集运行状态";
+        if (!self.snapshot) return @"功能开关 · 点击右上角刷新采集运行状态";
         NSString *time=[NSDateFormatter localizedStringFromDate:self.snapshot.capturedAt
             dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle];
         return [NSString stringWithFormat:@"环境 · %@",time ?: @"未知"];
     }
-    if (section == 1) return @"运行时组件";
+    if (section == 1) return self.snapshot.settingsPageMetrics.count ? @"插件页面 · 本次运行" : nil;
+    if (section == 2) return self.snapshot ? @"运行时组件" : nil;
     return @"功能开关（开启不代表已生效）";
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section!=1 || !self.snapshot.settingsPageMetrics.count) return nil;
+    return @"耗时按最近一次 / 最长一次显示。显示耗时包含转场动画，搜索耗时不含输入等待。整表刷新仅统计插件主动调用。";
 }
 
 - (UITableViewCell *)cellForTableView:(UITableView *)tableView {
@@ -67,7 +76,7 @@
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [self cellForTableView:tableView];
-    if (indexPath.section == 0) {
+    if (self.snapshot && indexPath.section == 0) {
         NSArray *titles = @[@"Bundle", @"网易云版本", @"网易云构建", @"iOS", @"设备", @"插件构建", @"插件提交"];
         NSArray *values = @[
             self.snapshot.bundleIdentifier ?: @"unknown",
@@ -84,6 +93,13 @@
     }
 
     if (indexPath.section == 1) {
+        NSDictionary *page=self.snapshot.settingsPageMetrics[indexPath.row];
+        cell.textLabel.text=page[@"title"];
+        cell.detailTextLabel.text=[NMSettingsPageMetrics detailForPage:page];
+        return cell;
+    }
+
+    if (indexPath.section == 2) {
         NSString *name = self.classNames[indexPath.row];
         cell.textLabel.text = name;
         cell.detailTextLabel.text = self.snapshot.classStates[name];

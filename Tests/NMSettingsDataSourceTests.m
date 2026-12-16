@@ -14,7 +14,10 @@
     return self;
 }
 @end
+static NSUInteger registryReads;
+static NSUInteger preferenceReads;
 NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
+    registryReads++;
     static NSArray *features; static dispatch_once_t once;
     dispatch_once(&once,^{
         features=@[
@@ -27,7 +30,10 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
     return features;
 }
 static NSMutableSet<NSString *> *enabledFeatures;
-BOOL NMFeatureIsEnabled(NMFeatureDescriptor *feature) { return [enabledFeatures containsObject:feature.identifier]; }
+BOOL NMFeatureIsEnabled(NMFeatureDescriptor *feature) {
+    preferenceReads++;
+    return [enabledFeatures containsObject:feature.identifier];
+}
 NSString *NMFeatureCategoryTitle(NMFeatureCategory category) {
     return category==NMFeatureCategoryExperience?@"体验":category==NMFeatureCategoryInterface?@"界面":@"诊断";
 }
@@ -36,6 +42,86 @@ static NSIndexPath *Path(NSUInteger section,NSUInteger row) {
     NSUInteger indexes[2]={section,row};
     return [NSIndexPath indexPathWithIndexes:indexes length:2];
 }
+static void CheckGlobalIndex(void) {
+    NSUInteger before=registryReads;
+    NMSettingsDataSource *global=[NMSettingsDataSource globalSearchDataSource];
+    Check(registryReads==before+1,@"global search builds a single registry index");
+    NSMutableSet *sections=[NSMutableSet set];
+    NSMutableSet *features=[NSMutableSet set];
+    NSMutableSet *actions=[NSMutableSet set];
+    for (NMSettingsSection *section in global.sections) {
+        Check(section.items.count>0,@"no phantom empty sections");
+        Check(![sections containsObject:section.identifier],@"unique section identities");
+        [sections addObject:section.identifier];
+        for (NMSettingsItem *item in section.items) {
+            if (item.kind==NMSettingsItemKindFeature) {
+                Check(![features containsObject:item.feature.identifier],@"no duplicate switches");
+                [features addObject:item.feature.identifier];
+            } else {
+                Check(![actions containsObject:@(item.kind)],@"no duplicate actions");
+                [actions addObject:@(item.kind)];
+            }
+        }
+    }
+    Check(features.count==4 && actions.count==18,@"full feature and action catalog");
+    Check([sections containsObject:@"interface"] && [sections containsObject:@"experience"],@"distinct category IDs");
+    Check([actions containsObject:@(NMSettingsItemKindAbout)],@"global about retained");
+    Check([global updateQuery:@"界面 GLASS" featureFilter:NMSettingsFeatureFilterAll],@"mixed query changes rows");
+    Check(global.sections.count==1 && [global sectionAtIndex:0].items.count==1,@"only one match");
+    NSArray *snapshot=global.sections;
+    Check(![global updateQuery:@"  界面   GLASS\n" featureFilter:NMSettingsFeatureFilterAll],@"equivalent whitespace");
+    Check(![global updateQuery:@"玻璃" featureFilter:NMSettingsFeatureFilterAll],@"equivalent row membership");
+    Check(global.sections==snapshot && [global.query isEqual:@"玻璃"],@"reuse stable rows while advancing query");
+    Check([global updateQuery:@"no-results" featureFilter:NMSettingsFeatureFilterAll],@"first empty list");
+    Check(![global updateQuery:@"still-no-results" featureFilter:NMSettingsFeatureFilterAll],@"empty to empty does not reload");
+    Check([global updateQuery:@"关于" featureFilter:NMSettingsFeatureFilterAll],@"about section searchable");
+    Check(global.sections.count==1 && [global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindAbout,@"about appears once");
+    Check([global updateQuery:@"导出" featureFilter:NMSettingsFeatureFilterAll],@"search export actions");
+    Check([global sectionAtIndex:0].items.count==4,@"four exports in the catalog");
+    Check(registryReads==before+1,@"typing does not rebuild the index");
+    NMSettingsDataSource *second=[NMSettingsDataSource globalSearchDataSource];
+    [second applySearchQuery:@"玻璃"];
+    Check([global.query isEqual:@"导出"] && [global sectionAtIndex:0].items.count==4,@"independent controller state");
+    [global applyFeatureCategory:NMFeatureCategoryInterface];
+    Check(!global.sections.count,@"returning to a category keeps the query but not global actions");
+    [global applySearchQuery:@""];
+    Check(global.sections.count==2,@"single-category index restored");
+}
+
+static void CheckCombinedFilter(void) {
+    NSUInteger before=registryReads;
+    NMSettingsDataSource *category=[[NMSettingsDataSource alloc] initWithFeatureCategory:NMFeatureCategoryDiagnostics];
+    Check(registryReads==before+1,@"direct category construction");
+    Check(category.sections.count==2 && [[category sectionAtIndex:0].identifier isEqual:@"engineering"],
+          @"diagnostics with no switches opens on useful actions");
+    for (NMSettingsSection *section in category.sections) Check(section.items.count>0,@"no placeholder footer");
+    [category applyFeatureCategory:NMFeatureCategoryExperience];
+    [enabledFeatures removeAllObjects];
+    [enabledFeatures addObject:@"experience.ads"];
+    preferenceReads=0;
+    Check([category updateQuery:@"广告" featureFilter:NMSettingsFeatureFilterEnabled],@"combined filter change");
+    Check(preferenceReads==3,@"one state pass, not a query pass followed by a filter pass");
+    Check([category itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindFeature,@"matching enabled feature");
+    Check(![category updateQuery:@"广告" featureFilter:NMSettingsFeatureFilterEnabled],@"same live results are stable");
+    [enabledFeatures removeAllObjects];
+    Check([category updateQuery:@"广告" featureFilter:NMSettingsFeatureFilterEnabled],@"same query rereads dynamic preferences");
+    Check(!category.sections.count,@"last enabled switch no longer displayed");
+    Check([category updateQuery:@"广告" featureFilter:NMSettingsFeatureFilterDisabled],@"show disabled switch");
+    [enabledFeatures addObject:@"experience.ads"];
+    Check([category updateQuery:@"广告" featureFilter:NMSettingsFeatureFilterDisabled],@"disabled list updates in place");
+    Check(!category.sections.count,@"no stale disabled result");
+    [category updateQuery:@"" featureFilter:NMSettingsFeatureFilterAll];
+    NSUInteger reads=preferenceReads;
+    for (NSUInteger i=0;i<100;i++) {
+        [category updateQuery:(i%2 ? @"清理" : @"广告") featureFilter:NMSettingsFeatureFilterReady];
+        Check(category.sections.count==1 && [category sectionAtIndex:0].items.count==1,@"repeat search keeps one feature");
+    }
+    Check(preferenceReads==reads,@"availability searches need no preference reads");
+    [category reload];
+    Check([category.query isEqual:@"清理"] && category.featureFilter==NMSettingsFeatureFilterReady &&
+          [category sectionAtIndex:0].items.count==1,@"explicit reload keeps query and filter");
+}
+
 int main(void) {
     @autoreleasepool {
         enabledFeatures=[NSMutableSet setWithObject:@"experience.ads"];
@@ -94,6 +180,8 @@ int main(void) {
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindUndoConfiguration,@"configuration undo discoverable");
         [source applySearchQuery:@"does-not-exist"];
         Check(source.sections.count==0,@"no results");
+        CheckGlobalIndex();
+        CheckCombinedFilter();
         NSLog(@"Settings data source tests passed");
     }
     return 0;
