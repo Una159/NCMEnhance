@@ -84,9 +84,26 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     [self updateEmptyState];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
 }
-- (void)setupCategoryHome {
+- (NSArray<UIMenuElement *> *)singleFeatureActions {
     __weak typeof(self) weakSelf=self;
     NSMutableArray<UIMenuElement *> *choices=[NSMutableArray array];
+    NMTestConfigurationBackup *backup=[[NMTestConfigurationBackup alloc]
+                                       initWithDefaults:NSUserDefaults.standardUserDefaults];
+    if (backup.exists) {
+        UIAction *restore=[UIAction actionWithTitle:@"恢复测试前开关"
+            image:[UIImage systemImageNamed:@"arrow.uturn.backward"] identifier:nil
+            handler:^(__kindof UIAction *action) {
+                [weakSelf confirmTestBackup:backup discard:NO];
+            }];
+        UIAction *discard=[UIAction actionWithTitle:@"保留当前开关并删除备份"
+            image:[UIImage systemImageNamed:@"trash"] identifier:nil
+            handler:^(__kindof UIAction *action) {
+                [weakSelf confirmTestBackup:backup discard:YES];
+            }];
+        discard.attributes=UIMenuElementAttributesDestructive;
+        [choices addObject:[UIMenu menuWithTitle:@"首次测试前的备份" image:nil identifier:nil
+                                          options:UIMenuOptionsDisplayInline children:@[restore,discard]]];
+    }
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         UIAction *choice=[UIAction actionWithTitle:feature.title image:nil identifier:nil
             handler:^(__kindof UIAction *action) {
@@ -96,9 +113,18 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
             choice.attributes=UIMenuElementAttributesDisabled;
         [choices addObject:choice];
     }
+    return [choices copy];
+}
+- (void)setupCategoryHome {
+    // Rebuild on demand, including after a relaunch or another settings window.
+    __weak typeof(self) weakSelf=self;
+    UIDeferredMenuElement *actions=[UIDeferredMenuElement elementWithUncachedProvider:
+        ^(void (^completion)(NSArray<UIMenuElement *> *)) {
+            completion([weakSelf singleFeatureActions] ?: @[]);
+        }];
     UIBarButtonItem *testButton=[[UIBarButtonItem alloc] initWithTitle:@"单项测试"
         style:UIBarButtonItemStylePlain target:nil action:nil];
-    testButton.menu=[UIMenu menuWithTitle:@"仅开启所选功能" children:choices];
+    testButton.menu=[UIMenu menuWithTitle:@"仅开启所选功能" children:@[actions]];
     self.navigationItem.rightBarButtonItem=testButton;
     UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,76)];
     UILabel *label=[UILabel new];
@@ -506,6 +532,104 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     }
     return !self.presentedViewController && !self.navigationController.transitionCoordinator;
 }
+
+- (NSDictionary<NSString *,NSNumber *> *)allConfigurationValues {
+    NSMutableDictionary *values=[NSMutableDictionary dictionary];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+        if (!feature.identifier.length || !feature.preferenceKey.length || values[feature.identifier]) return nil;
+        values[feature.identifier]=@(NMFeatureIsEnabled(feature));
+    }
+    return [values copy];
+}
+
+// All bulk changes share the same conflict check, off-before-on write order
+// and preference readback. A failed change must not replace the previous undo.
+- (BOOL)applyCheckedPlan:(NMConfigurationPlan *)plan rememberUndo:(BOOL)remember {
+    NMConfigurationWriteResult result=NMConfigurationApplyVerified(plan,
+        ^NSNumber *(NSString *key) {
+            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(key);
+            return feature ? @(NMFeatureIsEnabled(feature)) : nil;
+        }, ^(NSString *key, BOOL enabled) {
+            NMSetFeatureEnabled(NMFeatureWithIdentifier(key),enabled);
+        });
+    if (result==NMConfigurationWriteSuccess && plan.changedIdentifiers.count) {
+        NMRecentConfigurationUndo=remember ? NMConfigurationReversePlan(plan) : nil;
+    }
+    [self applyAdaptiveAppearance];
+    if (self.categoryPage && self.settingsDataSource.featureFilter!=NMSettingsFeatureFilterAll) {
+        [self.settingsDataSource applyFeatureFilter:self.settingsDataSource.featureFilter];
+        [self updateEmptyState];
+    }
+    [self.tableView reloadData];
+    switch (result) {
+        case NMConfigurationWriteSuccess: return YES;
+        case NMConfigurationWriteConflict:
+            [self showConfigurationStatus:@"开关已变化，请重新确认"];
+            break;
+        case NMConfigurationWriteRolledBack:
+            [self showConfigurationStatus:@"写入未生效，已恢复原开关"];
+            break;
+        case NMConfigurationWriteIncomplete:
+            [self showConfigurationStatus:@"未能完全恢复，请核对当前开关"];
+            break;
+    }
+    return NO;
+}
+
+- (void)confirmTestBackup:(NMTestConfigurationBackup *)backup discard:(BOOL)discard {
+    if (![self canStartConfigurationOperation]) return;
+    if (!backup.exists || ![backup isCurrent]) {
+        [self showConfigurationStatus:@"测试备份已变化，请重新打开菜单"];
+        return;
+    }
+    NMConfigurationPlan *plan=nil;
+    NSString *message=@"仅删除首次测试前的备份，不改变当前开关。删除后无法再用这份备份恢复。";
+    if (!discard) {
+        plan=[backup restorePlanForValues:[self allConfigurationValues]];
+        if (!plan) {
+            [self showConfigurationMessage:@"无法恢复测试前开关"
+                message:@"备份不完整或对应功能已移除。未修改开关。可在单项测试菜单中选择保留当前开关并删除备份。"];
+            return;
+        }
+        for (NSString *identifier in plan.changedIdentifiers) {
+            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+            if (plan.desired[identifier].boolValue && feature.availability==NMFeatureAvailabilityUnavailable) {
+                [self showConfigurationMessage:@"暂时无法恢复"
+                    message:[NSString stringWithFormat:@"「%@」当前不可用，已保留备份，未修改开关。",feature.title ?: identifier]];
+                return;
+            }
+        }
+        message=plan.changedIdentifiers.count
+            ? [NSString stringWithFormat:@"将恢复首次测试前的开关，覆盖以下更改（包括手动调整）。核对成功后删除测试备份。\n\n%@",
+               [self configurationChangesDescription:plan]]
+            : @"当前开关与备份一致。结束测试并删除这份备份？";
+    }
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:
+        (discard ? @"保留当前开关？" : @"恢复测试前开关？") message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf=self;
+    NSString *actionTitle=discard ? @"删除备份" : (plan.changedIdentifiers.count ? @"确认恢复" : @"结束测试");
+    [alert addAction:[UIAlertAction actionWithTitle:actionTitle
+        style:(discard ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault)
+        handler:^(UIAlertAction *action) {
+            typeof(self) strongSelf=weakSelf;
+            if (!strongSelf) return;
+            if (![backup isCurrent]) {
+                [strongSelf showConfigurationStatus:@"测试备份已变化，请重新确认"];
+                return;
+            }
+            if (!discard && ![strongSelf applyCheckedPlan:plan rememberUndo:YES]) return;
+            if (![backup removeIfCurrent]) {
+                [strongSelf showConfigurationStatus:@"备份未清除，请重新检查单项测试菜单"];
+                return;
+            }
+            [strongSelf showConfigurationStatus:discard ? @"已保留当前开关并删除备份" : @"已恢复测试前开关"];
+            NMEventRecord(NMEventLevelInfo,@"settings",discard ? @"test backup discarded" : @"test backup restored",
+                          @{@"changed":@(plan.changedIdentifiers.count)});
+        }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)importConfiguration {
     if (![self canStartConfigurationOperation]) return;
     self.configurationImportGeneration++;
@@ -615,17 +739,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     [preview addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf) return;
-        if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
-            [strongSelf showConfigurationStatus:@"配置已变化，请重新选择文件"];
-            return;
-        }
-        if (plan.changedIdentifiers.count) NMRecentConfigurationUndo=NMConfigurationReversePlan(plan);
-        for (NSString *identifier in plan.changedIdentifiers) {
-            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
-            if (feature) NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]);
-        }
-        [strongSelf applyAdaptiveAppearance];
-        [strongSelf.tableView reloadData];
+        if (![strongSelf applyCheckedPlan:plan rememberUndo:YES]) return;
         [strongSelf showConfigurationStatus:changed ? [NSString stringWithFormat:@"已恢复 %lu 项开关",(unsigned long)changed] : @"配置相同，无需更改"];
         NMEventRecord(NMEventLevelInfo,@"settings",@"configuration imported",@{@"count":@(recognized.count),@"changed":@(changed)});
     }]];
@@ -638,12 +752,20 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     if (target && (target.availability==NMFeatureAvailabilityUnavailable ||
                    !target.identifier.length || ![NMAllFeatures() containsObject:target])) return;
     if (![self canStartConfigurationOperation]) return;
-    NSMutableDictionary<NSString *,NSNumber *> *defaults=[NSMutableDictionary dictionary];
-    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        if (feature.identifier.length) defaults[feature.identifier]=target ? @([feature.identifier isEqualToString:target.identifier]) : @(feature.defaultEnabled);
+    NSDictionary *current=[self allConfigurationValues];
+    NMTestConfigurationBackup *backup=nil;
+    NMConfigurationPlan *plan=nil;
+    if (target) {
+        plan=NMConfigurationSingleFeaturePlan(target.identifier,current);
+        backup=[[NMTestConfigurationBackup alloc] initWithDefaults:NSUserDefaults.standardUserDefaults];
+    } else if (current.count) {
+        NSMutableDictionary *defaults=[NSMutableDictionary dictionary];
+        for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+            defaults[feature.identifier]=@(feature.defaultEnabled);
+        }
+        plan=NMConfigurationMakePlan(defaults,current);
     }
-    NMConfigurationPlan *plan=NMConfigurationMakePlan(defaults,[self configurationValuesForIdentifiers:defaults.allKeys]);
-    if (plan.unresolvedIdentifiers.count) {
+    if (!plan || plan.unresolvedIdentifiers.count) {
         [self showConfigurationMessage:(target ? @"无法开始测试" : @"无法恢复默认") message:@"部分开关状态无法读取，请重新打开插件后再试。"];
         return;
     }
@@ -653,7 +775,11 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         return;
     }
     NSString *message=[NSString stringWithFormat:@"将 %lu 个开关恢复为默认值。\n\n%@",(unsigned long)changes,[self configurationChangesDescription:plan]];
-    if (target) message=[NSString stringWithFormat:@"仅开启「%@」，关闭其他功能。配置会保留，覆盖上次撤销记录。本次运行内可撤销。仅测试开关隔离，不保证效果生效。\n\n%@",target.title,[self configurationChangesDescription:plan]];
+    if (target) {
+        NSString *backupNote=backup.exists ? @"沿用首次测试前的备份，不覆盖它。" : @"先备份当前开关。";
+        message=[NSString stringWithFormat:@"仅开启「%@」，关闭其他功能。%@重启后仍可从「单项测试」恢复。此次切换会替换上一次撤销记录。\n\n%@",
+                 target.title,backupNote,[self configurationChangesDescription:plan]];
+    }
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:(target ? @"单项测试" : @"恢复默认开关") message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
@@ -664,16 +790,16 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
             [strongSelf showConfigurationStatus:@"配置已变化，请重新确认"];
             return;
         }
-        NSUInteger updated=0;
-        if (plan.changedIdentifiers.count) NMRecentConfigurationUndo=NMConfigurationReversePlan(plan);
-        for (NSString *identifier in plan.changedIdentifiers) {
-            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
-            if (feature) { NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]); updated++; }
+        if (target && ![backup preserveOriginalValues:plan.baseline]) {
+            [strongSelf showConfigurationStatus:@"备份已变化或不兼容，未切换开关"];
+            return;
         }
-        [strongSelf applyAdaptiveAppearance];
-        [strongSelf.tableView reloadData];
-        [strongSelf showConfigurationStatus:target ? @"已切换至单项测试，可在首页撤销" : updated ? [NSString stringWithFormat:@"已恢复 %lu 项默认开关",(unsigned long)updated] : @"开关已是默认状态"];
-        NMEventRecord(NMEventLevelInfo,@"settings",(target ? @"single feature test" : @"configuration reset"),@{@"changed":@(updated)});
+        if (![strongSelf applyCheckedPlan:plan rememberUndo:YES]) return;
+        NSString *result=target ? [NSString stringWithFormat:@"仅开启：%@",target.title]
+            : [NSString stringWithFormat:@"已恢复 %lu 项默认开关",(unsigned long)changes];
+        [strongSelf showConfigurationStatus:result];
+        NMEventRecord(NMEventLevelInfo,@"settings",(target ? @"single feature test" : @"configuration reset"),
+                      @{@"changed":@(changes),@"identifier":target.identifier ?: @""});
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -681,7 +807,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     if (![self canStartConfigurationOperation]) return;
     NMConfigurationPlan *plan=NMRecentConfigurationUndo;
     if (!plan.changedIdentifiers.count) {
-        [self showConfigurationMessage:@"没有可撤销的更改" message:@"只能撤销本次运行中最近一次配置导入或恢复默认。"];
+        [self showConfigurationMessage:@"没有可撤销的更改" message:@"只能撤销本次运行中最近一次批量更改。测试前的备份请从「单项测试」恢复。"];
         return;
     }
     if (NMConfigurationConflicts(plan,[self configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
@@ -696,18 +822,11 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     [alert addAction:[UIAlertAction actionWithTitle:@"撤销更改" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         typeof(self) strongSelf=weakSelf;
         if (!strongSelf) return;
-        if (plan!=NMRecentConfigurationUndo ||
-            NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
-            [strongSelf showConfigurationStatus:@"配置已变化，无法撤销"];
+        if (plan!=NMRecentConfigurationUndo) {
+            [strongSelf showConfigurationStatus:@"撤销记录已变化，请重新确认"];
             return;
         }
-        for (NSString *identifier in plan.changedIdentifiers) {
-            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
-            if (feature) NMSetFeatureEnabled(feature,[plan.desired[identifier] boolValue]);
-        }
-        NMRecentConfigurationUndo=nil;
-        [strongSelf applyAdaptiveAppearance];
-        [strongSelf.tableView reloadData];
+        if (![strongSelf applyCheckedPlan:plan rememberUndo:NO]) return;
         [strongSelf showConfigurationStatus:[NSString stringWithFormat:@"已撤销 %lu 项开关更改",(unsigned long)plan.changedIdentifiers.count]];
         NMEventRecord(NMEventLevelInfo,@"settings",@"configuration change undone",@{@"changed":@(plan.changedIdentifiers.count)});
     }]];
