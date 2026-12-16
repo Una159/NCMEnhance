@@ -160,6 +160,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         @"classes": self.classStates ?: @{},
         @"features": self.featureStates ?: @{},
         @"featureTestScope": NMFeatureTestScope(self.featureStates),
+        @"diagnosticLog": NMDiagnosticLogStatistics(),
         @"featureStatus": featureStatus,
         @"experiencePolicy": NMExperienceSurfacePolicySnapshot() ?: @{},
         @"experienceSuppression": NMExperienceSuppressionStatistics() ?: @{},
@@ -250,6 +251,9 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     double cacheRatio=(classified+cached)?((double)cached/(double)(classified+cached)):0.0;
     double bypassRatio=classified?((double)[fast[@"bypass"] unsignedIntegerValue]/(double)classified):0.0;
     [text appendString:@"\nHardening metrics\n"];
+    NSDictionary *io=NMDiagnosticLogStatistics();
+    [text appendFormat:@"- 日志（采集时）：收到 %@，已写入 %@，待写 %@，队列丢弃 %@，写入失败 %@，批次 %@\n",
+        io[@"accepted"],io[@"written"],io[@"pending"],io[@"dropped"],io[@"failed"],io[@"batches"]];
     [text appendFormat:@"- fast-path classified=%@ cached=%@ bypass=%@ cacheRatio=%.1f%% bypassRatio=%.1f%%\n",fast[@"classified"]?:@0,fast[@"cached"]?:@0,fast[@"bypass"]?:@0,cacheRatio*100.0,bypassRatio*100.0];
     [text appendFormat:@"- settings discovery rejected=%@ scans=%@ detected=%@ cacheHits=%@\n",discovery[@"gateRejected"]?:@0,discovery[@"hierarchyScans"]?:@0,discovery[@"detected"]?:@0,discovery[@"cacheHits"]?:@0];
     [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@\n",visual[@"applied"]?:@0,visual[@"restored"]?:@0,visual[@"refreshed"]?:@0];
@@ -296,34 +300,11 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
 }
 @end
 
-NSString *NMDiagnosticLogPath(void) {
-    return [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"];
-}
-NSString *NMDiagnosticExportDirectory(void) {
-    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-Exports"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
-    return directory;
-}
-static NSString *NMDiagnosticTimestamp(void) {
-    NSDateFormatter *formatter = [NSDateFormatter new];
-    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    formatter.dateFormat = @"yyyyMMdd-HHmmss";
-    return [formatter stringFromDate:[NSDate date]];
-}
 NSString *NMDiagnosticWriteSnapshot(NMDiagnosticSnapshot *snapshot, NSError **error) {
-    if (!snapshot) snapshot = [NMDiagnosticSnapshot capture];
-    NSData *data = [snapshot JSONData:error];
-    if (!data) return nil;
-    NSString *path = [NMDiagnosticExportDirectory() stringByAppendingPathComponent:
-                      [NSString stringWithFormat:@"NCMEnhance-%@.json", NMDiagnosticTimestamp()]];
-    return [data writeToFile:path options:NSDataWritingAtomic error:error] ? path : nil;
+    if (!snapshot) snapshot=[NMDiagnosticSnapshot capture];
+    return NMDiagnosticWriteJSONFile([snapshot dictionaryRepresentation],NO,error).path;
 }
 NSString *NMDiagnosticWriteCombinedReport(NMDiagnosticSnapshot *snapshot, NSError **error) {
-    if (!snapshot) snapshot = [NMDiagnosticSnapshot capture];
-    NSMutableString *report = [[snapshot textReport] mutableCopy];
-    NSString *log = NMDiagnosticReadLog();
-    if (log.length) [report appendFormat:@"\nRuntime log\n-----------\n%@", log];
-    NSString *path = [NMDiagnosticExportDirectory() stringByAppendingPathComponent:
-                      [NSString stringWithFormat:@"NCMEnhance-%@.txt", NMDiagnosticTimestamp()]];
-    return [report writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:error] ? path : nil;
+    if (!snapshot) snapshot=[NMDiagnosticSnapshot capture];
+    return NMDiagnosticWriteTextFile([snapshot textReport],error).path;
 }

@@ -40,11 +40,22 @@
 @property(nonatomic,assign) NSUInteger configurationImportGeneration;
 @property(nonatomic,assign) NSUInteger configurationStatusGeneration;
 @property(nonatomic,assign) BOOL configurationImportInProgress;
+@property(nonatomic,assign) NSUInteger exportGeneration;
+@property(nonatomic,assign) BOOL exportInProgress;
 @property(nonatomic,weak) UIDocumentPickerViewController *activeConfigurationPicker;
 @end
 
 // This undo record lives only for the current app process and is accessed on the main thread.
 static NMConfigurationPlan *NMRecentConfigurationUndo;
+
+// Only remove the unique temporary URL returned for this request. An activity
+// may legitimately keep reading the file after the settings page disappears.
+static void NMRemoveSharedFile(NSURL *url) {
+    if (!url) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    });
+}
 
 @implementation NMEnhanceSettingsController
 - (void)viewDidLoad {
@@ -167,6 +178,12 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
 }
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
+    if (self.exportInProgress) {
+        self.exportGeneration++;
+        self.exportInProgress=NO;
+        self.configurationStatusGeneration++;
+        self.navigationItem.prompt=nil;
+    }
     if (self.isMovingFromParentViewController || self.isBeingDismissed || self.navigationController.isBeingDismissed) {
         self.configurationImportGeneration++;
         self.configurationStatusGeneration++;
@@ -409,7 +426,7 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     if (homeWasVisible) {
         NMSettingsHomeItem *home=selectedHome;
         if (!home) return;
-        if (home.action==NMSettingsHomeActionExport) { [self exportConfiguration]; return; }
+        if (home.action==NMSettingsHomeActionExport) { [self beginSettingsExport:NMSettingsItemKindExportConfiguration]; return; }
         if (home.action==NMSettingsHomeActionImport) { [self importConfiguration]; return; }
         if (home.action==NMSettingsHomeActionReset) { [self confirmResetConfiguration]; return; }
         if (home.action==NMSettingsHomeActionUndo) { [self confirmUndoConfiguration]; return; }
@@ -449,31 +466,13 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
         case NMSettingsItemKindBridgeEvidence:controller=[[NMBridgeEvidenceViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindContractVerification:controller=[[NMContractVerificationViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindInterfaceVerification:controller=[[NMInterfaceVerificationViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
-        case NMSettingsItemKindExportNativeVerification:{
-            if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
-            NSError *error=nil;
-            NSString *path=NMWriteNativeSettingsMinimalVerificationReport(&error);
-            if (!path.length) {
-                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败"
-                    message:error.localizedDescription?:@"无法生成验证报告"
-                    preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
-                [self presentViewController:alert animated:YES completion:nil];
-                return;
-            }
-            UIActivityViewController *a=[[UIActivityViewController alloc]
-                initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
-            if(a.popoverPresentationController){
-                a.popoverPresentationController.sourceView=self.view;
-                a.popoverPresentationController.sourceRect=self.view.bounds;
-            }
-            [self presentViewController:a animated:YES completion:nil];
-            return;
-        }
         case NMSettingsItemKindEventLog:controller=[[NMEventLogViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
-        case NMSettingsItemKindExportJSON:[self exportDiagnostic:NO];return;
-        case NMSettingsItemKindExportReport:[self exportDiagnostic:YES];return;
-        case NMSettingsItemKindExportConfiguration:[self exportConfiguration];return;
+        case NMSettingsItemKindExportNativeVerification:
+        case NMSettingsItemKindExportJSON:
+        case NMSettingsItemKindExportReport:
+        case NMSettingsItemKindExportConfiguration:
+            [self beginSettingsExport:item.kind];
+            return;
         case NMSettingsItemKindImportConfiguration:[self importConfiguration];return;
         case NMSettingsItemKindResetConfiguration:[self confirmResetConfiguration];return;
         case NMSettingsItemKindUndoConfiguration:[self confirmUndoConfiguration];return;
@@ -526,6 +525,10 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     return values;
 }
 - (BOOL)canStartConfigurationOperation {
+    if (self.exportInProgress) {
+        [self showConfigurationStatus:@"正在准备分享文件，请稍候"];
+        return NO;
+    }
     if (self.configurationImportInProgress) {
         [self showConfigurationStatus:@"配置正在读取，请稍候"];
         return NO;
@@ -832,46 +835,96 @@ static NMConfigurationPlan *NMRecentConfigurationUndo;
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
-- (void)exportConfiguration {
-    if (![self canStartConfigurationOperation]) return;
-    NSMutableDictionary<NSString *,NSNumber *> *features=[NSMutableDictionary dictionary];
-    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-        if (feature.identifier.length) features[feature.identifier]=@(NMFeatureIsEnabled(feature));
-    }
-    NSError *error=nil;
-    NSData *data=NMConfigurationEncode(features,&error);
-    NSString *fileName=[NSString stringWithFormat:@"NCMEnhance-settings-%@.json",NSUUID.UUID.UUIDString];
-    NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:fileName]];
-    if (!data || ![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
-        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败"
-            message:error.localizedDescription ?: @"无法生成配置文件"
-            preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
+- (BOOL)canPresentExport {
+    if (!self.viewIfLoaded.window || self.isBeingDismissed || self.isMovingFromParentViewController ||
+        self.presentedViewController || self.navigationController.transitionCoordinator ||
+        self.navigationController.isBeingDismissed) return NO;
+    if (self.navigationController && self.navigationController.topViewController!=self) return NO;
+    UIWindowScene *scene=self.viewIfLoaded.window.windowScene;
+    return !scene || scene.activationState==UISceneActivationStateForegroundActive;
+}
+
+- (void)finishSettingsExport:(NSURL *)url error:(NSError *)error generation:(NSUInteger)generation {
+    if (self.exportGeneration!=generation || !self.exportInProgress) {
+        NMRemoveSharedFile(url);
         return;
     }
-    UIActivityViewController *activity=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
-    if (activity.popoverPresentationController) {
-        activity.popoverPresentationController.sourceView=self.view;
-        activity.popoverPresentationController.sourceRect=self.view.bounds;
+    self.exportInProgress=NO;
+    self.configurationStatusGeneration++;
+    self.navigationItem.prompt=nil;
+    if (![self canPresentExport]) {
+        NMRemoveSharedFile(url);
+        return;
+    }
+    if (!url) {
+        [self showConfigurationMessage:@"导出失败" message:error.localizedDescription ?: @"未能生成分享文件，请重试。"];
+        return;
+    }
+    UIActivityViewController *activity=[[UIActivityViewController alloc]
+        initWithActivityItems:@[url] applicationActivities:nil];
+    UIPopoverPresentationController *popover=activity.popoverPresentationController;
+    if (popover) {
+        popover.sourceView=self.view;
+        popover.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMidY(self.view.bounds),1,1);
     }
     activity.completionWithItemsHandler=^(UIActivityType type, BOOL completed, NSArray *items, NSError *activityError) {
-        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+        NMRemoveSharedFile(url);
     };
     [self presentViewController:activity animated:YES completion:nil];
 }
-- (void)exportDiagnostic:(BOOL)combined {
-    if (self.presentedViewController || self.navigationController.transitionCoordinator) return;
-    NSError *error=nil; NMDiagnosticSnapshot *snapshot=[NMDiagnosticSnapshot capture];
-    NSString *path=combined?NMDiagnosticWriteCombinedReport(snapshot,&error):NMDiagnosticWriteSnapshot(snapshot,&error);
-    if(!path.length){
-        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败" message:error.localizedDescription?:@"无法生成诊断文件" preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil]; return;
+
+- (void)beginSettingsExport:(NMSettingsItemKind)kind {
+    if (![self canStartConfigurationOperation] || ![self canPresentExport]) return;
+    self.exportInProgress=YES;
+    NSUInteger generation=++self.exportGeneration;
+    __weak typeof(self) weakSelf=self;
+    // Avoid resizing the navigation bar for a fast local export.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf=weakSelf;
+        if (strongSelf.exportInProgress && strongSelf.exportGeneration==generation)
+            [strongSelf showConfigurationStatus:@"正在准备分享文件…"];
+    });
+
+    // Only the main thread may gather live UI state. Do not let the background
+    // block retain the controller, the snapshot or any mutable report objects.
+    NSDictionary *values=nil;
+    NSString *summary=nil;
+    switch (kind) {
+        case NMSettingsItemKindExportConfiguration:
+            values=[self allConfigurationValues];
+            break;
+        case NMSettingsItemKindExportReport:
+            summary=[[[NMDiagnosticSnapshot capture] textReport] copy];
+            break;
+        case NMSettingsItemKindExportJSON:
+            values=NMDiagnosticDetachedJSON([[NMDiagnosticSnapshot capture] dictionaryRepresentation]);
+            break;
+        case NMSettingsItemKindExportNativeVerification:
+            values=NMDiagnosticDetachedJSON(NMNativeSettingsMinimalVerificationReport());
+            break;
+        default:
+            self.exportInProgress=NO;
+            return;
     }
-    UIActivityViewController *activity=[[UIActivityViewController alloc]initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
-    if(activity.popoverPresentationController){activity.popoverPresentationController.sourceView=self.view;activity.popoverPresentationController.sourceRect=self.view.bounds;}
-    [self presentViewController:activity animated:YES completion:nil];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        @autoreleasepool {
+            NSError *error=nil;
+            NSURL *url=nil;
+            if (kind==NMSettingsItemKindExportConfiguration) {
+                NSData *encoded=values ? NMConfigurationEncode(values,&error) : nil;
+                if (encoded) url=NMDiagnosticWriteConfigurationFile(encoded,&error);
+            } else if (kind==NMSettingsItemKindExportReport) {
+                url=NMDiagnosticWriteTextFile(summary,&error);
+            } else {
+                url=NMDiagnosticWriteJSONFile(values,kind==NMSettingsItemKindExportNativeVerification,&error);
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(self) strongSelf=weakSelf;
+                if (!strongSelf) { NMRemoveSharedFile(url); return; }
+                [strongSelf finishSettingsExport:url error:error generation:generation];
+            });
+        }
+    });
 }
 - (void)showAbout {
     NSString *version=[NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] description]?:@"unknown";

@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "NMDiagnostics.h"
 
 @interface NMDiagnosticSnapshot : NSObject
 @property(nonatomic,copy,readonly) NSString *bundleIdentifier;
@@ -15,7 +16,5 @@
 - (NSData *)JSONData:(NSError **)error;
 @end
 
-FOUNDATION_EXPORT NSString *NMDiagnosticLogPath(void);
-FOUNDATION_EXPORT NSString *NMDiagnosticExportDirectory(void);
 FOUNDATION_EXPORT NSString *NMDiagnosticWriteSnapshot(NMDiagnosticSnapshot *snapshot, NSError **error);
 FOUNDATION_EXPORT NSString *NMDiagnosticWriteCombinedReport(NMDiagnosticSnapshot *snapshot, NSError **error);
