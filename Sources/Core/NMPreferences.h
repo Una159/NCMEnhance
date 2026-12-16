@@ -5,6 +5,11 @@ FOUNDATION_EXPORT NSString * const NMPreferencePopupSuppression;
 FOUNDATION_EXPORT NSString * const NMPreferenceAdaptiveSettingsAppearance;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceHierarchyObserver;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceVerifiedVisualAdapter;
+FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceTabGlass;
+FOUNDATION_EXPORT NSString * const NMPreferenceInterfacePlaybarGlass;
+FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceTabShadow;
+FOUNDATION_EXPORT NSString * const NMPreferenceInterfacePlaybarShadow;
+// Legacy keys are read only as fallbacks for existing installations.
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceGlassSurface;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceFloatingShadow;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfacePlayerSoftening;

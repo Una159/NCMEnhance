@@ -31,9 +31,46 @@ int main(void) {
         NSArray<NSString *> *keys=@[NMPreferenceAutoSkipLaunchAd,
             NMPreferenceInternalAdFilter,NMPreferencePopupSuppression,
             NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceHierarchyObserver,
-            NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfaceGlassSurface,
-            NMPreferenceInterfaceFloatingShadow,NMPreferenceInterfacePlayerSoftening,
+            NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfaceTabGlass,
+            NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfaceTabShadow,
+            NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,
             NMPreferenceHostNavigationDiagnostics,NMPreferencePlaybackSurfaceDiagnostics];
+        Check(keys.count==13,@"all thirteen independent preferences");
+        NSArray *legacy=@[NMPreferenceInterfaceGlassSurface,NMPreferenceInterfaceFloatingShadow];
+        NSArray *split=@[NMPreferenceInterfaceTabGlass,NMPreferenceInterfacePlaybarGlass,
+                         NMPreferenceInterfaceTabShadow,NMPreferenceInterfacePlaybarShadow];
+        NSMutableDictionary *savedValues=[NSMutableDictionary dictionary];
+        NSArray *all=[legacy arrayByAddingObjectsFromArray:split];
+        for (NSString *key in all) {
+            id old=[defaults objectForKey:key];
+            if (old) savedValues[key]=old;
+            [defaults removeObjectForKey:key];
+        }
+        @try {
+            for (NSString *key in split) Check(!NMPreferenceBool(key,YES),@"fresh install defaults off");
+            [defaults setBool:YES forKey:NMPreferenceInterfaceGlassSurface];
+            Check(NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO) &&
+                  NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO),@"preserve paired opt-in");
+            Check(![defaults objectForKey:NMPreferenceInterfaceTabGlass],@"read does not write during layout");
+            Check(!NMPreferenceBool(NMPreferenceInterfaceTabShadow,YES) &&
+                  !NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,YES),@"glass never enables shadow");
+            NMSetPreferenceBool(NMPreferenceInterfaceTabGlass,NO);
+            Check(!NMPreferenceBool(NMPreferenceInterfaceTabGlass,YES) &&
+                  NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO),@"explicit tab opt-out wins");
+            [defaults setObject:@"yes" forKey:NMPreferenceInterfaceFloatingShadow];
+            NMSetPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO);
+            Check(NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO) &&
+                  !NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,YES),@"playbar opt-out is independent");
+            [defaults setObject:@2 forKey:NMPreferenceInterfaceFloatingShadow];
+            Check(!NMPreferenceBool(NMPreferenceInterfaceTabShadow,YES),@"malformed legacy value stays off");
+            [defaults setObject:@[] forKey:NMPreferenceInterfacePlaybarGlass];
+            Check(!NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,YES),@"malformed split value never falls back to enabled");
+        } @finally {
+            for (NSString *key in all) {
+                if (savedValues[key]) [defaults setObject:savedValues[key] forKey:key];
+                else [defaults removeObjectForKey:key];
+            }
+        }
         for (NSString *key in keys) {
             id saved=[defaults objectForKey:key];
             @try {

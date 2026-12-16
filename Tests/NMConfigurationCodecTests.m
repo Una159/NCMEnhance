@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #include <string.h>
+#import "../Sources/Core/NMVisualPolicy.h"
 #import "../Sources/Core/NMConfigurationCodec.h"
 
 static void Require(BOOL condition, NSString *message) {
@@ -76,6 +77,23 @@ int main(void) {
         Require(NMConfigurationDecode(encoded,known,&error)!=nil && error==nil,@"successful decode clears previous error");
         error=[NSError errorWithDomain:@"previous" code:1 userInfo:nil];
         Require(NMConfigurationEncode(@{@"one":@YES},&error)!=nil && error==nil,@"successful encode clears previous error");
+        NSSet *splitKeys=[NSSet setWithArray:@[NMTabGlassID,NMPlaybarGlassID,NMTabShadowID,NMPlaybarShadowID]];
+        NSData *legacy=NMConfigurationEncode(@{@"interface.glass_surface":@YES,@"interface.floating_shadow":@NO,
+                                               @"future":@YES},&error);
+        NMConfigurationImport *converted=NMConfigurationDecode(legacy,splitKeys,&error);
+        Require([converted.features isEqual:@{NMTabGlassID:@YES,NMPlaybarGlassID:@YES,
+                  NMTabShadowID:@NO,NMPlaybarShadowID:@NO}],@"old JSON expands to independent bars");
+        Require([converted.unknownIdentifiers isEqual:@[@"future"]],@"only unknown keys reported");
+        NSData *mixed=NMConfigurationEncode(@{@"interface.glass_surface":@YES,NMTabGlassID:@NO},&error);
+        NMConfigurationImport *override=NMConfigurationDecode(mixed,splitKeys,&error);
+        Require([override.features isEqual:@{NMTabGlassID:@NO,NMPlaybarGlassID:@YES}],
+                   @"explicit split opt-out wins; omitted shadow stays untouched");
+        NSDictionary *separate=@{NMTabGlassID:@YES,NMPlaybarGlassID:@NO,NMTabShadowID:@NO,NMPlaybarShadowID:@YES};
+        NSData *exported=NMConfigurationEncode(separate,&error);
+        Require([NMConfigurationDecode(exported,splitKeys,&error).features isEqual:separate],@"split controls round trip");
+        NSData *invalidLegacy=JSON(@"{\"format\":\"NCMEnhance.settings\",\"version\":1,\"features\":{\"interface.glass_surface\":1,\"interface.tab_glass\":false}}");
+        Require(!NMConfigurationDecode(invalidLegacy,splitKeys,&error) && error.code==NMConfigurationErrorInvalidFeatures,
+                   @"validate all legacy values before expanding");
         NSLog(@"Configuration codec tests passed");
     }
     return 0;

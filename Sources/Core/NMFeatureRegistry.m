@@ -1,4 +1,7 @@
 #import "NMFeatureRegistry.h"
+#import "NMVisualPolicy.h"
+#import "NMFeatureStatus.h"
+#import "../Features/NMInterfaceVisualAdapter.h"
 #import "NMPreferences.h"
 #import "NMCompatibility.h"
 #import "NMDiagnostics.h"
@@ -101,20 +104,38 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        NMFeatureDescriptor *glass=[[NMFeatureDescriptor alloc]
-            initWithIdentifier:@"interface.glass_surface"
-            title:@"底栏与播放条玻璃效果"
-            featureDescription:@"为已确认的底栏与播放条加入模糊层；开启仅保存设置，未确认组件不会生效。"
-            preferenceKey:NMPreferenceInterfaceGlassSurface
+        NMFeatureDescriptor *tabGlass=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:NMTabGlassID
+            title:@"底栏玻璃"
+            featureDescription:@"玻璃仅用于已确认的底栏，不影响播放条或其他页面。"
+            preferenceKey:NMPreferenceInterfaceTabGlass
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        NMFeatureDescriptor *floatingShadow=[[NMFeatureDescriptor alloc]
-            initWithIdentifier:@"interface.floating_shadow"
-            title:@"底栏与播放条悬浮阴影"
-            featureDescription:@"为已确认的底栏与播放条添加阴影；开启仅保存设置，未确认组件不会生效。"
-            preferenceKey:NMPreferenceInterfaceFloatingShadow
+        NMFeatureDescriptor *playbarGlass=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:NMPlaybarGlassID
+            title:@"播放条玻璃"
+            featureDescription:@"玻璃仅用于已确认的迷你播放条，不影响底栏或完整播放页。"
+            preferenceKey:NMPreferenceInterfacePlaybarGlass
+            defaultEnabled:NO
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
+        NMFeatureDescriptor *tabShadow=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:NMTabShadowID
+            title:@"底栏悬浮阴影"
+            featureDescription:@"仅为已确认的底栏添加阴影，不会开启玻璃。"
+            preferenceKey:NMPreferenceInterfaceTabShadow
+            defaultEnabled:NO
+            category:NMFeatureCategoryInterface
+            availability:NMFeatureAvailabilityReady
+            requiredClasses:@[]];
+        NMFeatureDescriptor *playbarShadow=[[NMFeatureDescriptor alloc]
+            initWithIdentifier:NMPlaybarShadowID
+            title:@"播放条悬浮阴影"
+            featureDescription:@"仅为已确认的迷你播放条添加阴影，不会开启玻璃。"
+            preferenceKey:NMPreferenceInterfacePlaybarShadow
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
@@ -146,7 +167,8 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance, observer, visual, glass, floatingShadow, playerSoftening, navigationDiagnostics, playbackDiagnostics];
+        features = @[launch, ads, popups, appearance, observer, visual,
+                     tabGlass, playbarGlass, tabShadow, playbarShadow, playerSoftening, navigationDiagnostics, playbackDiagnostics];
     });
     return features;
 }
@@ -174,6 +196,8 @@ BOOL NMFeatureIsEnabled(NMFeatureDescriptor *feature) {
 void NMSetFeatureEnabled(NMFeatureDescriptor *feature, BOOL enabled) {
     if (!feature || feature.preferenceKey.length == 0) return;
     NMSetPreferenceBool(feature.preferenceKey, enabled);
+    if (NMFeatureRequiresComponentApproval(feature.identifier))
+        NMInterfaceVisualAdapterSettingsChanged();
     if (!enabled) {
         NSString *module=nil;
         if ([feature.identifier isEqualToString:@"experience.internal_ads"]) module=@"internal_ads";

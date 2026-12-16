@@ -1,3 +1,4 @@
+#import "NMVisualPolicy.h"
 #import "NMConfigurationPlan.h"
 
 @interface NMConfigurationPlan ()
@@ -154,7 +155,8 @@ static NSString *const NMTestBackupKey=@"NCMEnhance.Settings.SingleFeatureBackup
     if (![session isKindOfClass:NSString.class] || !session.length ||
         !NMValidSwitchSnapshot(original)) return nil;
     // A newer plugin may add keys. Never infer their previous state.
-    NMConfigurationPlan *plan=NMConfigurationMakePlan(original,current);
+    NSDictionary *expanded=NMExpandedVisualSettings(original,[NSSet setWithArray:current.allKeys]);
+    NMConfigurationPlan *plan=NMConfigurationMakePlan(expanded,current);
     return plan.unresolvedIdentifiers.count ? nil : plan;
 }
 

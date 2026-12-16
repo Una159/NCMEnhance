@@ -1,3 +1,4 @@
+#import "NMVisualPolicy.h"
 #import "NMConfigurationCodec.h"
 #import <CoreFoundation/CoreFoundation.h>
 
@@ -91,7 +92,10 @@ NMConfigurationImport *NMConfigurationDecode(NSData *data, NSSet<NSString *> *kn
             NMConfigurationFail(error,NMConfigurationErrorInvalidFeatures,@"开关值必须为 true 或 false。");
             return nil;
         }
-        if ([knownIdentifiers containsObject:key]) recognized[key]=value;
+    }
+    NSDictionary *expanded=NMExpandedVisualSettings(input,knownIdentifiers);
+    for (NSString *key in expanded) {
+        if ([knownIdentifiers containsObject:key]) recognized[key]=expanded[key];
         else [unknown addObject:key];
     }
     if (!recognized.count) {

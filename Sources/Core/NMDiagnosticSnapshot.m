@@ -273,11 +273,14 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     NSArray *active=scope[@"enabled"];
     [text appendFormat:@"\n开关快照：%@（%lu/%@）\n",scope[@"mode"],(unsigned long)active.count,scope[@"total"]];
     if (active.count==1) [text appendFormat:@"单项：%@\n",active.firstObject];
-    NSSet *effects=[NSSet setWithArray:@[@"interface.glass_surface",@"interface.floating_shadow",
-        @"interface.verified_visual_adapter",@"interface.player_softening"]];
-    if ([effects intersectsSet:[NSSet setWithArray:active]] && visual[@"applied"] &&
-        [visual[@"applied"] unsignedIntegerValue]==0) {
-        [text appendString:@"视觉开关已开启，未记录到应用操作；不能据此判断单项效果。\n"];
+    NSDictionary *counts=visual[@"applicationsByFeature"];
+    [text appendString:@"\n视觉效果（本次运行累计，非当前可见状态）\n"];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+        NSNumber *count=counts[feature.identifier];
+        if (!count) continue;
+        BOOL enabled=[self.featureStates[feature.identifier] boolValue];
+        [text appendFormat:@"- %@：%@，累计应用 %@ 次%@\n",feature.title,enabled ? @"开启" : @"关闭",count,
+            (enabled && !count.unsignedIntegerValue) ? @"（未记录到应用）" : @""];
     }
     NSArray<NMSelfCheckResult *> *checks=NMRunSelfChecks();
     NSDictionary *selfCheck = NMSelfCheckSummary(checks);

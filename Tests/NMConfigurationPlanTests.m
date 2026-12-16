@@ -1,13 +1,14 @@
 #import <Foundation/Foundation.h>
 #import "../Sources/Core/NMConfigurationPlan.h"
 #include <stdlib.h>
+#import "../Sources/Core/NMVisualPolicy.h"
 static void Check(BOOL condition,NSString *message) { if (!condition) { NSLog(@"FAIL %@",message); exit(1); } }
 
-// Exercise all 2^11 starting masks against all 11 possible targets.
+// Exercise all 2^13 starting masks against all 13 possible targets.
 // Use an identifier that sorts first as well as one that sorts last so the
 // test fails if the implementation just writes in alphabetical order.
 static void CheckExclusiveSwitching(void) {
-    const NSUInteger count=11;
+    const NSUInteger count=13;
     NSMutableArray<NSString *> *keys=[NSMutableArray array];
     for (NSUInteger i=0;i<count;i++) {
         [keys addObject:[NSString stringWithFormat:@"switch.%02lu",(unsigned long)i]];
@@ -112,6 +113,16 @@ static void CheckTestRecovery(void) {
         Check([recovery preserveOriginalValues:initial],@"a new test can start with identical values");
         Check(![old removeIfCurrent],@"stale dialog cannot clear a newer session");
         Check([recovery removeIfCurrent] && !recovery.exists,@"explicit discard");
+        NSDictionary *paired=@{@"interface.glass_surface":@YES,@"interface.floating_shadow":@NO,@"other":@NO};
+        Check([recovery preserveOriginalValues:paired],@"simulate earlier test session");
+        NSDictionary *split=@{NMTabGlassID:@NO,NMPlaybarGlassID:@NO,
+                              NMTabShadowID:@YES,NMPlaybarShadowID:@NO,@"other":@YES};
+        NMConfigurationPlan *upgraded=[recovery restorePlanForValues:split];
+        Check([upgraded.desired isEqual:@{NMTabGlassID:@YES,NMPlaybarGlassID:@YES,NMTabShadowID:@NO,
+              NMPlaybarShadowID:@NO,@"other":@NO}],@"restore original paired switches after upgrade");
+        Check([recovery preserveOriginalValues:split],@"continue older test without replacing its baseline");
+        Check([[recovery restorePlanForValues:split].desired isEqual:upgraded.desired],@"continued session retains first backup");
+        Check([recovery removeIfCurrent],@"end upgraded test");
         [reopened setObject:@"invalid" forKey:@"NCMEnhance.Settings.SingleFeatureBackup.v1"];
         NMTestConfigurationBackup *invalid=[[NMTestConfigurationBackup alloc] initWithDefaults:reopened];
         Check(invalid.exists && ![invalid restorePlanForValues:initial],@"corrupt backup cannot apply");
@@ -154,7 +165,7 @@ int main(void) {
         CheckExclusiveSwitching();
         CheckFailedWrites();
         CheckTestRecovery();
-        NSLog(@"Configuration plan tests passed (22528 exclusive transitions plus recovery cases)");
+        NSLog(@"Configuration plan tests passed (106496 exclusive transitions plus recovery cases)");
     }
     return 0;
 }

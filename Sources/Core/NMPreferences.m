@@ -5,6 +5,10 @@ NSString * const NMPreferencePopupSuppression = @"NCMEnhance.PopupSuppression";
 NSString * const NMPreferenceAdaptiveSettingsAppearance = @"NCMEnhance.AdaptiveSettingsAppearance";
 NSString * const NMPreferenceInterfaceHierarchyObserver = @"NCMEnhance.InterfaceHierarchyObserver";
 NSString * const NMPreferenceInterfaceVerifiedVisualAdapter = @"NCMEnhance.InterfaceVerifiedVisualAdapter";
+NSString * const NMPreferenceInterfaceTabGlass = @"NCMEnhance.InterfaceTabGlass";
+NSString * const NMPreferenceInterfacePlaybarGlass = @"NCMEnhance.InterfacePlaybarGlass";
+NSString * const NMPreferenceInterfaceTabShadow = @"NCMEnhance.InterfaceTabShadow";
+NSString * const NMPreferenceInterfacePlaybarShadow = @"NCMEnhance.InterfacePlaybarShadow";
 NSString * const NMPreferenceInterfaceGlassSurface = @"NCMEnhance.InterfaceGlassSurface";
 NSString * const NMPreferenceInterfaceFloatingShadow = @"NCMEnhance.InterfaceFloatingShadow";
 NSString * const NMPreferenceInterfacePlayerSoftening = @"NCMEnhance.InterfacePlayerSoftening";
@@ -24,6 +28,10 @@ static NSSet<NSString *> *NMOptInPreferenceKeys(void) {
             NMPreferenceAdaptiveSettingsAppearance,
             NMPreferenceInterfaceHierarchyObserver,
             NMPreferenceInterfaceVerifiedVisualAdapter,
+            NMPreferenceInterfaceTabGlass,
+            NMPreferenceInterfacePlaybarGlass,
+            NMPreferenceInterfaceTabShadow,
+            NMPreferenceInterfacePlaybarShadow,
             NMPreferenceInterfaceGlassSurface,
             NMPreferenceInterfaceFloatingShadow,
             NMPreferenceInterfacePlayerSoftening,
@@ -36,10 +44,24 @@ static NSSet<NSString *> *NMOptInPreferenceKeys(void) {
 
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
     if (!key.length) return defaultValue;
-    id value=[NSUserDefaults.standardUserDefaults objectForKey:key];
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    id value=[defaults objectForKey:key];
+    // Read-through only; never mutate defaults during layout. After a user
+    // explicitly sets either new switch it no longer inherits its old value.
+    if (!value) {
+        if ([key isEqualToString:NMPreferenceInterfaceTabGlass] ||
+            [key isEqualToString:NMPreferenceInterfacePlaybarGlass])
+            value=[defaults objectForKey:NMPreferenceInterfaceGlassSurface];
+        else if ([key isEqualToString:NMPreferenceInterfaceTabShadow] ||
+                 [key isEqualToString:NMPreferenceInterfacePlaybarShadow])
+            value=[defaults objectForKey:NMPreferenceInterfaceFloatingShadow];
+    }
     // Preferences can survive upgrades or contain values written by older
     // versions. Never send boolValue to an arbitrary stored object.
-    if ([value isKindOfClass:NSNumber.class]) return [value boolValue];
+    if ([value isKindOfClass:NSNumber.class]) {
+        if ([NMOptInPreferenceKeys() containsObject:key]) return [value isEqualToNumber:@1];
+        return [value boolValue];
+    }
     if ([value isKindOfClass:NSString.class]) {
         NSString *text=[[value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
         if ([text isEqualToString:@"yes"] || [text isEqualToString:@"true"] || [text isEqualToString:@"1"]) return YES;

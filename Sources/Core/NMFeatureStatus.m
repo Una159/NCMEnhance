@@ -1,11 +1,13 @@
 #import "NMFeatureStatus.h"
+#import "NMVisualPolicy.h"
 
 BOOL NMFeatureRequiresComponentApproval(NSString *identifier) {
     static NSSet<NSString *> *identifiers;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         identifiers=[NSSet setWithArray:@[@"interface.verified_visual_adapter", @"interface.glass_surface",
-                                          @"interface.floating_shadow", @"interface.player_softening"]];
+                                          @"interface.floating_shadow", @"interface.player_softening",
+                                          NMTabGlassID, NMPlaybarGlassID, NMTabShadowID, NMPlaybarShadowID]];
     });
     return [identifiers containsObject:identifier];
 }
