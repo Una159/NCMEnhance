@@ -8,3 +8,10 @@ FOUNDATION_EXPORT void NMInterfaceVisualAdapterSettingsChanged(void);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterApprovalsChanged(void);
 // Live measurements are captured on the main thread, not by export workers.
 FOUNDATION_EXPORT NSDictionary *NMInterfaceVisualAdapterSnapshot(void);
+
+// The preview is scoped to this process, never to the saved configuration.
+// Start/stop use the generation from the UI's last snapshot (initially zero).
+FOUNDATION_EXPORT NSNotificationName const NMVisualPreviewDidChangeNotification;
+FOUNDATION_EXPORT BOOL NMInterfaceVisualPreviewStart(NSString *identifier, NSUInteger generation);
+FOUNDATION_EXPORT BOOL NMInterfaceVisualPreviewStop(NSUInteger generation);
+FOUNDATION_EXPORT NSDictionary *NMInterfaceVisualPreviewSnapshot(void);

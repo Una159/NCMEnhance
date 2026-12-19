@@ -45,6 +45,12 @@ jobs:
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMFeatureStatus.m \
             Tests/NMFeatureStatusTests.m -o "$RUNNER_TEMP/feature-status-tests"
           "$RUNNER_TEMP/feature-status-tests"
+      - name: Test visual preview isolation and recovery
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMFeatureStatus.m \
+            Sources/Core/NMVisualPreview.m Tests/NMVisualPreviewTests.m \
+            -o "$RUNNER_TEMP/visual-preview-tests"
+          "$RUNNER_TEMP/visual-preview-tests"
       - name: Test event filtering
         run: |
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMEventFilter.m \

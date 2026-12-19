@@ -13,6 +13,7 @@
 #import "NMBridgeEvidenceViewController.h"
 #import "NMContractVerificationViewController.h"
 #import "NMInterfaceVerificationViewController.h"
+#import "NMVisualPreviewViewController.h"
 #import "NMProjectStatusViewController.h"
 #import "../Core/NMNativeSettingsVerificationReport.h"
 #import "../Core/NMFeatureRegistry.h"
@@ -50,6 +51,7 @@
 - (BOOL)applySettingsQuery:(NSString *)query filter:(NMSettingsFeatureFilter)filter;
 - (NSString *)committedQuery;
 - (BOOL)canPresentExport;
+- (void)requestSettingsAction:(NMSettingsItemKind)kind;
 - (void)refreshVisibleSettingsForIdentifier:(NSString *)identifier;
 @end
 
@@ -91,6 +93,8 @@ static void NMRemoveSharedFile(NSURL *url) {
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
     [super viewDidLoad];
     self.title=@"NCMEnhance";
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(visualPreviewChanged:)
+        name:NMVisualPreviewDidChangeNotification object:nil];
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     self.lastSearchQuery=@"";
     self.appliedSearchQuery=@"";
@@ -128,9 +132,37 @@ static void NMRemoveSharedFile(NSURL *url) {
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
     [self recordMeasurement:NMSettingsMeasurementSetup since:start];
 }
+- (void)visualPreviewChanged:(NSNotification *)note {
+    self.visualSnapshot=nil;
+    if (self.viewIfLoaded.window && self.hasAppeared) [self refreshVisibleSettingsForIdentifier:nil];
+}
+
+- (void)showVisualPreview {
+    UINavigationController *nav=self.navigationController;
+    if (!nav || nav.topViewController!=self || nav.transitionCoordinator || self.presentedViewController) return;
+    NMVisualPreviewViewController *controller=[[NMVisualPreviewViewController alloc]
+        initWithStyle:UITableViewStyleInsetGrouped];
+    [nav pushViewController:controller animated:YES];
+}
+
 - (NSArray<UIMenuElement *> *)singleFeatureActions {
     __weak typeof(self) weakSelf=self;
     NSMutableArray<UIMenuElement *> *choices=[NSMutableArray array];
+    NSDictionary *preview=NMInterfaceVisualPreviewSnapshot();
+    BOOL running=[preview[@"active"] boolValue];
+    UIAction *openPreview=[UIAction actionWithTitle:(running ? @"查看当前预览" : @"60 秒视觉预览")
+        image:[UIImage systemImageNamed:@"timer"] identifier:nil handler:^(__unused UIAction *action) {
+            [weakSelf requestSettingsAction:NMSettingsItemKindVisualPreview];
+        }];
+    if (running) {
+        NSUInteger token=[preview[@"generation"] unsignedIntegerValue];
+        UIAction *stop=[UIAction actionWithTitle:@"结束预览" image:[UIImage systemImageNamed:@"stop.circle"]
+            identifier:nil handler:^(__unused UIAction *action) {
+                if (!NMInterfaceVisualPreviewStop(token)) [weakSelf showConfigurationStatus:@"这次预览已结束"];
+            }];
+        return @[openPreview,stop];
+    }
+    [choices addObject:openPreview];
     NMTestConfigurationBackup *backup=[[NMTestConfigurationBackup alloc]
                                        initWithDefaults:NSUserDefaults.standardUserDefaults];
     if (backup.exists) {
@@ -168,7 +200,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         }];
     UIBarButtonItem *testButton=[[UIBarButtonItem alloc] initWithTitle:@"单项测试"
         style:UIBarButtonItemStylePlain target:nil action:nil];
-    testButton.menu=[UIMenu menuWithTitle:@"仅开启所选功能" children:@[actions]];
+    testButton.menu=[UIMenu menuWithTitle:@"单项测试" children:@[actions]];
     self.navigationItem.rightBarButtonItem=testButton;
     UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,76)];
     UILabel *label=[UILabel new];
@@ -367,7 +399,13 @@ static void NMRemoveSharedFile(NSURL *url) {
         NSArray<NMFeatureDescriptor *> *features=NMFeaturesInCategory(category);
         NSUInteger enabled=0;
         for (NMFeatureDescriptor *feature in features) if (NMFeatureIsEnabled(feature)) enabled++;
-        cell.detailTextLabel.text=[NSString stringWithFormat:@"已开启 %lu / %lu",(unsigned long)enabled,(unsigned long)features.count];
+        NSDictionary *preview=category==NMFeatureCategoryInterface ? NMInterfaceVisualPreviewSnapshot() : nil;
+        if ([preview[@"active"] boolValue]) {
+            NMFeatureDescriptor *target=NMFeatureWithIdentifier(preview[@"identifier"]);
+            cell.detailTextLabel.text=[NSString stringWithFormat:@"临时预览：%@",target.title];
+        } else {
+            cell.detailTextLabel.text=[NSString stringWithFormat:@"已开启 %lu / %lu",(unsigned long)enabled,(unsigned long)features.count];
+        }
     } else if (home.action==NMSettingsHomeActionUndo) {
         NMConfigurationPlan *undo=NMRecentConfigurationUndo;
         if (!undo.changedIdentifiers.count) cell.detailTextLabel.text=@"本次运行中暂无可撤销的配置更改";
@@ -443,8 +481,8 @@ static void NMRemoveSharedFile(NSURL *url) {
 
 - (NSString *)detailForFeature:(NMFeatureDescriptor *)feature {
     BOOL enabled=NMFeatureIsEnabled(feature);
-    if (enabled && NMFeatureRequiresComponentApproval(feature.identifier) && !self.visualSnapshot)
-        [self captureVisualStatus];
+    if (NMFeatureRequiresComponentApproval(feature.identifier) && !self.visualSnapshot &&
+        (enabled || [NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue])) [self captureVisualStatus];
     NSString *status=NMFeatureStatusWithVisualSnapshot(feature.identifier,enabled,
                                                         feature.availability,self.visualSnapshot);
     return [NSString stringWithFormat:@"%@\n%@",feature.featureDescription ?: @"",status];
@@ -487,6 +525,7 @@ static void NMRemoveSharedFile(NSURL *url) {
 // opening an alert, picker or share sheet; do not guess its animation length.
 - (void)performSettingsAction:(NMSettingsItemKind)kind {
     switch (kind) {
+        case NMSettingsItemKindVisualPreview: [self showVisualPreview]; break;
         case NMSettingsItemKindExportNativeVerification:
         case NMSettingsItemKindExportJSON:
         case NMSettingsItemKindExportReport:
@@ -550,6 +589,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     UIViewController *controller=nil;
     switch(item.kind){
         case NMSettingsItemKindFeature:return;
+        case NMSettingsItemKindVisualPreview:[self requestSettingsAction:item.kind];return;
         case NMSettingsItemKindExperienceStatistics:controller=[[NMExperienceStatisticsViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindDiagnostics:controller=[[NMDiagnosticsViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
         case NMSettingsItemKindRuntimeInspector:controller=[[NMRuntimeInspectorViewController alloc]initWithStyle:UITableViewStyleInsetGrouped];break;
@@ -861,6 +901,10 @@ static void NMRemoveSharedFile(NSURL *url) {
     [self confirmConfigurationForSingleFeature:nil];
 }
 - (void)confirmConfigurationForSingleFeature:(NMFeatureDescriptor *)target {
+    if ([NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue]) {
+        [self showConfigurationStatus:@"请先在「单项测试」结束视觉预览"];
+        return;
+    }
     if (target && (target.availability==NMFeatureAvailabilityUnavailable ||
                    !target.identifier.length || ![NMAllFeatures() containsObject:target])) return;
     if (![self canStartConfigurationOperation]) return;
@@ -913,6 +957,10 @@ static void NMRemoveSharedFile(NSURL *url) {
         if (!strongSelf) return;
         if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
             [strongSelf showConfigurationStatus:@"配置已变化，请重新确认"];
+            return;
+        }
+        if ([NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue]) {
+            [strongSelf showConfigurationStatus:@"视觉预览已开始，未切换开关"];
             return;
         }
         if (target && ![backup preserveOriginalValues:plan.baseline]) {

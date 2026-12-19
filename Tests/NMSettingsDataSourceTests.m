@@ -63,9 +63,16 @@ static void CheckGlobalIndex(void) {
             }
         }
     }
-    Check(features.count==4 && actions.count==18,@"full feature and action catalog");
+    Check(features.count==4 && actions.count==19,@"full feature and action catalog");
     Check([sections containsObject:@"interface"] && [sections containsObject:@"experience"],@"distinct category IDs");
     Check([actions containsObject:@(NMSettingsItemKindAbout)],@"global about retained");
+    Check([global updateQuery:@"视觉预览" featureFilter:NMSettingsFeatureFilterAll],@"preview is searchable");
+    Check(global.sections.count==1 && [global sectionAtIndex:0].items.count==1 &&
+          [global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindVisualPreview,@"one preview action, not a preference");
+    [global updateQuery:@"预览" featureFilter:NMSettingsFeatureFilterEnabled];
+    Check(!global.sections.count,@"preview cannot masquerade as enabled");
+    [global updateQuery:@"预览" featureFilter:NMSettingsFeatureFilterDisabled];
+    Check(!global.sections.count,@"preview cannot masquerade as disabled");
     Check([global updateQuery:@"界面 GLASS" featureFilter:NMSettingsFeatureFilterAll],@"mixed query changes rows");
     Check(global.sections.count==1 && [global sectionAtIndex:0].items.count==1,@"only one match");
     NSArray *snapshot=global.sections;
@@ -86,6 +93,7 @@ static void CheckGlobalIndex(void) {
     Check(!global.sections.count,@"returning to a category keeps the query but not global actions");
     [global applySearchQuery:@""];
     Check(global.sections.count==2,@"single-category index restored");
+    Check([global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindVisualPreview,@"preview precedes saved interface switches");
 }
 
 static void CheckCombinedFilter(void) {

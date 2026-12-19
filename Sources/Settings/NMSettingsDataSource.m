@@ -166,6 +166,11 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
         NMFeatureCategory category=(NMFeatureCategory)key.unsignedIntegerValue;
         if (!self.globalScope && category!=self.selectedCategory) continue;
         NSArray *items=groups[key];
+        if (category==NMFeatureCategoryInterface && items.count) {
+            NMSettingsItem *preview=[NMSettingsItem actionItem:NMSettingsItemKindVisualPreview
+                title:@"60 秒视觉预览" detail:@"临时试用一项效果，不改动已保存的开关"];
+            items=[@[preview] arrayByAddingObjectsFromArray:items];
+        }
         if (items.count) {
             [sections addObject:[[NMSettingsSection alloc] initWithIdentifier:NMCategorySectionIdentifier(category)
                 title:NMFeatureCategoryTitle(category)

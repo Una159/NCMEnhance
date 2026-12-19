@@ -2,6 +2,8 @@
 #import "../Core/NMPreferences.h"
 #import "../Core/NMVisualSession.h"
 #import "../Core/NMFeatureStatus.h"
+#import "../Core/NMFeatureRegistry.h"
+#import "../Core/NMVisualPreview.h"
 #import "NMInterfaceHierarchyObserver.h"
 #import "../Core/NMInterfaceVerificationStore.h"
 #import <objc/runtime.h>
@@ -32,6 +34,89 @@ static NSDictionary<NSString *,NSString *> *approvedRoles;
 static BOOL refreshScheduled, includeObservedSamples;
 static NSUInteger tabGlassCount, playbarGlassCount, tabShadowCount, playbarShadowCount;
 static NSUInteger cornerCount, softeningCount;
+
+NSNotificationName const NMVisualPreviewDidChangeNotification=@"NCMEnhance.VisualPreviewDidChange";
+static NMVisualPreviewSession *preview;
+static NSTimer *previewTimeout;
+static id previewBackgroundObserver;
+static void NMScheduleVisualRefresh(void);
+static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *state);
+
+static NSTimeInterval NMPreviewNow(void) {
+    return NSProcessInfo.processInfo.systemUptime;
+}
+
+static void NMPostPreviewChange(void) {
+    // Let the coalesced appearance pass run first. Consumers pull the latest
+    // snapshot, so a queued notification from an earlier test is harmless.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:NMVisualPreviewDidChangeNotification object:nil];
+    });
+}
+
+static BOOL NMFinishPreview(NSUInteger generation, NMVisualPreviewEnd reason) {
+    if (!preview.running || ![preview endGeneration:generation reason:reason uptime:NMPreviewNow()]) return NO;
+    [previewTimeout invalidate];
+    previewTimeout=nil;
+    if (previewBackgroundObserver) {
+        [NSNotificationCenter.defaultCenter removeObserver:previewBackgroundObserver];
+        previewBackgroundObserver=nil;
+    }
+    // Do not replay a saved copy: a real preference or verification edit may
+    // have ended the preview. Reconcile against the latest saved values.
+    NMScheduleVisualRefresh();
+    NMPostPreviewChange();
+    return YES;
+}
+
+static void NMExpirePreviewIfNeeded(void) {
+    if (preview.running && [preview mustExpireAtUptime:NMPreviewNow()])
+        NMFinishPreview(preview.generation,NMVisualPreviewEndTimeout);
+}
+
+static void NMArmPreviewTimeout(NSUInteger generation, NSTimeInterval delay) {
+    [previewTimeout invalidate];
+    previewTimeout=[NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
+        if (timer!=previewTimeout || !preview.running || preview.generation!=generation) return;
+        if (!NMFinishPreview(generation,NMVisualPreviewEndTimeout)) {
+            // The monotonic deadline wins over an early wall-clock timer.
+            NSDictionary *state=[preview snapshotAtUptime:NMPreviewNow()];
+            NMArmPreviewTimeout(generation,MAX(0.05,[state[@"remainingSeconds"] doubleValue]));
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:previewTimeout forMode:NSRunLoopCommonModes];
+}
+
+BOOL NMInterfaceVisualPreviewStart(NSString *identifier, NSUInteger generation) {
+    if (!NSThread.isMainThread || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)
+        return NO;
+    NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+    if (!feature || feature.availability!=NMFeatureAvailabilityReady) return NO;
+    NMExpirePreviewIfNeeded();
+    if (!preview) preview=[NMVisualPreviewSession new];
+    if (![preview beginIdentifier:identifier expectedGeneration:generation
+              verificationRecords:NMInterfaceVerificationSnapshot() uptime:NMPreviewNow()]) return NO;
+    NSUInteger token=preview.generation;
+    previewBackgroundObserver=[NSNotificationCenter.defaultCenter
+        addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            NMFinishPreview(token,NMVisualPreviewEndBackground);
+        }];
+    NMArmPreviewTimeout(token,NMVisualPreviewDuration);
+    NMScheduleVisualRefresh();
+    NMPostPreviewChange();
+    return YES;
+}
+
+BOOL NMInterfaceVisualPreviewStop(NSUInteger generation) {
+    return NSThread.isMainThread && NMFinishPreview(generation,NMVisualPreviewEndManual);
+}
+
+NSDictionary *NMInterfaceVisualPreviewSnapshot(void) {
+    if (!NSThread.isMainThread || !preview) return @{};
+    NMExpirePreviewIfNeeded();
+    return [preview snapshotAtUptime:NMPreviewNow()];
+}
 
 // A negative lookup on attach must not allocate a visual state or perform
 // per-view preference reads. Rebuild the index after every policy change.
@@ -212,13 +297,15 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         [standbyViews removeObject:view];
         return;
     }
-    NMVisualEffects requested=NMRequestedEffects(role);
-    // The index is a fast reject, not permission to write. Check the exact
-    // persisted pair again before touching any layer or material.
+    if (preview.running) NMExpirePreviewIfNeeded();
+    NMVisualEffects saved=NMRequestedEffects(role);
+    NMVisualEffects temporary=preview.activeEffect;
+    NMVisualEffects requested=saved | (temporary & NMVisualScope(role));
+    // Even when all saved flags are off, the preview requires a fresh match.
     BOOL approved=role && (!requested || NMInterfaceVerificationIsApproved(name,role));
     CGSize size=requested ? view.bounds.size : CGSizeZero;
-    NMVisualDecision decision=NMVisualResolve(role,state.role,attached,approved,requested,
-                                              size.width,size.height);
+    NMVisualDecision decision=NMVisualResolveWithPreview(role,state.role,attached,approved,
+                                                         saved,temporary,size.width,size.height);
     if (decision.disposition!=NMVisualTrack) {
         if (state) NMInterfaceVisualAdapterRestore(view);
         if (decision.disposition==NMVisualStandby) {
@@ -239,6 +326,9 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     NMUpdateEffects(view,state,decision.effects);
+    if (temporary && !preview.didMount && (NMVisualScope(role) & temporary)) {
+        [preview observeRole:role decision:decision installed:NMInstalledEffects(view,state)];
+    }
 }
 
 void NMInterfaceVisualAdapterApply(UIView *view) {
@@ -258,6 +348,10 @@ void NMInterfaceVisualAdapterSettingsChanged(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ NMInterfaceVisualAdapterSettingsChanged(); });
         return;
     }
+    if (!NMFinishPreview(preview.generation,NMVisualPreviewEndSettings)) NMScheduleVisualRefresh();
+}
+
+static void NMScheduleVisualRefresh(void) {
     approvedRoles=nil;
     if (refreshScheduled || (!trackedViews.count && !standbyViews.count && !includeObservedSamples)) return;
     refreshScheduled=YES;
@@ -287,7 +381,7 @@ void NMInterfaceVisualAdapterApprovalsChanged(void) {
         return;
     }
     includeObservedSamples=YES;
-    NMInterfaceVisualAdapterSettingsChanged();
+    if (!NMFinishPreview(preview.generation,NMVisualPreviewEndVerification)) NMScheduleVisualRefresh();
 }
 
 static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *state) {
@@ -317,6 +411,7 @@ static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInter
 
 NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     if (!NSThread.isMainThread) return @{@"liveAvailable":@NO};
+    NSDictionary *previewState=NMInterfaceVisualPreviewSnapshot();
     NSMutableArray *samples=[NSMutableArray array];
     for (UIView *view in trackedViews.allObjects)
         NMCaptureVisualSample(samples,view,objc_getAssociatedObject(view,NMVisualStateKey));
@@ -328,7 +423,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     BOOL tabShadow=NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO);
     BOOL playbarShadow=NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO);
     return @{
-        @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled),
+        @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
         @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
         @"applied":@(appliedCount), @"restored":@(restoredCount), @"refreshed":@(refreshedCount),
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),

@@ -20,6 +20,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMConfigurationPlan.m \
     Sources/Core/NMFeatureRegistry.m \
     Sources/Core/NMFeatureStatus.m \
+    Sources/Core/NMVisualPreview.m \
     Sources/Core/NMSettingsSearch.m \
     Sources/Core/NMSettingsHome.m \
     Sources/Core/NMEventStore.m \
@@ -78,6 +79,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMBridgeEvidenceViewController.m \
     Sources/Settings/NMContractVerificationViewController.m \
     Sources/Settings/NMInterfaceVerificationViewController.m \
+    Sources/Settings/NMVisualPreviewViewController.m \
     Sources/Settings/NMProjectStatusViewController.m \
     Sources/Settings/NMEnhanceSettingsController.m
 

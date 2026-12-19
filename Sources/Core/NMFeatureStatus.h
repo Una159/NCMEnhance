@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 
+// Only current, independent effects are eligible for a timed preview.
+FOUNDATION_EXPORT NSDictionary<NSString *,NSNumber *> *NMVisualFeatureBits(void);
 FOUNDATION_EXPORT BOOL NMFeatureRequiresComponentApproval(NSString *identifier);
 // availability: 0 unavailable, 1 observed, 2 ready.
 FOUNDATION_EXPORT NSString *NMFeatureStatusText(NSString *identifier, BOOL enabled, NSInteger availability);

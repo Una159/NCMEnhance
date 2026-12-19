@@ -2,6 +2,7 @@
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
+#import "../Core/NMVisualPreview.h"
 #import "../Core/NMBuildIdentity.h"
 #import "../Core/NMSettingsHome.h"
 
@@ -38,7 +39,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (!self.snapshot) return self.features.count;
-    if (section == 0) return 7;
+    if (section == 0) return [self.snapshot.visualSnapshot[@"preview"] count] ? 8 : 7;
     if (section == 1) return self.snapshot.settingsPageMetrics.count;
     if (section == 2) return self.classNames.count;
     return self.features.count;
@@ -46,7 +47,7 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 0) {
-        if (!self.snapshot) return @"功能开关 · 点击右上角刷新采集运行状态";
+        if (!self.snapshot) return @"已保存的开关 · 点右上角刷新采集运行状态";
         NSString *time=[NSDateFormatter localizedStringFromDate:self.snapshot.capturedAt
             dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle];
         return [NSString stringWithFormat:@"环境 · %@",time ?: @"未知"];
@@ -79,6 +80,14 @@
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [self cellForTableView:tableView];
     if (self.snapshot && indexPath.section == 0) {
+        if (indexPath.row==7) {
+            NSDictionary *state=self.snapshot.visualSnapshot[@"preview"];
+            NMFeatureDescriptor *target=NMFeatureWithIdentifier(state[@"identifier"]);
+            cell.textLabel.text=@"视觉预览 · 采集时";
+            cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@\n%@",
+                target.title ?: @"未知效果",NMVisualPreviewEndText(state),NMVisualPreviewResultText(state)];
+            return cell;
+        }
         NSArray *titles = @[@"Bundle", @"网易云版本", @"网易云构建", @"iOS", @"设备", @"插件构建", @"插件提交"];
         NSArray *values = @[
             self.snapshot.bundleIdentifier ?: @"unknown",

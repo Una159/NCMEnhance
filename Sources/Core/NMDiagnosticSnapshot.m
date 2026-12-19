@@ -40,6 +40,7 @@
 #import "../Features/NMNativeSettingsBridgeEvidence.h"
 #import "../Features/NMNativeSettingsProbe.h"
 #import "../Features/NMInterfaceVisualAdapter.h"
+#import "NMVisualPreview.h"
 #import "../Features/NMExperienceFastPath.h"
 #import "../Features/NMHostSurfaceDiagnostics.h"
 #import "../Features/NMSettingsHostAdapter.h"
@@ -147,6 +148,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     }
 
     NSArray *checks = NMRunSelfChecks();
+    NSDictionary *requests=NMEffectiveFeatureRequests(self.featureStates,self.visualSnapshot[@"preview"]);
     NSMutableDictionary *featureStatus=[NSMutableDictionary dictionary];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
@@ -154,7 +156,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     }
     NMNativeMutationPlan *mutationPlan=NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime());
     return @{
-        @"schema": @22,
+        @"schema": @23,
         @"plugin": @{@"commit": NM_BUILD_COMMIT, @"build": NM_BUILD_NUMBER},
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
@@ -168,7 +170,10 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         },
         @"classes": self.classStates ?: @{},
         @"features": self.featureStates ?: @{},
-        @"featureTestScope": NMFeatureTestScope(self.featureStates),
+        @"savedFeatureScope": NMFeatureTestScope(self.featureStates),
+        @"effectiveFeatureRequests": requests,
+        @"featureTestScope": NMFeatureTestScope(requests),
+        @"visualPreviewActive": self.visualSnapshot[@"preview"][@"active"] ?: @NO,
         @"diagnosticLog": NMDiagnosticLogStatistics(),
         @"settingsPageMetrics": self.settingsPageMetrics ?: @[],
         @"featureStatus": featureStatus,
@@ -281,8 +286,21 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     }
     NSDictionary *scope=NMFeatureTestScope(self.featureStates);
     NSArray *active=scope[@"enabled"];
-    [text appendFormat:@"\n开关快照：%@（%lu/%@）\n",scope[@"mode"],(unsigned long)active.count,scope[@"total"]];
+    [text appendFormat:@"\n已保存的开关（不含临时预览）：%@（%lu/%@）\n",
+        scope[@"mode"],(unsigned long)active.count,scope[@"total"]];
     if (active.count==1) [text appendFormat:@"单项：%@\n",active.firstObject];
+    NSDictionary *preview=visual[@"preview"];
+    if (preview.count) {
+        NMFeatureDescriptor *target=NMFeatureWithIdentifier(preview[@"identifier"]);
+        [text appendFormat:@"视觉预览：%@ · %@ · %@/%@ 秒\n%@\n",
+            target.title ?: preview[@"identifier"],NMVisualPreviewEndText(preview),
+            preview[@"elapsedSeconds"],preview[@"durationSeconds"],NMVisualPreviewResultText(preview)];
+        if ([preview[@"active"] boolValue]) {
+            NSDictionary *actual=NMFeatureTestScope(NMEffectiveFeatureRequests(self.featureStates,preview));
+            [text appendFormat:@"预览期间请求：%@ · %@（非视觉功能不变）\n",
+                actual[@"mode"],[actual[@"enabled"] componentsJoinedByString:@"、"]];
+        }
+    }
     NSDictionary *counts=visual[@"applicationsByFeature"];
     if (counts.count) [text appendString:@"\n视觉效果（采集时挂载不代表屏幕可见）\n"];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
@@ -290,7 +308,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         NSDictionary *live=visual[@"liveByFeature"][feature.identifier];
         if (!count || !live) continue;
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
-        [text appendFormat:@"- %@：%@，已确认 %@ 类，连接 %@，尺寸受限 %@，挂载 %@，累计应用 %@ 次\n",
+        [text appendFormat:@"- %@：保存开关%@，已确认 %@ 类，连接 %@，尺寸受限 %@，挂载 %@，累计应用 %@ 次\n",
             feature.title,enabled ? @"开启" : @"关闭",live[@"approvedClasses"],live[@"attached"],
             live[@"sizeBlocked"],live[@"mounted"],count];
     }

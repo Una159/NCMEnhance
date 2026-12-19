@@ -1,7 +1,7 @@
 #import "NMFeatureStatus.h"
 #import "NMVisualSession.h"
 
-static NSDictionary<NSString *,NSNumber *> *NMVisualFeatureBits(void) {
+NSDictionary<NSString *,NSNumber *> *NMVisualFeatureBits(void) {
     static NSDictionary *bits;
     static dispatch_once_t once;
     dispatch_once(&once,^{
@@ -62,19 +62,24 @@ NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifier, BOOL enabled,
     if (availability!=2 || !identifier.length || !NMVisualFeatureBits()[identifier]) return fallback;
     NSDictionary *metrics=snapshot[@"liveByFeature"][identifier];
     if (![metrics isKindOfClass:NSDictionary.class]) return fallback;
+    NSDictionary *preview=snapshot[@"preview"];
+    BOOL previewing=[preview[@"active"] boolValue];
+    BOOL selected=previewing && [preview[@"identifier"] isEqual:identifier];
+    if (previewing && !selected) return enabled ? @"开关已开 · 预览期间暂停" : fallback;
     NSUInteger mounted=[metrics[@"mounted"] unsignedIntegerValue];
-    if (!enabled) return mounted ? @"已关闭 · 等待还原" : fallback;
-    if ([snapshot[@"refreshPending"] boolValue]) return @"已开启 · 正在更新";
-    if (![metrics[@"approvedClasses"] unsignedIntegerValue]) return @"已开启 · 需先确认组件";
+    if (!enabled && !selected) return mounted ? @"已关闭 · 等待还原" : fallback;
+    NSString *prefix=selected ? @"临时预览" : @"已开启";
+    NSString *detail=nil;
     NSUInteger attached=[metrics[@"attached"] unsignedIntegerValue];
-    if (!attached) return @"已开启 · 等待已确认组件进入页面";
-    if (mounted) {
-        return [NSString stringWithFormat:@"已开启 · 已挂载 %lu/%lu",
-                (unsigned long)mounted,(unsigned long)attached];
-    }
-    if ([metrics[@"sizeBlocked"] unsignedIntegerValue]>=attached)
-        return @"已开启 · 组件尺寸未达要求";
-    return @"已开启 · 组件已连接，样式未挂载";
+    if ([snapshot[@"refreshPending"] boolValue]) detail=@"正在更新";
+    else if (![metrics[@"approvedClasses"] unsignedIntegerValue]) detail=@"需先确认组件";
+    else if (!attached) detail=@"等待已确认组件进入页面";
+    else if (mounted) {
+        detail=[NSString stringWithFormat:@"已挂载 %lu/%lu",(unsigned long)mounted,(unsigned long)attached];
+    } else if ([metrics[@"sizeBlocked"] unsignedIntegerValue]>=attached) {
+        detail=@"组件尺寸未达要求";
+    } else detail=@"组件已连接，样式未挂载";
+    return [NSString stringWithFormat:@"%@ · %@",prefix,detail];
 }
 
 NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroups(
