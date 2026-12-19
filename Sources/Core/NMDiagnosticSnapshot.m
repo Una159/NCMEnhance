@@ -79,6 +79,8 @@ static NSString *NMClassStateLabel(NSString *name) {
 @property(nonatomic,copy,readwrite) NSString *deviceModel;
 @property(nonatomic,copy,readwrite) NSDate *capturedAt;
 @property(nonatomic,copy,readwrite) NSArray<NSDictionary *> *settingsPageMetrics;
+@property(nonatomic,copy,readwrite) NSDictionary *visualSnapshot;
+@property(nonatomic,copy) NSDictionary *verificationSnapshot;
 @property(nonatomic,copy,readwrite) NSDictionary<NSString *,NSString *> *classStates;
 @property(nonatomic,copy,readwrite) NSDictionary<NSString *,NSNumber *> *featureStates;
 @end
@@ -124,6 +126,10 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         features[feature.identifier] = @(NMFeatureIsEnabled(feature));
     }
     snapshot.featureStates = features;
+    // The report can be rendered later. Keep verification, switch state and
+    // measured effects together instead of reading a second live UI state.
+    snapshot.verificationSnapshot = NMInterfaceVerificationSnapshot();
+    snapshot.visualSnapshot = NMInterfaceVisualAdapterSnapshot();
     return snapshot;
 }
 
@@ -144,11 +150,11 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     NSMutableDictionary *featureStatus=[NSMutableDictionary dictionary];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
-        featureStatus[feature.identifier]=NMFeatureStatusText(feature.identifier,enabled,feature.availability);
+        featureStatus[feature.identifier]=NMFeatureStatusWithVisualSnapshot(feature.identifier,enabled,feature.availability,self.visualSnapshot);
     }
     NMNativeMutationPlan *mutationPlan=NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime());
     return @{
-        @"schema": @21,
+        @"schema": @22,
         @"plugin": @{@"commit": NM_BUILD_COMMIT, @"build": NM_BUILD_NUMBER},
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
@@ -172,8 +178,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         @"experienceClassCoverage": NMExperienceClassCoverageSnapshot() ?: @{},
         @"experienceFastPath": NMExperienceFastPathSnapshot() ?: @{},
         @"interfaceComponentContract": NMInterfaceComponentContractSnapshot() ?: @{},
-        @"interfaceVerification": NMInterfaceVerificationSnapshot() ?: @{},
-        @"interfaceVisualAdapter": NMInterfaceVisualAdapterSnapshot() ?: @{},
+        @"interfaceVerification": self.verificationSnapshot ?: @{},
+        @"interfaceVisualAdapter": self.visualSnapshot ?: @{},
         @"hostSurfaceDiagnostics": NMHostSurfaceDiagnosticsSnapshot() ?: @{},
         @"compatibility": NMCompatibilityMatrixSnapshot(),
         @"compatibilityReport": [[NMCompatibilityReport capture] dictionaryRepresentation] ?: @{},
@@ -239,7 +245,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
         [text appendFormat:@"- %@: %@ / %@ · %@\n",feature.identifier,
          enabled ? @"enabled" : @"disabled", NMFeatureAvailabilityTitle(feature.availability),
-         NMFeatureStatusText(feature.identifier,enabled,feature.availability)];
+         NMFeatureStatusWithVisualSnapshot(feature.identifier,enabled,feature.availability,self.visualSnapshot)];
     }
 
     [text appendString:@"\nCompatibility\n"];
@@ -249,7 +255,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
 
     NSDictionary *fast=NMExperienceFastPathSnapshot();
     NSDictionary *discovery=NMSettingsHostDiscoverySnapshot();
-    NSDictionary *visual=NMInterfaceVisualAdapterSnapshot();
+    NSDictionary *visual=self.visualSnapshot;
     NSDictionary *gesture=NMUniversalSettingsGestureSnapshot();
     NSUInteger classified=[fast[@"classified"] unsignedIntegerValue], cached=[fast[@"cached"] unsignedIntegerValue];
     double cacheRatio=(classified+cached)?((double)cached/(double)(classified+cached)):0.0;
@@ -260,7 +266,11 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         io[@"accepted"],io[@"written"],io[@"pending"],io[@"dropped"],io[@"failed"],io[@"batches"]];
     [text appendFormat:@"- fast-path classified=%@ cached=%@ bypass=%@ cacheRatio=%.1f%% bypassRatio=%.1f%%\n",fast[@"classified"]?:@0,fast[@"cached"]?:@0,fast[@"bypass"]?:@0,cacheRatio*100.0,bypassRatio*100.0];
     [text appendFormat:@"- settings discovery rejected=%@ scans=%@ detected=%@ cacheHits=%@\n",discovery[@"gateRejected"]?:@0,discovery[@"hierarchyScans"]?:@0,discovery[@"detected"]?:@0,discovery[@"cacheHits"]?:@0];
-    [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@\n",visual[@"applied"]?:@0,visual[@"restored"]?:@0,visual[@"refreshed"]?:@0];
+    if ([visual[@"liveAvailable"] boolValue]) {
+        [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@ pending=%@ standbyLimitHits=%@\n",
+            visual[@"applied"],visual[@"restored"],visual[@"refreshed"],
+            visual[@"refreshPending"],visual[@"standbyLimitHits"]];
+    } else [text appendString:@"- visual: 未采集当前界面状态\n"];
     [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 
     if (self.settingsPageMetrics.count) {
@@ -274,13 +284,15 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     [text appendFormat:@"\n开关快照：%@（%lu/%@）\n",scope[@"mode"],(unsigned long)active.count,scope[@"total"]];
     if (active.count==1) [text appendFormat:@"单项：%@\n",active.firstObject];
     NSDictionary *counts=visual[@"applicationsByFeature"];
-    [text appendString:@"\n视觉效果（本次运行累计，非当前可见状态）\n"];
+    if (counts.count) [text appendString:@"\n视觉效果（采集时挂载不代表屏幕可见）\n"];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         NSNumber *count=counts[feature.identifier];
-        if (!count) continue;
+        NSDictionary *live=visual[@"liveByFeature"][feature.identifier];
+        if (!count || !live) continue;
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
-        [text appendFormat:@"- %@：%@，累计应用 %@ 次%@\n",feature.title,enabled ? @"开启" : @"关闭",count,
-            (enabled && !count.unsignedIntegerValue) ? @"（未记录到应用）" : @""];
+        [text appendFormat:@"- %@：%@，已确认 %@ 类，连接 %@，尺寸受限 %@，挂载 %@，累计应用 %@ 次\n",
+            feature.title,enabled ? @"开启" : @"关闭",live[@"approvedClasses"],live[@"attached"],
+            live[@"sizeBlocked"],live[@"mounted"],count];
     }
     NSArray<NMSelfCheckResult *> *checks=NMRunSelfChecks();
     NSDictionary *selfCheck = NMSelfCheckSummary(checks);

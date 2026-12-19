@@ -57,6 +57,8 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section==3 && self.snapshot)
+        return @"挂载数仅统计采集时仍在窗口中的已确认组件，不代表效果可见。切回原页面核对后，可在此重新刷新。";
     if (section!=1 || !self.snapshot.settingsPageMetrics.count) return nil;
     return @"耗时按最近一次 / 最长一次显示。显示耗时包含转场动画，搜索耗时不含输入等待。整表刷新仅统计插件主动调用。";
 }
@@ -109,7 +111,8 @@
     NMFeatureDescriptor *feature = self.features[indexPath.row];
     cell.textLabel.text = feature.title;
     BOOL enabled=self.snapshot ? [self.snapshot.featureStates[feature.identifier] boolValue] : NMFeatureIsEnabled(feature);
-    cell.detailTextLabel.text=NMFeatureStatusText(feature.identifier,enabled,feature.availability);
+    cell.detailTextLabel.text=NMFeatureStatusWithVisualSnapshot(feature.identifier,enabled,
+                                                               feature.availability,self.snapshot.visualSnapshot);
     return cell;
 }
 @end

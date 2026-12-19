@@ -11,6 +11,7 @@
 @property(nonatomic,copy,readonly) NSDictionary<NSString *,NSString *> *classStates;
 @property(nonatomic,copy,readonly) NSDictionary<NSString *,NSNumber *> *featureStates;
 @property(nonatomic,copy,readonly) NSArray<NSDictionary *> *settingsPageMetrics;
+@property(nonatomic,copy,readonly) NSDictionary *visualSnapshot;
 + (instancetype)capture;
 - (NSDictionary *)dictionaryRepresentation;
 - (NSString *)textReport;

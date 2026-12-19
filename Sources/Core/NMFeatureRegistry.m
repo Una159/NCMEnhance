@@ -98,7 +98,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *visual=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.verified_visual_adapter"
             title:@"主界面圆角优化"
-            featureDescription:@"对已确认的界面组件应用圆角；开启仅保存设置，未确认组件不会生效。"
+            featureDescription:@"只调整已确认组件的圆角，关闭后还原原有样式。"
             preferenceKey:NMPreferenceInterfaceVerifiedVisualAdapter
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -143,7 +143,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playerSoftening=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.player_softening"
             title:@"播放页背景柔化"
-            featureDescription:@"为已确认的播放页组件添加柔化；开启仅保存设置，未确认组件不会生效。"
+            featureDescription:@"仅柔化已确认的播放页背景，不影响迷你播放条。"
             preferenceKey:NMPreferenceInterfacePlayerSoftening
             defaultEnabled:NO
             category:NMFeatureCategoryInterface

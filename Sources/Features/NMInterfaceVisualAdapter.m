@@ -1,11 +1,12 @@
 #import "NMInterfaceVisualAdapter.h"
 #import "../Core/NMPreferences.h"
-#import "../Core/NMVisualPolicy.h"
+#import "../Core/NMVisualSession.h"
+#import "../Core/NMFeatureStatus.h"
+#import "NMInterfaceHierarchyObserver.h"
 #import "../Core/NMInterfaceVerificationStore.h"
 #import <objc/runtime.h>
 
 @interface NMInterfaceVisualState : NSObject
-@property(nonatomic,weak) UIView *view;
 @property(nonatomic,copy) NSString *role;
 @property(nonatomic,assign) NMVisualEffects active;
 @property(nonatomic,assign) BOOL updating;
@@ -23,20 +24,20 @@
 
 static const void *NMVisualStateKey=&NMVisualStateKey;
 static NSUInteger appliedCount, restoredCount, refreshedCount;
-static NSHashTable<NMInterfaceVisualState *> *trackedStates;
-static BOOL refreshScheduled;
+static NSHashTable<UIView *> *trackedViews;
+static const NSUInteger NMStandbyLimit=128;
+static NSHashTable<UIView *> *standbyViews;
+static NSUInteger standbyLimitHits;
+static NSDictionary<NSString *,NSString *> *approvedRoles;
+static BOOL refreshScheduled, includeObservedSamples;
 static NSUInteger tabGlassCount, playbarGlassCount, tabShadowCount, playbarShadowCount;
 static NSUInteger cornerCount, softeningCount;
 
-static NSString *NMRole(NSString *name) {
-    NSString *value=name.lowercaseString;
-    if([value containsString:@"tabbar"]) return @"tab";
-    if([value containsString:@"navigation"]) return @"navigation";
-    if([value containsString:@"search"]) return @"search";
-    if([value containsString:@"playbar"]) return @"playbar";
-    if([value containsString:@"player"]) return @"player";
-    if([value containsString:@"playback"]) return @"playback";
-    return nil;
+// A negative lookup on attach must not allocate a visual state or perform
+// per-view preference reads. Rebuild the index after every policy change.
+static NSDictionary<NSString *,NSString *> *NMApprovedRoles(void) {
+    if (!approvedRoles) approvedRoles=NMVisualApprovedRoles(NMInterfaceVerificationSnapshot());
+    return approvedRoles;
 }
 
 static NMVisualEffects NMRequestedEffects(NSString *role) {
@@ -92,18 +93,21 @@ static BOOL NMUpdateCorners(UIView *view, NMInterfaceVisualState *state, BOOL en
     return changed;
 }
 
+static const float NMShadowOpacity=0.12f;
+static const CGFloat NMShadowRadius=12.0;
+static const CGSize NMShadowOffset={0,5.0};
+
 static BOOL NMUpdateShadow(UIView *view, NMInterfaceVisualState *state, BOOL enabled) {
     BOOL had=(state.active & NMVisualShadowMask)!=0;
     if (!enabled && !had) return NO;
     CALayer *layer=view.layer;
     CGColorRef black=UIColor.blackColor.CGColor;
     BOOL hasBlack=layer.shadowColor && CGColorEqualToColor(layer.shadowColor,black);
-    CGSize offset=CGSizeMake(0,5.0);
     if (!enabled) {
         if (hasBlack) layer.shadowColor=state.shadowColor.CGColor;
-        if (layer.shadowOpacity==0.12f) layer.shadowOpacity=state.shadowOpacity;
-        if (layer.shadowRadius==12.0) layer.shadowRadius=state.shadowRadius;
-        if (CGSizeEqualToSize(layer.shadowOffset,offset)) layer.shadowOffset=state.shadowOffset;
+        if (layer.shadowOpacity==NMShadowOpacity) layer.shadowOpacity=state.shadowOpacity;
+        if (layer.shadowRadius==NMShadowRadius) layer.shadowRadius=state.shadowRadius;
+        if (CGSizeEqualToSize(layer.shadowOffset,NMShadowOffset)) layer.shadowOffset=state.shadowOffset;
         state.shadowColor=nil;
         return YES;
     }
@@ -115,9 +119,9 @@ static BOOL NMUpdateShadow(UIView *view, NMInterfaceVisualState *state, BOOL ena
     }
     BOOL changed=NO;
     if (!hasBlack) { layer.shadowColor=black; changed=YES; }
-    if (layer.shadowOpacity!=0.12f) { layer.shadowOpacity=0.12f; changed=YES; }
-    if (layer.shadowRadius!=12.0) { layer.shadowRadius=12.0; changed=YES; }
-    if (!CGSizeEqualToSize(layer.shadowOffset,offset)) { layer.shadowOffset=offset; changed=YES; }
+    if (layer.shadowOpacity!=NMShadowOpacity) { layer.shadowOpacity=NMShadowOpacity; changed=YES; }
+    if (layer.shadowRadius!=NMShadowRadius) { layer.shadowRadius=NMShadowRadius; changed=YES; }
+    if (!CGSizeEqualToSize(layer.shadowOffset,NMShadowOffset)) { layer.shadowOffset=NMShadowOffset; changed=YES; }
     return changed;
 }
 
@@ -159,7 +163,7 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
 }
 
 static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisualEffects next) {
-    if (state.updating) return;
+    if (state.updating || (!state.active && !next)) return;
     state.updating=YES;
     @try {
         NMVisualEffects previous=state.active;
@@ -185,33 +189,56 @@ static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisua
 void NMInterfaceVisualAdapterRestore(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
     NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
-    if (!state || state.updating) return;
+    if (state.updating) return;
+    NMVisualPlace(trackedViews,standbyViews,view,NMVisualForget,NMStandbyLimit);
+    if (!state) return;
     NMUpdateEffects(view,state,NMVisualNone);
-    [trackedStates removeObject:state];
     objc_setAssociatedObject(view,NMVisualStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) {
     if (state.updating) return;
-    NSString *name=NSStringFromClass(view.class);
-    NSString *role=view.window ? NMRole(name) : nil;
-    NMVisualEffects requested=NMRequestedEffects(role);
-    BOOL approved=requested!=NMVisualNone && NMInterfaceVerificationIsApproved(name,role);
-    if (!approved || (state && ![state.role isEqualToString:role])) {
+    BOOL attached=view.window!=nil;
+    if (!attached) {
         if (state) NMInterfaceVisualAdapterRestore(view);
+        else [standbyViews removeObject:view];
         return;
     }
+    NSDictionary *roles=NMApprovedRoles();
+    if (!roles.count && !state && !standbyViews.count) return;
+    NSString *name=NSStringFromClass(view.class);
+    NSString *role=roles[name];
+    if (!role && !state) {
+        [standbyViews removeObject:view];
+        return;
+    }
+    NMVisualEffects requested=NMRequestedEffects(role);
+    // The index is a fast reject, not permission to write. Check the exact
+    // persisted pair again before touching any layer or material.
+    BOOL approved=role && (!requested || NMInterfaceVerificationIsApproved(name,role));
+    CGSize size=requested ? view.bounds.size : CGSizeZero;
+    NMVisualDecision decision=NMVisualResolve(role,state.role,attached,approved,requested,
+                                              size.width,size.height);
+    if (decision.disposition!=NMVisualTrack) {
+        if (state) NMInterfaceVisualAdapterRestore(view);
+        if (decision.disposition==NMVisualStandby) {
+            if (!standbyViews) standbyViews=NMVisualWeakIndex();
+            if (!NMVisualPlace(trackedViews,standbyViews,view,NMVisualStandby,NMStandbyLimit))
+                standbyLimitHits++;
+        } else if (!state) {
+            [standbyViews removeObject:view];
+        }
+        return;
+    }
+
     if (!state) {
+        if (!trackedViews) trackedViews=NMVisualWeakIndex();
+        NMVisualPlace(trackedViews,standbyViews,view,NMVisualTrack,NMStandbyLimit);
         state=[NMInterfaceVisualState new];
         state.role=role;
-        state.view=view;
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (!trackedStates) trackedStates=[NSHashTable weakObjectsHashTable];
-        [trackedStates addObject:state];
     }
-    CGRect bounds=view.bounds;
-    NMVisualEffects plan=NMVisualPlan(role,requested,approved,bounds.size.width,bounds.size.height);
-    NMUpdateEffects(view,state,plan);
+    NMUpdateEffects(view,state,decision.effects);
 }
 
 void NMInterfaceVisualAdapterApply(UIView *view) {
@@ -222,6 +249,7 @@ void NMInterfaceVisualAdapterApply(UIView *view) {
 void NMInterfaceVisualAdapterRefresh(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
     NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
+    // Idle views have no associated state. Layout remains a single lookup.
     if (state) NMReconcileVisualState(view,state);
 }
 
@@ -230,26 +258,78 @@ void NMInterfaceVisualAdapterSettingsChanged(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ NMInterfaceVisualAdapterSettingsChanged(); });
         return;
     }
-    if (refreshScheduled || !trackedStates.count) return;
+    approvedRoles=nil;
+    if (refreshScheduled || (!trackedViews.count && !standbyViews.count && !includeObservedSamples)) return;
     refreshScheduled=YES;
     dispatch_async(dispatch_get_main_queue(), ^{
         refreshScheduled=NO;
-        // A test switch, import or rollback may edit many values in one turn.
-        // Use final preferences, and never enumerate unrelated UI.
-        for (NMInterfaceVisualState *state in trackedStates.allObjects) {
-            UIView *view=state.view;
-            if (view && objc_getAssociatedObject(view,NMVisualStateKey)==state)
-                NMInterfaceVisualAdapterRefresh(view);
+        BOOL revisitSamples=includeObservedSamples;
+        includeObservedSamples=NO;
+
+        // Only a verification edit can revisit previous opt-in samples. Never
+        // enumerate a window, its subviews, or unrelated process objects.
+        NSMutableArray *confirmed=nil;
+        if (revisitSamples) {
+            NSDictionary *roles=NMApprovedRoles();
+            confirmed=[NSMutableArray array];
+            for (UIView *view in NMInterfaceHierarchyLiveSamples()) {
+                if (view.window && roles[NSStringFromClass(view.class)]) [confirmed addObject:view];
+            }
         }
+        for (UIView *view in NMVisualRefreshOrder(trackedViews,standbyViews,confirmed))
+            NMInterfaceVisualAdapterApply(view);
     });
 }
 
+void NMInterfaceVisualAdapterApprovalsChanged(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ NMInterfaceVisualAdapterApprovalsChanged(); });
+        return;
+    }
+    includeObservedSamples=YES;
+    NMInterfaceVisualAdapterSettingsChanged();
+}
+
+static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *state) {
+    if (!state.active || state.updating) return NMVisualNone;
+    NMVisualEffects installed=state.active;
+    CALayer *layer=view.layer;
+    if ((installed & NMVisualCorners) &&
+        (![layer.cornerCurve isEqualToString:kCACornerCurveContinuous] || layer.masksToBounds ||
+         fabs(layer.cornerRadius-state.appliedCornerRadius)>=0.01)) installed &= ~NMVisualCorners;
+    if ((installed & NMVisualShadowMask) &&
+        (!layer.shadowColor || !CGColorEqualToColor(layer.shadowColor,UIColor.blackColor.CGColor) ||
+         layer.shadowOpacity!=NMShadowOpacity || layer.shadowRadius!=NMShadowRadius ||
+         !CGSizeEqualToSize(layer.shadowOffset,NMShadowOffset))) installed &= ~NMVisualShadowMask;
+    UIVisualEffectView *overlay=state.overlay;
+    if (overlay.superview!=view || !overlay.effect || overlay.hidden || overlay.alpha<=0)
+        installed &= ~(NMVisualGlassMask | NMVisualSoftening);
+    return installed;
+}
+
+static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInterfaceVisualState *state) {
+    if (!view.window || objc_getAssociatedObject(view,NMVisualStateKey)!=state) return;
+    CGSize size=view.bounds.size;
+    [samples addObject:@{@"class":NSStringFromClass(view.class),
+                         @"width":@(size.width), @"height":@(size.height),
+                         @"installed":@(NMInstalledEffects(view,state))}];
+}
+
 NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
+    if (!NSThread.isMainThread) return @{@"liveAvailable":@NO};
+    NSMutableArray *samples=[NSMutableArray array];
+    for (UIView *view in trackedViews.allObjects)
+        NMCaptureVisualSample(samples,view,objc_getAssociatedObject(view,NMVisualStateKey));
+    for (UIView *view in standbyViews.allObjects)
+        NMCaptureVisualSample(samples,view,nil);
+    NSDictionary *live=NMVisualLiveMetrics(NMApprovedRoles(),samples);
     BOOL tabGlass=NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO);
     BOOL playbarGlass=NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO);
     BOOL tabShadow=NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO);
     BOOL playbarShadow=NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO);
     return @{
+        @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled),
+        @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
         @"applied":@(appliedCount), @"restored":@(restoredCount), @"refreshed":@(refreshedCount),
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),
         @"policy":@"approved-role-isolated",

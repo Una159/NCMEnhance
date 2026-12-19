@@ -1,0 +1,104 @@
+#pragma once
+#import "NMVisualPolicy.h"
+
+// Use exactly the adapter's existing role rules. The observation list is
+// broader (e.g. "table" contains "tab") and cannot authorize a visual effect.
+static inline NSString *NMVisualRoleForClassName(NSString *name) {
+    if (![name isKindOfClass:NSString.class]) return nil;
+    NSString *value=name.lowercaseString;
+    if ([value containsString:@"tabbar"]) return @"tab";
+    if ([value containsString:@"navigation"]) return @"navigation";
+    if ([value containsString:@"search"]) return @"search";
+    if ([value containsString:@"playbar"]) return @"playbar";
+    if ([value containsString:@"player"]) return @"player";
+    if ([value containsString:@"playback"]) return @"playback";
+    return nil;
+}
+
+static inline NSString *NMVisualRecordKey(NSString *name, NSString *role) {
+    return [NSString stringWithFormat:@"%@|%@",role ?: @"unknown",name ?: @"unknown"];
+}
+
+// Build an exact name -> role index. Never count a stale record for another
+// role, an invalid approval value, or an entry under a different storage key.
+static inline NSDictionary<NSString *,NSString *> *NMVisualApprovedRoles(NSDictionary *records) {
+    if (![records isKindOfClass:NSDictionary.class]) return @{};
+    NSMutableDictionary *roles=[NSMutableDictionary dictionary];
+    for (id key in records) {
+        id entry=records[key];
+        if (![entry isKindOfClass:NSDictionary.class]) continue;
+        NSString *name=entry[@"class"];
+        NSString *role=NMVisualRoleForClassName(name);
+        if (!role || ![key isEqual:NMVisualRecordKey(name,role)]) continue;
+        if (NMVisualApprovalMatches(entry,name,role)) roles[name]=role;
+    }
+    return [roles copy];
+}
+
+typedef NS_ENUM(NSUInteger, NMVisualDisposition) {
+    NMVisualForget,       // detached, revoked, unknown or changed identity
+    NMVisualStandby,      // approved, no effect requested: weak reference only
+    NMVisualTrack         // requested, including views still awaiting layout
+};
+
+typedef struct {
+    NMVisualDisposition disposition;
+    NMVisualEffects effects;
+} NMVisualDecision;
+
+static inline NMVisualDecision NMVisualResolve(NSString *role, NSString *previousRole,
+                                              BOOL attached, BOOL approved,
+                                              NMVisualEffects requested,
+                                              double width, double height) {
+    NMVisualEffects scope=NMVisualScope(role);
+    if (!attached || !approved || !scope || (previousRole && ![previousRole isEqualToString:role]))
+        return (NMVisualDecision){NMVisualForget,NMVisualNone};
+    if (!(requested & scope))
+        return (NMVisualDecision){NMVisualStandby,NMVisualNone};
+    return (NMVisualDecision){NMVisualTrack,NMVisualPlan(role,requested,YES,width,height)};
+}
+
+// Both indices live on the main thread. Pointer identity matters: two distinct
+// views may compare equal. Neither table owns a view or any of its children.
+// The limit applies to standby/observation only, never to reversible effects.
+static inline NSHashTable *NMVisualWeakIndex(void) {
+    return [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory |
+                                            NSPointerFunctionsObjectPointerPersonality];
+}
+
+static inline BOOL NMVisualRemember(NSHashTable *index, id object, NSUInteger limit) {
+    if (!index || !object) return NO;
+    if ([index containsObject:object]) return YES;
+    if (index.count>=limit && index.allObjects.count>=limit) return NO;
+    [index addObject:object];
+    return YES;
+}
+
+// The active set is deliberately uncapped: capacity pressure may defer
+// re-activation, but can never lose an outstanding restoration.
+static inline BOOL NMVisualPlace(NSHashTable *active, NSHashTable *standby, id view,
+                                 NMVisualDisposition disposition, NSUInteger limit) {
+    if (!view) return NO;
+    if (disposition==NMVisualTrack) {
+        if (!active) return NO;
+        [standby removeObject:view];
+        [active addObject:view];
+        return YES;
+    }
+    [active removeObject:view];
+    if (disposition==NMVisualStandby) return NMVisualRemember(standby,view,limit);
+    [standby removeObject:view];
+    return YES;
+}
+
+// A strong snapshot lasts only for this pass. Moving between weak sets while
+// applying an edit cannot double-apply the same object or skip its neighbor.
+static inline NSArray *NMVisualRefreshOrder(NSHashTable *active, NSHashTable *standby,
+                                           NSArray *approvedSamples) {
+    NSMutableArray *order=[NSMutableArray arrayWithArray:active.allObjects ?: @[]];
+    [order addObjectsFromArray:standby.allObjects ?: @[]];
+    for (id view in approvedSamples) {
+        if ([order indexOfObjectIdenticalTo:view]==NSNotFound) [order addObject:view];
+    }
+    return [order copy];
+}

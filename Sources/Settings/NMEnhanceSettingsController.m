@@ -23,9 +23,11 @@
 #import "../Core/NMEventStore.h"
 #import "../Core/NMPreferences.h"
 #import "../Features/NMNativeSettingsProbe.h"
+#import "../Features/NMInterfaceVisualAdapter.h"
 
 @interface NMEnhanceSettingsController () <UISearchResultsUpdating, UISearchControllerDelegate, UIDocumentPickerDelegate>
 @property(nonatomic,strong) NMSettingsDataSource *settingsDataSource;
+@property(nonatomic,copy) NSDictionary *visualSnapshot;
 @property(nonatomic,strong) UISearchController *settingsSearchController;
 @property(nonatomic,assign) BOOL categoryPage;
 @property(nonatomic,assign) NMFeatureCategory initialCategory;
@@ -48,6 +50,7 @@
 - (BOOL)applySettingsQuery:(NSString *)query filter:(NMSettingsFeatureFilter)filter;
 - (NSString *)committedQuery;
 - (BOOL)canPresentExport;
+- (void)refreshVisibleSettingsForIdentifier:(NSString *)identifier;
 @end
 
 // This undo record lives only for the current app process and is accessed on the main thread.
@@ -310,6 +313,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         BOOL active=[self.appliedSearchQuery stringByTrimmingCharactersInSet:
                      NSCharacterSet.whitespaceAndNewlineCharacterSet].length>0;
         changed=active!=self.showingGlobalSearch;
+        if (changed) self.visualSnapshot=nil;
         self.showingGlobalSearch=active;
         if (active) {
             if (!self.settingsDataSource) self.settingsDataSource=[NMSettingsDataSource globalSearchDataSource];
@@ -422,8 +426,27 @@ static void NMRemoveSharedFile(NSURL *url) {
     }else {cell.accessoryView=nil;cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
     return cell;
 }
+// Fetch one small visual snapshot for visible effects, never a full diagnostic
+// report per cell. Re-read after the coalesced preference update, not on a timer.
+- (void)captureVisualStatus {
+    self.visualSnapshot=NMInterfaceVisualAdapterSnapshot();
+    if (![self.visualSnapshot[@"refreshPending"] boolValue]) return;
+    NSDictionary *pending=self.visualSnapshot;
+    __weak typeof(self) weakSelf=self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf=weakSelf;
+        if (!strongSelf || strongSelf.visualSnapshot!=pending) return;
+        strongSelf.visualSnapshot=nil;
+        if (strongSelf.viewIfLoaded.window) [strongSelf refreshVisibleSettingsForIdentifier:nil];
+    });
+}
+
 - (NSString *)detailForFeature:(NMFeatureDescriptor *)feature {
-    NSString *status=NMFeatureStatusText(feature.identifier,NMFeatureIsEnabled(feature),feature.availability);
+    BOOL enabled=NMFeatureIsEnabled(feature);
+    if (enabled && NMFeatureRequiresComponentApproval(feature.identifier) && !self.visualSnapshot)
+        [self captureVisualStatus];
+    NSString *status=NMFeatureStatusWithVisualSnapshot(feature.identifier,enabled,
+                                                        feature.availability,self.visualSnapshot);
     return [NSString stringWithFormat:@"%@\n%@",feature.featureDescription ?: @"",status];
 }
 - (NSString *)committedQuery {
@@ -438,6 +461,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     if (changed) [self reloadSettingsTable];
 }
 - (void)refreshSettingsAfterChange:(NSString *)identifier forceReload:(BOOL)force {
+    if (!identifier || NMFeatureRequiresComponentApproval(identifier)) self.visualSnapshot=nil;
     NMSettingsFeatureFilter filter=self.settingsDataSource.featureFilter;
     BOOL dynamicFilter=filter==NMSettingsFeatureFilterEnabled || filter==NMSettingsFeatureFilterDisabled;
     NSString *query=[self committedQuery];
@@ -857,7 +881,16 @@ static void NMRemoveSharedFile(NSURL *url) {
         [self showConfigurationMessage:(target ? @"无法开始测试" : @"无法恢复默认") message:@"部分开关状态无法读取，请重新打开插件后再试。"];
         return;
     }
+    BOOL needsApproval=NO;
+    if (target && NMFeatureRequiresComponentApproval(target.identifier)) {
+        NSDictionary *metrics=NMInterfaceVisualAdapterSnapshot()[@"liveByFeature"][target.identifier];
+        needsApproval=metrics && ![metrics[@"approvedClasses"] unsignedIntegerValue];
+    }
     NSUInteger changes=plan.changedIdentifiers.count;
+    if (!changes && needsApproval) {
+        [self showConfigurationMessage:@"仅开启了开关" message:@"还没有确认对应组件。请先开启「主界面组件观察」，访问目标页面，再到「运行诊断 → 主界面组件验证」确认。"];
+        return;
+    }
     if (!changes) {
         [self showConfigurationStatus:(target ? @"当前仅开启所选功能" : @"开关已是默认状态")];
         return;
@@ -867,6 +900,10 @@ static void NMRemoveSharedFile(NSURL *url) {
         NSString *backupNote=backup.exists ? @"沿用首次测试前的备份，不覆盖它。" : @"先备份当前开关。";
         message=[NSString stringWithFormat:@"仅开启「%@」，关闭其他功能。%@重启后仍可从「单项测试」恢复。此次切换会替换上一次撤销记录。\n\n%@",
                  target.title,backupNote,[self configurationChangesDescription:plan]];
+        if (needsApproval) {
+            message=[@"尚未确认对应组件，切换后不会显示样式。可先取消，开启「主界面组件观察」，访问目标页面，再到「运行诊断 → 主界面组件验证」确认。\n\n"
+                stringByAppendingString:message];
+        }
     }
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:(target ? @"单项测试" : @"恢复默认开关") message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
