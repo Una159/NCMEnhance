@@ -48,9 +48,15 @@ jobs:
       - name: Test visual preview isolation and recovery
         run: |
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMFeatureStatus.m \
-            Sources/Core/NMVisualPreview.m Tests/NMVisualPreviewTests.m \
+            Sources/Core/NMVisualPreview.m Sources/Core/NMVisualReview.m Tests/NMVisualPreviewTests.m \
             -o "$RUNNER_TEMP/visual-preview-tests"
           "$RUNNER_TEMP/visual-preview-tests"
+      - name: Test per-effect review lifecycle and limited sharing
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMFeatureStatus.m \
+            Sources/Core/NMVisualPreview.m Sources/Core/NMVisualReview.m Tests/NMVisualReviewTests.m \
+            -o "$RUNNER_TEMP/visual-review-tests"
+          "$RUNNER_TEMP/visual-review-tests"
       - name: Test event filtering
         run: |
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMEventFilter.m \

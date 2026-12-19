@@ -69,6 +69,9 @@ static void CheckGlobalIndex(void) {
     Check([global updateQuery:@"视觉预览" featureFilter:NMSettingsFeatureFilterAll],@"preview is searchable");
     Check(global.sections.count==1 && [global sectionAtIndex:0].items.count==1 &&
           [global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindVisualPreview,@"one preview action, not a preference");
+    [global updateQuery:@"验收记录" featureFilter:NMSettingsFeatureFilterAll];
+    Check(global.sections.count==1 && [global sectionAtIndex:0].items.count==1 &&
+          [global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindVisualPreview,@"review found through preview");
     [global updateQuery:@"预览" featureFilter:NMSettingsFeatureFilterEnabled];
     Check(!global.sections.count,@"preview cannot masquerade as enabled");
     [global updateQuery:@"预览" featureFilter:NMSettingsFeatureFilterDisabled];

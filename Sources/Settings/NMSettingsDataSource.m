@@ -168,7 +168,7 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
         NSArray *items=groups[key];
         if (category==NMFeatureCategoryInterface && items.count) {
             NMSettingsItem *preview=[NMSettingsItem actionItem:NMSettingsItemKindVisualPreview
-                title:@"60 秒视觉预览" detail:@"临时试用一项效果，不改动已保存的开关"];
+                title:@"60 秒视觉预览" detail:@"逐项试用、核对和分享验收记录，不改动开关"];
             items=[@[preview] arrayByAddingObjectsFromArray:items];
         }
         if (items.count) {

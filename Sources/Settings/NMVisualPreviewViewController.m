@@ -1,4 +1,6 @@
 #import "NMVisualPreviewViewController.h"
+#import "NMVisualReviewViewController.h"
+#import "../Core/NMVisualReview.h"
 #import "NMInterfaceVerificationViewController.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
@@ -9,6 +11,7 @@
 @property(nonatomic,copy) NSArray<NMFeatureDescriptor *> *features;
 @property(nonatomic,copy) NSDictionary *metrics;
 @property(nonatomic,copy) NSDictionary *preview;
+@property(nonatomic,copy) NSDictionary *review;
 @property(nonatomic,strong) NSTimer *countdown;
 @property(nonatomic,assign) BOOL visible;
 @end
@@ -62,11 +65,14 @@
 
 - (void)readState {
     NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+    self.review=NMInterfaceVisualReviewSnapshot();
     self.preview=snapshot[@"preview"] ?: @{};
     self.metrics=snapshot[@"liveByFeature"] ?: @{};
     self.navigationItem.rightBarButtonItem=self.running
         ? [[UIBarButtonItem alloc] initWithTitle:@"结束" style:UIBarButtonItemStyleDone
-                                          target:self action:@selector(stopPreview)] : nil;
+                                          target:self action:@selector(stopPreview)]
+        : [[UIBarButtonItem alloc] initWithTitle:@"验收记录" style:UIBarButtonItemStylePlain
+                                          target:self action:@selector(showReview)];
     [self.tableView reloadData];
     [self updateCountdown];
 }
@@ -127,7 +133,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if ([self isResultSection:section]) return self.running
         ? @"返回原页面查看效果，离开插件设置不会停止预览。"
-        : @"仅保留本次运行中最近一次预览的结果。";
+        : @"轻点查看验收记录。每项只保留本次运行的最近一次结果。";
     return @"预览不修改开关或测试备份。到时、进入后台、修改视觉开关或组件确认时结束，恢复按已保存的设置显示。";
 }
 
@@ -144,8 +150,14 @@
         NMFeatureDescriptor *target=NMFeatureWithIdentifier(self.preview[@"identifier"]);
         cell.textLabel.text=[NSString stringWithFormat:@"%@ · %@",target.title ?: @"视觉效果",
                              NMVisualPreviewEndText(self.preview)];
-        cell.detailTextLabel.text=NMVisualPreviewResultText(self.preview);
-        cell.selectionStyle=UITableViewCellSelectionStyleNone;
+        NSString *evidence=NMVisualPreviewResultText(self.preview);
+        NSDictionary *record=self.review[@"records"][self.preview[@"identifier"]];
+        cell.detailTextLabel.text=record
+            ? [NSString stringWithFormat:@"%@\n%@",NMVisualFindingTitle(record[@"finding"]),evidence] : evidence;
+        cell.selectionStyle=self.running ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+        cell.accessoryType=self.running ? UITableViewCellAccessoryNone : UITableViewCellAccessoryDisclosureIndicator;
+        cell.accessibilityTraits=self.running ? UIAccessibilityTraitStaticText : UIAccessibilityTraitButton;
+        cell.accessibilityHint=self.running ? nil : @"查看全部预览并记录实际效果";
         return cell;
     }
     NMFeatureDescriptor *feature=self.features[path.row];
@@ -167,6 +179,18 @@
         (selected ? UIAccessibilityTraitSelected : UIAccessibilityTraitNotEnabled);
     cell.accessibilityHint=selectable ? (approved ? @"确认后开始预览" : @"查看组件验证步骤") : nil;
     return cell;
+}
+
+- (void)showReview {
+    UINavigationController *nav=self.navigationController;
+    if (!nav || nav.topViewController!=self || nav.transitionCoordinator || self.presentedViewController) return;
+    if ([NMInterfaceVisualReviewSnapshot()[@"running"] boolValue]) {
+        [self readState];
+        return;
+    }
+    NMVisualReviewViewController *controller=[[NMVisualReviewViewController alloc]
+        initWithStyle:UITableViewStyleInsetGrouped];
+    [nav pushViewController:controller animated:YES];
 }
 
 - (void)stopPreview {
@@ -194,27 +218,36 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
-    if ([self isResultSection:path.section] || self.running || self.presentedViewController ||
-        self.navigationController.transitionCoordinator || (NSUInteger)path.row>=self.features.count) return;
+    if (self.running || self.presentedViewController || self.navigationController.transitionCoordinator) return;
     self.navigationItem.prompt=nil;
+    if (![self.review[@"revision"] isEqual:NMInterfaceVisualReviewSnapshot()[@"revision"]]) {
+        [self readState];
+        return;
+    }
+    if ([self isResultSection:path.section]) { [self showReview]; return; }
+    if (path.section!=(self.preview.count ? 1 : 0) || (NSUInteger)path.row>=self.features.count) return;
     NMFeatureDescriptor *feature=self.features[path.row];
     if (feature.availability!=NMFeatureAvailabilityReady) return;
     if (![self.metrics[feature.identifier][@"approvedClasses"] unsignedIntegerValue]) {
         [self showVerificationInstructions];
         return;
     }
-    NSUInteger generation=[self.preview[@"generation"] unsignedIntegerValue];
+    NSUInteger generation=[self.review[@"generation"] unsignedIntegerValue];
+    NSUInteger revision=[self.review[@"revision"] unsignedIntegerValue];
+    BOOL retest=self.review[@"records"][feature.identifier]!=nil;
     NSString *title=[NSString stringWithFormat:@"预览「%@」60 秒？",feature.title];
+    NSString *message=@"只显示这一项视觉效果，不改动开关。请返回原页面查看效果并测试原有按钮。到时或进入后台后恢复原设置。";
+    if (retest) message=[message stringByAppendingString:@"\n\n重新预览将替换此项上次的验收记录。"];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:title
-        message:@"只显示这一项视觉效果，其他视觉效果暂时停用，非视觉功能照常运行。请返回原页面查看。到时或进入后台后按原设置显示。"
-        preferredStyle:UIAlertControllerStyleAlert];
+        message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
     [alert addAction:[UIAlertAction actionWithTitle:@"开始预览" style:UIAlertActionStyleDefault
         handler:^(__unused UIAlertAction *action) {
             typeof(self) strongSelf=weakSelf;
             if (!strongSelf.viewIfLoaded.window || strongSelf.navigationController.topViewController!=strongSelf) return;
-            if (!NMInterfaceVisualPreviewStart(feature.identifier,generation)) {
+            if ([NMInterfaceVisualReviewSnapshot()[@"revision"] unsignedIntegerValue]!=revision ||
+                !NMInterfaceVisualPreviewStart(feature.identifier,generation)) {
                 [strongSelf readState];
                 strongSelf.navigationItem.prompt=@"状态已变化，请重新选择";
             }

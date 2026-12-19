@@ -3,6 +3,8 @@
 #import "../../Sources/Core/NMFeatureRegistry.h"
 #import "../../Sources/Core/NMInterfaceVerificationStore.h"
 #import "../../Sources/Core/NMVisualPolicy.h"
+#import "../../Sources/Core/NMVisualReview.h"
+#import "../../Sources/Settings/NMVisualReviewViewController.h"
 #import "../../Sources/Features/NMInterfaceVisualAdapter.h"
 #import "../../Sources/Features/NMInterfaceHierarchyObserver.h"
 #import "../../Sources/Settings/NMEnhanceSettingsController.h"
@@ -51,7 +53,7 @@ static NSDictionary *Live(NSString *identifier) {
 }
 
 static NSUInteger Generation(void) {
-    return [NMInterfaceVisualPreviewSnapshot()[@"generation"] unsignedIntegerValue];
+    return [NMInterfaceVisualReviewSnapshot()[@"generation"] unsignedIntegerValue];
 }
 
 // Only these synthetic surfaces call the adapter. Nothing intercepts UIView,
@@ -84,6 +86,8 @@ static NSUInteger Generation(void) {
 @implementation NMFixtureTabBar @end
 @interface NMFixturePlayBar : NMFixtureSurface @end
 @implementation NMFixturePlayBar @end
+@interface NMFixturePlayer : NMFixtureSurface @end
+@implementation NMFixturePlayer @end
 @interface NMOtherTabBar : NMFixtureSurface @end
 @implementation NMOtherTabBar @end
 
@@ -139,10 +143,17 @@ static void Capture(UIWindow *window, NSString *name) {
     Check(png.length>1024 && [png writeToURL:Document(name) atomically:YES],@"Cannot save settings capture");
 }
 
+@class NMVisualTestApp;
+// The stage array is owned by the delegate. Pass the delegate only while
+// executing a stage rather than capturing it in every stored block.
+typedef void (^NMStage)(NMVisualTestApp *app);
+
 @interface NMVisualTestApp : UIResponder <UIApplicationDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) NMFixtureTabBar *tab;
 @property(nonatomic,strong) NMFixturePlayBar *bar;
+@property(nonatomic,strong) NMFixturePlayer *player;
+@property(nonatomic,copy) NSDictionary *beforeReview;
 @property(nonatomic,strong) NMOtherTabBar *unapproved;
 @property(nonatomic,strong) UIButton *button;
 @property(nonatomic,strong) UINavigationController *navigation;
@@ -170,7 +181,7 @@ static void Capture(UIWindow *window, NSString *name) {
     self.taps++;
 }
 
-- (void)add:(NSString *)name delay:(NSTimeInterval)delay check:(dispatch_block_t)block {
+- (void)add:(NSString *)name delay:(NSTimeInterval)delay check:(NMStage)block {
     [self.stages addObject:@{@"name":name,@"delay":@(delay),@"block":[block copy]}];
 }
 
@@ -195,8 +206,8 @@ static void Capture(UIWindow *window, NSString *name) {
     int64_t delay=(int64_t)([stage[@"delay"] doubleValue]*NSEC_PER_SEC);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay),dispatch_get_main_queue(),^{
         @try {
-            dispatch_block_t block=stage[@"block"];
-            block();
+            NMStage block=stage[@"block"];
+            block(self);
             [self.passed addObject:name];
             [self next];
         } @catch (NSException *exception) {
@@ -212,47 +223,49 @@ static void Capture(UIWindow *window, NSString *name) {
     self.passed=[NSMutableArray array];
     [self planSurfaces];
     [self planPreviews];
+    [self planReviewFixtures];
     [self planSettings];
+    [self planReviewUI];
     [self next];
 }
 
 - (void)planSurfaces {
-    [self add:@"default-off and explicit approval" delay:0.3 check:^{
+    [self add:@"default-off and explicit approval" delay:0.3 check:^(NMVisualTestApp *app) {
         Check(UIApplication.sharedApplication.applicationState==UIApplicationStateActive,@"Simulator not foregrounded");
         for (NMFeatureDescriptor *feature in NMAllFeatures())
             Check(!NMFeatureIsEnabled(feature),@"Fresh install should have no enabled switches");
         Check(!NMInterfaceVerificationSnapshot().count,@"Test container not clean");
         Check(!NMInterfaceVisualPreviewStart(NMTabGlassID,0),@"Unapproved preview started");
         Set(@"interface.runtime_observer",YES);
-        self.tab=[[NMFixtureTabBar alloc] initWithFrame:CGRectMake(16,110,320,80)];
-        self.tab.clipsToBounds=YES;
-        self.tab.layer.cornerRadius=7;
-        self.tab.layer.cornerCurve=kCACornerCurveCircular;
-        self.tab.layer.shadowColor=UIColor.redColor.CGColor;
-        self.tab.layer.shadowOpacity=0.33f;
-        self.tab.layer.shadowRadius=4;
-        self.tab.layer.shadowOffset=CGSizeMake(2,3);
-        self.button=[UIButton buttonWithType:UIButtonTypeSystem];
-        self.button.frame=CGRectMake(8,8,110,44);
-        [self.button setTitle:@"Test control" forState:UIControlStateNormal];
-        [self.button addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
-        [self.tab addSubview:self.button];
-        self.bar=[[NMFixturePlayBar alloc] initWithFrame:CGRectMake(16,240,320,60)];
-        self.unapproved=[[NMOtherTabBar alloc] initWithFrame:CGRectMake(16,330,320,60)];
-        UIView *root=self.window.rootViewController.view;
-        [root addSubview:self.tab];
-        [root addSubview:self.bar];
-        [root addSubview:self.unapproved];
+        app.tab=[[NMFixtureTabBar alloc] initWithFrame:CGRectMake(16,110,320,80)];
+        app.tab.clipsToBounds=YES;
+        app.tab.layer.cornerRadius=7;
+        app.tab.layer.cornerCurve=kCACornerCurveCircular;
+        app.tab.layer.shadowColor=UIColor.redColor.CGColor;
+        app.tab.layer.shadowOpacity=0.33f;
+        app.tab.layer.shadowRadius=4;
+        app.tab.layer.shadowOffset=CGSizeMake(2,3);
+        app.button=[UIButton buttonWithType:UIButtonTypeSystem];
+        app.button.frame=CGRectMake(8,8,110,44);
+        [app.button setTitle:@"Test control" forState:UIControlStateNormal];
+        [app.button addTarget:app action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+        [app.tab addSubview:app.button];
+        app.bar=[[NMFixturePlayBar alloc] initWithFrame:CGRectMake(16,240,320,60)];
+        app.unapproved=[[NMOtherTabBar alloc] initWithFrame:CGRectMake(16,330,320,60)];
+        UIView *root=app.window.rootViewController.view;
+        [root addSubview:app.tab];
+        [root addSubview:app.bar];
+        [root addSubview:app.unapproved];
         Set(NMTabGlassID,YES);
-        NMInterfaceVisualAdapterApply(self.tab);
-        Check(!Material(self.tab),@"A switch must not substitute for approval");
+        NMInterfaceVisualAdapterApply(app.tab);
+        Check(!Material(app.tab),@"A switch must not substitute for approval");
         Set(NMTabGlassID,NO);
-        NMInterfaceVerificationRecord(NSStringFromClass(self.tab.class),@"tab",YES,@"simulator fixture");
-        NMInterfaceVerificationRecord(NSStringFromClass(self.bar.class),@"playbar",YES,@"simulator fixture");
+        NMInterfaceVerificationRecord(NSStringFromClass(app.tab.class),@"tab",YES,@"simulator fixture");
+        NMInterfaceVerificationRecord(NSStringFromClass(app.bar.class),@"playbar",YES,@"simulator fixture");
         Set(@"interface.runtime_observer",NO);
     }];
 
-    [self add:@"approved standby and coalesced edits" delay:0.05 check:^{
+    [self add:@"approved standby and coalesced edits" delay:0.05 check:^(NMVisualTestApp *app) {
         Check([Live(NMTabGlassID)[@"attached"] isEqual:@1] && [Live(NMPlaybarGlassID)[@"attached"] isEqual:@1],
               @"Previously observed fixtures should be in standby");
         Set(NMTabGlassID,YES);
@@ -262,71 +275,71 @@ static void Capture(UIWindow *window, NSString *name) {
         Set(@"interface.verified_visual_adapter",YES);
     }];
 
-    [self add:@"touch delivery, clipping and 256 stable layouts" delay:0.05 check:^{
-        UIVisualEffectView *material=Material(self.tab);
+    [self add:@"touch delivery, clipping and 256 stable layouts" delay:0.05 check:^(NMVisualTestApp *app) {
+        UIVisualEffectView *material=Material(app.tab);
         Check(material && material.effect && !material.userInteractionEnabled,@"No noninteractive tab material");
         Check(material.accessibilityElementsHidden,@"Material should not appear in the accessibility tree");
-        Check(self.tab.materialInsertions==1,@"Multiple insertions from a single batch");
-        Check(!Material(self.bar) && !Material(self.unapproved),@"Effect escaped its authorized role");
-        Check(self.tab.clipsToBounds && self.tab.layer.cornerRadius>7,@"Lost native clipping or missing radius");
-        Check(self.tab.layer.shadowOpacity==0.12f,@"Tab shadow not applied");
-        UIView *hit=[self.tab hitTest:self.button.center withEvent:nil];
-        Check(hit==self.button,@"Material intercepts the original tap target");
-        [self.button sendActionsForControlEvents:UIControlEventTouchUpInside];
-        Check(self.taps==1,@"Control handler not called exactly once");
+        Check(app.tab.materialInsertions==1,@"Multiple insertions from a single batch");
+        Check(!Material(app.bar) && !Material(app.unapproved),@"Effect escaped its authorized role");
+        Check(app.tab.clipsToBounds && app.tab.layer.cornerRadius>7,@"Lost native clipping or missing radius");
+        Check(app.tab.layer.shadowOpacity==0.12f,@"Tab shadow not applied");
+        UIView *hit=[app.tab hitTest:app.button.center withEvent:nil];
+        Check(hit==app.button,@"Material intercepts the original tap target");
+        [app.button sendActionsForControlEvents:UIControlEventTouchUpInside];
+        Check(app.taps==1,@"Control handler not called exactly once");
         NSUInteger before=[NMInterfaceVisualAdapterSnapshot()[@"stablePasses"] unsignedIntegerValue];
-        Relayout(self.tab,256);
-        Check(Material(self.tab)==material && self.tab.materialInsertions==1,@"Stable layout churned material");
+        Relayout(app.tab,256);
+        Check(Material(app.tab)==material && app.tab.materialInsertions==1,@"Stable layout churned material");
         NSUInteger after=[NMInterfaceVisualAdapterSnapshot()[@"stablePasses"] unsignedIntegerValue];
         Check(after>=before+256,@"Unchanged layouts missed the stable path");
-        self.tab.frame=CGRectMake(16,110,119,80);
-        Relayout(self.tab,1);
-        Check(!Material(self.tab) && [Live(NMTabGlassID)[@"sizeBlocked"] isEqual:@1],@"Narrow tab must defer material");
-        self.tab.frame=CGRectMake(16,110,315,77);
-        Relayout(self.tab,1);
-        Check(Material(self.tab) && CGRectEqualToRect(Material(self.tab).frame,self.tab.bounds),@"Resize did not recover");
+        app.tab.frame=CGRectMake(16,110,119,80);
+        Relayout(app.tab,1);
+        Check(!Material(app.tab) && [Live(NMTabGlassID)[@"sizeBlocked"] isEqual:@1],@"Narrow tab must defer material");
+        app.tab.frame=CGRectMake(16,110,315,77);
+        Relayout(app.tab,1);
+        Check(Material(app.tab) && CGRectEqualToRect(Material(app.tab).frame,app.tab.bounds),@"Resize did not recover");
         Check([Live(NMTabGlassID)[@"paused"] isEqual:@0],@"Geometry change is not a conflict");
     }];
 
-    [self add:@"external material removal and independent shadows" delay:0.05 check:^{
-        NSUInteger inserted=self.tab.materialInsertions;
-        [Material(self.tab) removeFromSuperview];
-        Relayout(self.tab,256);
-        Check(!Material(self.tab) && self.tab.materialInsertions==inserted,@"Adapter fought a removed material");
+    [self add:@"external material removal and independent shadows" delay:0.05 check:^(NMVisualTestApp *app) {
+        NSUInteger inserted=app.tab.materialInsertions;
+        [Material(app.tab) removeFromSuperview];
+        Relayout(app.tab,256);
+        Check(!Material(app.tab) && app.tab.materialInsertions==inserted,@"Adapter fought a removed material");
         Check([Live(NMTabGlassID)[@"paused"] isEqual:@1],@"Missing glass conflict");
         Check([Live(NMTabShadowID)[@"mounted"] isEqual:@1],@"Glass conflict removed an independent shadow");
         Set(NMPlaybarGlassID,YES);
     }];
 
-    [self add:@"native layer edits survive restoration" delay:0.05 check:^{
-        Check(Material(self.bar) && !Material(self.tab),@"An unrelated edit rearmed a paused tab");
-        self.tab.layer.cornerRadius=9;
-        self.tab.layer.shadowOpacity=0.42f;
-        Relayout(self.tab,64);
-        Check(self.tab.layer.cornerRadius==9 && self.tab.layer.shadowOpacity==0.42f,@"Page values overwritten");
+    [self add:@"native layer edits survive restoration" delay:0.05 check:^(NMVisualTestApp *app) {
+        Check(Material(app.bar) && !Material(app.tab),@"An unrelated edit rearmed a paused tab");
+        app.tab.layer.cornerRadius=9;
+        app.tab.layer.shadowOpacity=0.42f;
+        Relayout(app.tab,64);
+        Check(app.tab.layer.cornerRadius==9 && app.tab.layer.shadowOpacity==0.42f,@"Page values overwritten");
         Check([Live(NMTabShadowID)[@"paused"] isEqual:@1],@"Missing shadow conflict");
         Check([Live(@"interface.verified_visual_adapter")[@"paused"] isEqual:@1],@"Missing corner conflict");
-        Check(self.tab.layer.shadowRadius==4 && CGSizeEqualToSize(self.tab.layer.shadowOffset,CGSizeMake(2,3)) &&
-              CGColorEqualToColor(self.tab.layer.shadowColor,UIColor.redColor.CGColor),@"Untouched shadow fields not restored");
+        Check(app.tab.layer.shadowRadius==4 && CGSizeEqualToSize(app.tab.layer.shadowOffset,CGSizeMake(2,3)) &&
+              CGColorEqualToColor(app.tab.layer.shadowColor,UIColor.redColor.CGColor),@"Untouched shadow fields not restored");
         Set(NMTabGlassID,NO);
         Set(NMTabShadowID,NO);
         Set(NMPlaybarGlassID,NO);
         Set(@"interface.verified_visual_adapter",NO);
     }];
 
-    [self add:@"explicit rearm and synchronous insertion veto" delay:0.05 check:^{
-        Check(self.tab.layer.cornerRadius==9 && self.tab.layer.shadowOpacity==0.42f &&
-              self.tab.clipsToBounds,@"Disable undid a native edit");
-        Check(!Material(self.tab) && !Material(self.bar),@"Material remained after disable");
+    [self add:@"explicit rearm and synchronous insertion veto" delay:0.05 check:^(NMVisualTestApp *app) {
+        Check(app.tab.layer.cornerRadius==9 && app.tab.layer.shadowOpacity==0.42f &&
+              app.tab.clipsToBounds,@"Disable undid a native edit");
+        Check(!Material(app.tab) && !Material(app.bar),@"Material remained after disable");
         Set(NMTabGlassID,YES);
         Set(NMPlaybarShadowID,YES);
     }];
 
-    [self add:@"veto is scoped to one instance" delay:0.05 check:^{
-        Check(Material(self.tab)!=nil,@"Off and on failed to rearm");
+    [self add:@"veto is scoped to one instance" delay:0.05 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab)!=nil,@"Off and on failed to rearm");
         NMFixtureTabBar *reject=[[NMFixtureTabBar alloc] initWithFrame:CGRectMake(10,440,300,60)];
         reject.rejectMaterial=YES;
-        [self.window.rootViewController.view addSubview:reject];
+        [app.window.rootViewController.view addSubview:reject];
         Relayout(reject,128);
         Check(reject.materialInsertions==1 && !Material(reject),@"Synchronous rejection retried");
         Check([Live(NMTabGlassID)[@"mounted"] isEqual:@1] && [Live(NMTabGlassID)[@"paused"] isEqual:@1],
@@ -337,110 +350,177 @@ static void Capture(UIWindow *window, NSString *name) {
 }
 
 - (void)planPreviews {
-    [self add:@"preview starts without writing saved switches" delay:0.05 check:^{
-        self.beforePreview=Saved();
+    [self add:@"preview starts without writing saved switches" delay:0.05 check:^(NMVisualTestApp *app) {
+        app.beforePreview=Saved();
         Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Cannot start approved preview");
-        self.stoppedGeneration=Generation();
+        app.stoppedGeneration=Generation();
         Check(!NMInterfaceVisualPreviewStart(NMTabGlassID,Generation()),@"Overlapping previews accepted");
     }];
 
-    [self add:@"preview isolation and manual stop" delay:0.05 check:^{
-        Check(Material(self.bar) && !Material(self.tab),@"Expected only the playbar material");
+    [self add:@"preview isolation and manual stop" delay:0.05 check:^(NMVisualTestApp *app) {
+        Check(Material(app.bar) && !Material(app.tab),@"Expected only the playbar material");
         Check([Live(NMPlaybarShadowID)[@"mounted"] isEqual:@0],@"Saved shadow should be masked");
-        Check([self.beforePreview isEqual:Saved()],@"Preview changed saved preferences");
+        Check([app.beforePreview isEqual:Saved()],@"Preview changed saved preferences");
         Check([NMInterfaceVisualPreviewSnapshot()[@"evidence"] isEqual:@"mounted"],@"Missing live preview evidence");
-        Check(NMInterfaceVisualPreviewStop(self.stoppedGeneration),@"Manual stop failed");
+        Check(NMInterfaceVisualPreviewStop(app.stoppedGeneration),@"Manual stop failed");
     }];
 
-    [self add:@"restored state and stale stop token" delay:0.05 check:^{
-        Check(Material(self.tab) && !Material(self.bar) && [Live(NMPlaybarShadowID)[@"mounted"] isEqual:@1],
+    [self add:@"restored state and stale stop token" delay:0.05 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab) && !Material(app.bar) && [Live(NMPlaybarShadowID)[@"mounted"] isEqual:@1],
               @"Saved effects not restored after manual stop");
         Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Cannot restart preview");
-        Check(!NMInterfaceVisualPreviewStop(self.stoppedGeneration),@"Old menu stopped a new preview");
+        Check(!NMInterfaceVisualPreviewStop(app.stoppedGeneration),@"Old menu stopped a new preview");
     }];
 
-    [self add:@"lost preview material and background notification" delay:0.05 check:^{
-        [Material(self.bar) removeFromSuperview];
-        Relayout(self.bar,16);
+    [self add:@"lost preview material and background notification" delay:0.05 check:^(NMVisualTestApp *app) {
+        [Material(app.bar) removeFromSuperview];
+        Relayout(app.bar,16);
         Check([NMInterfaceVisualPreviewSnapshot()[@"interrupted"] boolValue],@"Preview missed material loss");
-        Check(!Material(self.bar),@"Preview must not reinstall a removed material");
+        Check(!Material(app.bar),@"Preview must not reinstall a removed material");
         // This is a synthetic notification inside the fixture app, not an
         // assertion about process suspension on an actual user's device.
         [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidEnterBackgroundNotification
                                                           object:UIApplication.sharedApplication];
     }];
 
-    [self add:@"background cleanup and verification change" delay:0.1 check:^{
+    [self add:@"background cleanup and verification change" delay:0.1 check:^(NMVisualTestApp *app) {
         Check([NMInterfaceVisualPreviewSnapshot()[@"endReason"] isEqual:@"background"],@"Background did not end the preview");
-        Check(Material(self.tab) && !Material(self.bar),@"Background path did not restore saved visuals");
-        Check([self.beforePreview isEqual:Saved()],@"Restoration mutated saved choices");
+        Check(Material(app.tab) && !Material(app.bar),@"Background path did not restore saved visuals");
+        Check([app.beforePreview isEqual:Saved()],@"Restoration mutated saved choices");
         Check(NMInterfaceVisualPreviewStart(NMTabGlassID,Generation()),@"Cannot start revocation fixture");
-        NMInterfaceVerificationRecord(NSStringFromClass(self.tab.class),@"tab",NO,@"simulated revocation");
+        NMInterfaceVerificationRecord(NSStringFromClass(app.tab.class),@"tab",NO,@"simulated revocation");
     }];
 
-    [self add:@"revocation and detach" delay:0.05 check:^{
+    [self add:@"revocation and detach" delay:0.05 check:^(NMVisualTestApp *app) {
         Check([NMInterfaceVisualPreviewSnapshot()[@"endReason"] isEqual:@"verification"],@"Revocation left preview running");
-        Check(!Material(self.tab),@"Revoked material still present");
+        Check(!Material(app.tab),@"Revoked material still present");
         Check(!NMInterfaceVisualPreviewStart(NMTabGlassID,Generation()),@"Revoked target preview accepted");
-        [self.bar removeFromSuperview];
-        Check(self.bar.layer.shadowOpacity==0 && ![Live(NMPlaybarShadowID)[@"attached"] unsignedIntegerValue],
+        [app.bar removeFromSuperview];
+        Check(app.bar.layer.shadowOpacity==0 && ![Live(NMPlaybarShadowID)[@"attached"] unsignedIntegerValue],
               @"Detach retained a style or stale membership");
-        [self.window.rootViewController.view addSubview:self.bar];
-        Check(self.bar.layer.shadowOpacity==0.12f,@"Reattach did not reapply an approved saved shadow");
+        [app.window.rootViewController.view addSubview:app.bar];
+        Check(app.bar.layer.shadowOpacity==0.12f,@"Reattach did not reapply an approved saved shadow");
         Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Cannot start settings-change fixture");
         Set(NMPlaybarShadowID,NO);
         Set(NMTabGlassID,NO);
     }];
 
-    [self add:@"visual edit cancels preview, begin real deadline" delay:0.05 check:^{
+    [self add:@"visual edit cancels preview" delay:0.05 check:^(NMVisualTestApp *app) {
         Check([NMInterfaceVisualPreviewSnapshot()[@"endReason"] isEqual:@"settings"],@"Saved edit failed to end preview");
-        Check(!Material(self.bar) && self.bar.layer.shadowOpacity==0,@"Old preview overwrote a new edit");
-        self.beforePreview=Saved();
-        self.previewStarted=NSProcessInfo.processInfo.systemUptime;
+        Check(!Material(app.bar) && app.bar.layer.shadowOpacity==0,@"Old preview overwrote a new edit");
+        app.beforePreview=Saved();
+        Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Start end-of-test conflict check");
+    }];
+
+    [self add:@"material removed immediately before stop without layout" delay:0.1 check:^(NMVisualTestApp *app) {
+        UIVisualEffectView *material=Material(app.bar);
+        Check(material!=nil,@"Expected test material before removal");
+        [material removeFromSuperview];
+        Check(NMInterfaceVisualPreviewStop(Generation()),@"Stop after external removal");
+        NSDictionary *review=NMInterfaceVisualReviewSnapshot();
+        NSDictionary *entry=review[@"records"][NMPlaybarGlassID];
+        Check([entry[@"evidence"] isEqual:@"mounted"] && [entry[@"interrupted"] boolValue],
+              @"Missed last-moment material loss");
+        NSUInteger revision=[review[@"revision"] unsignedIntegerValue];
+        Check(!NMInterfaceVisualRecordFinding(NMVisualFindingNormal,NMPlaybarGlassID,Generation(),revision),
+              @"Interrupted result accepted a positive finding");
+        Check(NMInterfaceVisualRecordFinding(@"invisible",NMPlaybarGlassID,Generation(),revision),
+              @"Manual problem missing");
+        Check(!NMInterfaceVisualClearReviews(revision),@"Stale delete erased the new finding");
+    }];
+
+    [self add:@"fresh retest begins real deadline" delay:0.05 check:^(NMVisualTestApp *app) {
+        app.previewStarted=NSProcessInfo.processInfo.systemUptime;
         Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Deadline fixture not started");
     }];
 
-    [self add:@"timed material present" delay:0.25 check:^{
-        Check(Material(self.bar)!=nil,@"Timed material never appeared");
+    [self add:@"timed material present" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(Material(app.bar)!=nil,@"Timed material never appeared");
+        NSDictionary *review=NMInterfaceVisualReviewSnapshot();
+        Check(!review[@"records"][NMPlaybarGlassID] && review[@"records"][NMTabGlassID],
+              @"Retest should replace only the selected item");
     }];
 
-    [self add:@"real 60-second timer, without a preview controller" delay:61.5 check:^{
-        self.deadlineObserved=NSProcessInfo.processInfo.systemUptime-self.previewStarted;
+    [self add:@"real 60-second timer, without a preview controller" delay:61.5 check:^(NMVisualTestApp *app) {
+        app.deadlineObserved=NSProcessInfo.processInfo.systemUptime-app.previewStarted;
         // Inspect UIKit before asking for a snapshot, which itself can expire
         // an overdue session. No accelerated clock or timer substitution.
-        Check(!Material(self.bar),@"Real timer did not remove the material");
+        Check(!Material(app.bar),@"Real timer did not remove the material");
         NSDictionary *state=NMInterfaceVisualPreviewSnapshot();
-        Check(self.deadlineObserved>=60 && [state[@"endReason"] isEqual:@"timeout"] &&
+        Check(app.deadlineObserved>=60 && [state[@"endReason"] isEqual:@"timeout"] &&
               ![state[@"active"] boolValue],@"Incorrect deadline result");
-        Check([self.beforePreview isEqual:Saved()],@"Timeout changed saved switches");
-        [self.tab removeFromSuperview];
-        [self.bar removeFromSuperview];
-        [self.unapproved removeFromSuperview];
+        Check([app.beforePreview isEqual:Saved()],@"Timeout changed saved switches");
+        [app.tab removeFromSuperview];
+        [app.bar removeFromSuperview];
+        [app.unapproved removeFromSuperview];
+    }];
+}
+
+- (void)planReviewFixtures {
+    [self add:@"complete the other four independent effects" delay:0.1 check:^(NMVisualTestApp *app) {
+        NMInterfaceVerificationRecord(NSStringFromClass(app.tab.class),@"tab",YES,@"simulator fixture");
+        NMInterfaceVerificationRecord(NSStringFromClass(NMFixturePlayer.class),@"player",YES,@"simulator fixture");
+        app.player=[[NMFixturePlayer alloc] initWithFrame:CGRectMake(16,400,320,280)];
+        UIView *root=app.window.rootViewController.view;
+        [root addSubview:app.tab];
+        [root addSubview:app.bar];
+        [root addSubview:app.player];
+        Check([NMInterfaceVisualReviewSnapshot()[@"records"] count]==2,@"Missing separate tab and playbar tests");
+    }];
+
+    for (NSString *key in @[@"interface.verified_visual_adapter",NMTabShadowID,
+                             NMPlaybarShadowID,@"interface.player_softening"]) {
+        [self add:[@"start " stringByAppendingString:key] delay:0.06 check:^(NMVisualTestApp *app) {
+            Check(NMInterfaceVisualPreviewStart(key,Generation()),@"Additional fixture did not start");
+        }];
+        [self add:[@"verify isolated mount " stringByAppendingString:key] delay:0.06 check:^(NMVisualTestApp *app) {
+            NSDictionary *live=NMInterfaceVisualAdapterSnapshot()[@"liveByFeature"];
+            for (NSString *other in NMVisualReviewIdentifiers()) {
+                BOOL mounted=[live[other][@"mounted"] unsignedIntegerValue]>0;
+                Check(mounted==[key isEqual:other],@"Unexpected sibling effect during isolated test");
+            }
+            Check(NMInterfaceVisualPreviewStop(Generation()),@"Could not finish additional trial");
+            NSDictionary *entry=NMInterfaceVisualReviewSnapshot()[@"records"][key];
+            Check([entry[@"finding"] isEqual:NMVisualFindingPending] && [entry[@"evidence"] isEqual:@"mounted"],
+                  @"Mount must not silently pass visual acceptance");
+        }];
+    }
+    [self add:@"bounded review book and independent restoration" delay:0.08 check:^(NMVisualTestApp *app) {
+        NSDictionary *review=NMInterfaceVisualReviewSnapshot();
+        Check([review[@"records"] count]==6,@"Expected a separate record per effect");
+        Check([app.beforePreview isEqual:Saved()],@"Preview series changed saved values");
+        Check(!Material(app.tab) && !Material(app.bar) && !Material(app.player),@"Residual glass after tests");
+        Check(app.tab.layer.shadowOpacity==0.42f && app.tab.layer.cornerRadius==9 &&
+              app.bar.layer.shadowOpacity==0 && app.player.layer.cornerRadius==0,@"Native layer values changed");
+        [app.tab removeFromSuperview];
+        [app.bar removeFromSuperview];
+        [app.player removeFromSuperview];
+        app.beforeReview=NMInterfaceVerificationSnapshot();
     }];
 }
 
 - (void)planSettings {
-    [self add:@"plugin home navigation" delay:0.05 check:^{
-        self.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+    [self add:@"plugin home navigation" delay:0.05 check:^(NMVisualTestApp *app) {
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
         NMEnhanceSettingsController *home=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-        self.navigation=[[UINavigationController alloc] initWithRootViewController:home];
-        self.window.rootViewController=self.navigation;
-        [self.window makeKeyAndVisible];
+        app.navigation=[[UINavigationController alloc] initWithRootViewController:home];
+        app.window.rootViewController=app.navigation;
+        [app.window makeKeyAndVisible];
     }];
-    [self add:@"open interface from the real table delegate" delay:0.4 check:^{
-        NMEnhanceSettingsController *home=(id)self.navigation.topViewController;
+    [self add:@"open interface from the real table delegate" delay:0.4 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         VerifyRows(home,3);
         NSIndexPath *path=[NSIndexPath indexPathForRow:1 inSection:0];
         Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"界面功能"],@"Missing interface category");
         [home.tableView.delegate tableView:home.tableView didSelectRowAtIndexPath:path];
     }];
-    [self add:@"light layout, real switch and saved state" delay:0.65 check:^{
-        Check(self.navigation.viewControllers.count==2,@"Interface navigation failed");
-        NMEnhanceSettingsController *panel=(id)self.navigation.topViewController;
+    [self add:@"light layout, real switch and saved state" delay:0.65 check:^(NMVisualTestApp *app) {
+        Check(app.navigation.viewControllers.count==2,@"Interface navigation failed");
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         VerifyRows(panel,4);
         NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:0];
         Check([[panel.tableView cellForRowAtIndexPath:path].textLabel.text containsString:@"视觉预览"],@"Missing preview entry");
-        Capture(self.window,@"interface-light.png");
+        Capture(app.window,@"interface-light.png");
         UISwitch *toggle=nil;
         for (UITableViewCell *cell in panel.tableView.visibleCells) {
             if ([cell.accessoryView.accessibilityIdentifier isEqual:NMTabGlassID]) {
@@ -454,30 +534,95 @@ static void Capture(UIWindow *window, NSString *name) {
         Check(NMFeatureIsEnabled(NMFeatureWithIdentifier(NMTabGlassID)),@"UI event did not save the correct switch");
         toggle.on=NO;
         [toggle sendActionsForControlEvents:UIControlEventValueChanged];
-        Check([self.beforePreview isEqual:Saved()],@"UI switch round trip changed another feature");
-        self.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+        Check([app.beforePreview isEqual:Saved()],@"UI switch round trip changed another feature");
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
     }];
-    [self add:@"dark layout and preview navigation" delay:0.3 check:^{
-        NMEnhanceSettingsController *panel=(id)self.navigation.topViewController;
+    [self add:@"dark layout and preview navigation" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         Check(panel.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark,@"Dark appearance did not propagate");
         VerifyRows(panel,4);
-        Capture(self.window,@"interface-dark.png");
+        Capture(app.window,@"interface-dark.png");
         NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:0];
         [panel.tableView.delegate tableView:panel.tableView didSelectRowAtIndexPath:path];
     }];
-    [self add:@"six preview rows and retained result" delay:0.65 check:^{
-        NMVisualPreviewViewController *controller=(id)self.navigation.topViewController;
+    [self add:@"six preview rows and retained result" delay:0.65 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *controller=(id)app.navigation.topViewController;
         Check([controller isKindOfClass:NMVisualPreviewViewController.class],@"Preview action opened the wrong controller");
         VerifyRows(controller,3);
         Check(controller.tableView.numberOfSections==2 && [controller.tableView numberOfRowsInSection:1]==6,
               @"Expected the latest result and six visual choices");
-        Capture(self.window,@"preview-options.png");
-        [self.navigation popToRootViewControllerAnimated:NO];
+        Capture(app.window,@"preview-options.png");
+        NSIndexPath *latest=[NSIndexPath indexPathForRow:0 inSection:0];
+        [controller.tableView.delegate tableView:controller.tableView didSelectRowAtIndexPath:latest];
     }];
-    [self add:@"return without stale navigation or preference writes" delay:0.25 check:^{
-        Check(self.navigation.viewControllers.count==1 && [self.beforePreview isEqual:Saved()],
+}
+
+- (void)planReviewUI {
+    [self add:@"open review list, verify six rows and pending state" delay:0.7 check:^(NMVisualTestApp *app) {
+        NMVisualReviewViewController *controller=(id)app.navigation.topViewController;
+        Check([controller isKindOfClass:NMVisualReviewViewController.class],@"Review action opened wrong controller");
+        VerifyRows(controller,5);
+        Check([controller.tableView numberOfRowsInSection:0]==6,@"Missing visual review rows");
+        Check(controller.navigationItem.rightBarButtonItems.count==2 &&
+              controller.navigationItem.rightBarButtonItems.firstObject.enabled,@"Missing share controls");
+        Capture(app.window,@"review-results.png");
+        NSUInteger index=[NMVisualReviewIdentifiers() indexOfObject:NMPlaybarGlassID];
+        NSIndexPath *path=[NSIndexPath indexPathForRow:index inSection:0];
+        UITableViewCell *cell=[controller.tableView cellForRowAtIndexPath:path];
+        Check([cell.textLabel.text containsString:@"待核对"] &&
+              [cell.detailTextLabel.text containsString:@"60 秒"],@"Expected timed playbar fixture");
+        [controller.tableView.delegate tableView:controller.tableView didSelectRowAtIndexPath:path];
+    }];
+    [self add:@"review actions offered for completed timed preview" delay:0.65 check:^(NMVisualTestApp *app) {
+        UIAlertController *sheet=(id)app.navigation.topViewController.presentedViewController;
+        Check([sheet isKindOfClass:UIAlertController.class],@"No symptom picker");
+        NSMutableSet *titles=[NSMutableSet set];
+        for (UIAlertAction *action in sheet.actions) [titles addObject:action.title];
+        Check([titles containsObject:@"显示与操作正常"] && [titles containsObject:@"白屏"] &&
+              [titles containsObject:@"点击失效"] && [titles containsObject:@"取消"],@"Incomplete symptom choices");
+        [sheet dismissViewControllerAnimated:NO completion:nil];
+    }];
+    [self add:@"change one review without touching switches or approvals" delay:0.3 check:^(NMVisualTestApp *app) {
+        NSDictionary *snapshot=NMInterfaceVisualReviewSnapshot();
+        NSDictionary *entry=snapshot[@"records"][NMPlaybarGlassID];
+        NSUInteger token=[entry[@"generation"] unsignedIntegerValue];
+        NSUInteger revision=[snapshot[@"revision"] unsignedIntegerValue];
+        Check(NMInterfaceVisualRecordFinding(@"touch",NMPlaybarGlassID,token,revision),@"Finding write rejected");
+        Check(!NMInterfaceVisualRecordFinding(@"lag",NMPlaybarGlassID,token,revision),@"Stale second editor won");
+    }];
+    [self add:@"marked review refresh and explicit clear" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMVisualReviewViewController *controller=(id)app.navigation.topViewController;
+        VerifyRows(controller,5);
+        NSUInteger index=[NMVisualReviewIdentifiers() indexOfObject:NMPlaybarGlassID];
+        UITableViewCell *cell=[controller.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:index inSection:0]];
+        Check([cell.textLabel.text containsString:@"点击失效"],@"Finding not visible after notification");
+        NSDictionary *snapshot=NMInterfaceVisualReviewSnapshot();
+        Check([NMVisualReviewSummary(snapshot) isEqual:@"已预览 6/6 · 已核对 1 · 异常 1"],@"Review count mismatch");
+        Check([app.beforePreview isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
+              @"Review modified a preference or an approval");
+        Check(NMInterfaceVisualClearReviews([snapshot[@"revision"] unsignedIntegerValue]),@"Clear reviews failed");
+    }];
+    [self add:@"cleared list and disabled share controls" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMVisualReviewViewController *controller=(id)app.navigation.topViewController;
+        VerifyRows(controller,5);
+        for (UIBarButtonItem *button in controller.navigationItem.rightBarButtonItems)
+            Check(!button.enabled,@"Clear and share must be disabled when empty");
+        Check(!NMInterfaceVisualPreviewSnapshot().count,@"Clearing did not clear last preview");
+        [app.navigation popViewControllerAnimated:NO];
+    }];
+    [self add:@"return to six choices and restart after clear" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *controller=(id)app.navigation.topViewController;
+        Check(controller.tableView.numberOfSections==1 && [controller.tableView numberOfRowsInSection:0]==6,
+              @"Stale last result remained on preview page");
+        Check([app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],@"Clear lost approvals");
+        Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Restart after clearing results failed");
+        Check(NMInterfaceVisualPreviewStop(Generation()),@"Cannot stop restarted trial");
+        [app.navigation popToRootViewControllerAnimated:NO];
+    }];
+    [self add:@"return without stale navigation or preference writes" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(app.navigation.viewControllers.count==1 && [app.beforePreview isEqual:Saved()],
               @"Leaving settings leaked a controller or changed switches");
-        VerifyRows((UITableViewController *)self.navigation.topViewController,3);
+        VerifyRows((UITableViewController *)app.navigation.topViewController,3);
     }];
 }
 @end

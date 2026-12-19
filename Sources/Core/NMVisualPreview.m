@@ -1,4 +1,5 @@
 #import "NMVisualPreview.h"
+#import "NMVisualReview.h"
 #import "NMFeatureStatus.h"
 
 const NSTimeInterval NMVisualPreviewDuration=60.0;
@@ -47,6 +48,8 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 @property(nonatomic) NSTimeInterval elapsed;
 @property(nonatomic) NMPreviewEvidence evidence;
 @property(nonatomic) BOOL interrupted;
+@property(nonatomic) NSUInteger reviewRevision;
+@property(nonatomic,copy) NSDictionary<NSString *,NSDictionary *> *records;
 @end
 
 @implementation NMVisualPreviewSession
@@ -65,6 +68,14 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
         if (NMVisualScope(role) & effect) { approved=YES; break; }
     }
     if (!approved) return NO;
+    // Only a successfully admitted retest supersedes a previous finding.
+    // A refused start must not erase the user's completed work.
+    if (self.records[identifier]) {
+        NSMutableDictionary *remaining=[self.records mutableCopy];
+        [remaining removeObjectForKey:identifier];
+        self.records=remaining;
+    }
+    self.reviewRevision++;
     self.generation++;
     self.identifier=identifier;
     self.activeEffect=effect;
@@ -92,6 +103,54 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     self.endReason=NMPreviewReasonKey(expired ? NMVisualPreviewEndTimeout : reason);
     self.activeEffect=NMVisualNone;
     self.running=NO;
+    NSMutableDictionary *entry=[[self snapshotAtUptime:now] mutableCopy];
+    entry[@"finding"]=NMVisualFindingPending;
+    NSMutableDictionary *records=[NSMutableDictionary dictionaryWithDictionary:self.records ?: @{}];
+    records[self.identifier]=[entry copy];
+    self.records=records;
+    self.reviewRevision++;
+    return YES;
+}
+
+- (NSDictionary *)reviewSnapshot {
+    return @{@"revision":@(self.reviewRevision),@"generation":@(self.generation),
+             @"running":@(self.running),@"records":self.records ?: @{}};
+}
+
+- (BOOL)recordFinding:(NSString *)finding
+        forIdentifier:(NSString *)identifier
+           generation:(NSUInteger)generation
+             revision:(NSUInteger)revision {
+    if (self.running || self.reviewRevision!=revision || !generation ||
+        ![identifier isKindOfClass:NSString.class] || ![finding isKindOfClass:NSString.class]) return NO;
+    NSDictionary *entry=self.records[identifier];
+    if (!entry || [entry[@"generation"] unsignedIntegerValue]!=generation ||
+        ![NMVisualFindingChoices(entry) containsObject:finding]) return NO;
+    if ([entry[@"finding"] isEqual:finding]) return NO;
+    // Copy both levels so an already presented review/share sheet never
+    // changes underneath the user's selection.
+    NSMutableDictionary *updated=[entry mutableCopy];
+    updated[@"finding"]=[finding copy];
+    NSMutableDictionary *records=[self.records mutableCopy];
+    records[identifier]=[updated copy];
+    self.records=records;
+    self.reviewRevision++;
+    return YES;
+}
+
+- (BOOL)clearReviewsAtRevision:(NSUInteger)revision {
+    if (self.running || revision!=self.reviewRevision || !self.records.count) return NO;
+    self.records=nil;
+    self.identifier=nil;
+    self.endReason=nil;
+    self.elapsed=0;
+    self.started=0;
+    self.evidence=NMPreviewWaiting;
+    self.interrupted=NO;
+    // The old start confirmation must also become invalid. Do not roll
+    // back to generation zero when the most recent snapshot becomes empty.
+    self.generation++;
+    self.reviewRevision++;
     return YES;
 }
 

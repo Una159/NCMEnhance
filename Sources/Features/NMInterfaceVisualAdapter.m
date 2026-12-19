@@ -56,7 +56,23 @@ static void NMPostPreviewChange(void) {
 }
 
 static BOOL NMFinishPreview(NSUInteger generation, NMVisualPreviewEnd reason) {
-    if (!preview.running || ![preview endGeneration:generation reason:reason uptime:NMPreviewNow()]) return NO;
+    if (!preview.running || preview.generation!=generation) return NO;
+    NSTimeInterval now=NMPreviewNow();
+    if (reason==NMVisualPreviewEndTimeout && ![preview mustExpireAtUptime:now]) return NO;
+
+    // A page can remove a material just before stop/background without
+    // issuing another layout pass. Inspect only our still-attached ownership
+    // set, never the entire window. Normal navigation/detach is not a loss.
+    NMVisualEffects effect=preview.activeEffect;
+    for (UIView *view in trackedViews.allObjects) {
+        NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
+        if (!(state.active & effect) || state.updating || !view.window) continue;
+        if (!(NMInstalledEffects(view,state) & effect)) {
+            [preview recordInterruptionForEffects:effect];
+            break;
+        }
+    }
+    if (![preview endGeneration:generation reason:reason uptime:now]) return NO;
     [previewTimeout invalidate];
     previewTimeout=nil;
     if (previewBackgroundObserver) {
@@ -117,6 +133,26 @@ NSDictionary *NMInterfaceVisualPreviewSnapshot(void) {
     if (!NSThread.isMainThread || !preview) return @{};
     NMExpirePreviewIfNeeded();
     return [preview snapshotAtUptime:NMPreviewNow()];
+}
+
+NSDictionary *NMInterfaceVisualReviewSnapshot(void) {
+    if (!NSThread.isMainThread) return @{};
+    NMExpirePreviewIfNeeded();
+    return [preview reviewSnapshot] ?: @{@"revision":@0,@"generation":@0,@"running":@NO,@"records":@{}};
+}
+
+BOOL NMInterfaceVisualRecordFinding(NSString *finding, NSString *identifier,
+                                    NSUInteger generation, NSUInteger revision) {
+    if (!NSThread.isMainThread || ![preview recordFinding:finding forIdentifier:identifier
+                                              generation:generation revision:revision]) return NO;
+    NMPostPreviewChange();
+    return YES;
+}
+
+BOOL NMInterfaceVisualClearReviews(NSUInteger revision) {
+    if (!NSThread.isMainThread || ![preview clearReviewsAtRevision:revision]) return NO;
+    NMPostPreviewChange();
+    return YES;
 }
 
 // A negative lookup on attach must not allocate a visual state or perform

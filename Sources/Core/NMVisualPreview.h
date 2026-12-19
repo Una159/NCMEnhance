@@ -12,8 +12,8 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 };
 
 // Main-thread owner supplies monotonic times. This model never sees defaults,
-// UIKit objects, user content, or an undo/backup store. Only the most recent
-// session is kept, and an old controller/timer cannot stop a newer session.
+// UIKit objects, user content, or an undo/backup store. A single live
+// session and at most one completed record per effect exist in memory.
 @interface NMVisualPreviewSession : NSObject
 @property(nonatomic,readonly) NSUInteger generation;
 @property(nonatomic,readonly) BOOL running;
@@ -34,6 +34,16 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 // A material may have mounted earlier and then been removed by the page.
 - (void)recordInterruptionForEffects:(NMVisualEffects)effects;
 - (NSDictionary *)snapshotAtUptime:(NSTimeInterval)now;
+
+// Completed tests never grant permission or enable switches. The generation
+// protects the individual trial; the revision also protects against stale
+// sheets from another window editing or erasing the same collection.
+- (NSDictionary *)reviewSnapshot;
+- (BOOL)recordFinding:(NSString *)finding
+        forIdentifier:(NSString *)identifier
+           generation:(NSUInteger)generation
+             revision:(NSUInteger)revision;
+- (BOOL)clearReviewsAtRevision:(NSUInteger)revision;
 @end
 
 // Keep the union registered while the preview is active, but apply only its

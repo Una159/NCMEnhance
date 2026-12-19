@@ -20,7 +20,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "com.una159.ncmenhance.visualtests"
 NAME = "NMVisualTests"
-SCREENS = ("interface-light.png", "interface-dark.png", "preview-options.png")
+SCREENS = ("interface-light.png", "interface-dark.png", "preview-options.png", "review-results.png")
 
 
 def run(*args, timeout=120):
@@ -86,6 +86,8 @@ def production_sources():
         "Sources/Settings/NMEnhanceSettingsController.m",
         "Sources/Settings/NMVisualPreviewViewController.m",
         "Sources/Core/NMFeatureRegistry.m",
+        "Sources/Core/NMVisualReview.m",
+        "Sources/Settings/NMVisualReviewViewController.m",
     }
     if not required.issubset(paths) or len(paths) != len(set(paths)):
         raise RuntimeError("Missing or duplicated main-target simulator sources")
