@@ -97,7 +97,8 @@
         [self readState];
         return;
     }
-    BOOL evidenceChanged=![live[@"evidence"] isEqual:self.preview[@"evidence"]];
+    BOOL evidenceChanged=![live[@"evidence"] isEqual:self.preview[@"evidence"]] ||
+        ![live[@"interrupted"] isEqual:self.preview[@"interrupted"]];
     self.preview=live;
     [self updateCountdown];
     if (evidenceChanged) {

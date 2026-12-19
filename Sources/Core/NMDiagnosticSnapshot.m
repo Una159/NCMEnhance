@@ -156,7 +156,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     }
     NMNativeMutationPlan *mutationPlan=NMBuildNativeMutationPlan(NMSettingsContractProfileForCurrentRuntime());
     return @{
-        @"schema": @23,
+        @"schema": @24,
         @"plugin": @{@"commit": NM_BUILD_COMMIT, @"build": NM_BUILD_NUMBER},
         @"capturedAt": [formatter stringFromDate:self.capturedAt ?: [NSDate date]],
         @"host": @{
@@ -275,6 +275,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@ pending=%@ standbyLimitHits=%@\n",
             visual[@"applied"],visual[@"restored"],visual[@"refreshed"],
             visual[@"refreshPending"],visual[@"standbyLimitHits"]];
+        [text appendFormat:@"- visual stablePasses=%@ conflictPauses=%@\n",
+            visual[@"stablePasses"] ?: @0,visual[@"conflictPauses"] ?: @0];
     } else [text appendString:@"- visual: 未采集当前界面状态\n"];
     [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 
@@ -308,9 +310,9 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         NSDictionary *live=visual[@"liveByFeature"][feature.identifier];
         if (!count || !live) continue;
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
-        [text appendFormat:@"- %@：保存开关%@，已确认 %@ 类，连接 %@，尺寸受限 %@，挂载 %@，累计应用 %@ 次\n",
+        [text appendFormat:@"- %@：保存开关%@，已确认 %@ 类，连接 %@，尺寸受限 %@，挂载 %@，冲突暂停 %@，累计应用 %@ 次\n",
             feature.title,enabled ? @"开启" : @"关闭",live[@"approvedClasses"],live[@"attached"],
-            live[@"sizeBlocked"],live[@"mounted"],count];
+            live[@"sizeBlocked"],live[@"mounted"],live[@"paused"],count];
     }
     NSArray<NMSelfCheckResult *> *checks=NMRunSelfChecks();
     NSDictionary *selfCheck = NMSelfCheckSummary(checks);

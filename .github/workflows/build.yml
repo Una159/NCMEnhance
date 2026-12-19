@@ -120,3 +120,12 @@ jobs:
             artifacts/inject/NCMEnhance.dylib
             artifacts/inject/NCMEnhance.plist
           if-no-files-found: error
+      - name: Test UIKit in a disposable iPhone simulator
+        timeout-minutes: 10
+        run: python3 Tests/Simulator/run_simulator.py --output "$RUNNER_TEMP/NCMEnhance-UIKit"
+      - name: Upload simulator results and settings captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: NCMEnhance-UIKit
+          path: ${{ runner.temp }}/NCMEnhance-UIKit/
+          if-no-files-found: error

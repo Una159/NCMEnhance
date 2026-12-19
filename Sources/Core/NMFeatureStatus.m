@@ -34,7 +34,7 @@ NSDictionary<NSString *,NSDictionary *> *NMVisualLiveMetrics(
     NSMutableDictionary *result=[NSMutableDictionary dictionaryWithCapacity:bits.count];
     for (NSString *identifier in bits) {
         NMVisualEffects effect=(NMVisualEffects)bits[identifier].unsignedIntegerValue;
-        NSUInteger approved=0, attached=0, blocked=0, mounted=0;
+        NSUInteger approved=0, attached=0, blocked=0, mounted=0, paused=0;
         for (NSString *name in approvedRoles) {
             if (NMVisualScope(approvedRoles[name]) & effect) approved++;
         }
@@ -48,10 +48,11 @@ NSDictionary<NSString *,NSDictionary *> *NMVisualLiveMetrics(
             if (!fit) blocked++;
             // Count only properties/materials still present on the view.
             // A recorded application, or a pending plan, is not live evidence.
-            if ([sample[@"installed"] unsignedIntegerValue] & effect) mounted++;
+            if ([sample[@"paused"] unsignedIntegerValue] & effect) paused++;
+            else if ([sample[@"installed"] unsignedIntegerValue] & effect) mounted++;
         }
         result[identifier]=@{@"approvedClasses":@(approved),@"attached":@(attached),
-                             @"sizeBlocked":@(blocked),@"mounted":@(mounted)};
+                             @"sizeBlocked":@(blocked),@"mounted":@(mounted),@"paused":@(paused)};
     }
     return [result copy];
 }
@@ -71,10 +72,16 @@ NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifier, BOOL enabled,
     NSString *prefix=selected ? @"临时预览" : @"已开启";
     NSString *detail=nil;
     NSUInteger attached=[metrics[@"attached"] unsignedIntegerValue];
+    NSUInteger paused=[metrics[@"paused"] unsignedIntegerValue];
     if ([snapshot[@"refreshPending"] boolValue]) detail=@"正在更新";
     else if (![metrics[@"approvedClasses"] unsignedIntegerValue]) detail=@"需先确认组件";
     else if (!attached) detail=@"等待已确认组件进入页面";
-    else if (mounted) {
+    else if (paused && mounted) {
+        detail=[NSString stringWithFormat:@"已挂载 %lu/%lu，%lu 个组件因冲突暂停",
+                (unsigned long)mounted,(unsigned long)attached,(unsigned long)paused];
+    } else if (paused) {
+        detail=selected ? @"页面重设了样式，已暂停冲突组件" : @"页面重设了样式，关闭后重开可重试";
+    } else if (mounted) {
         detail=[NSString stringWithFormat:@"已挂载 %lu/%lu",(unsigned long)mounted,(unsigned long)attached];
     } else if ([metrics[@"sizeBlocked"] unsignedIntegerValue]>=attached) {
         detail=@"组件尺寸未达要求";

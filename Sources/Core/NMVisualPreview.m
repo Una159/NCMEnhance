@@ -46,6 +46,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 @property(nonatomic) NSTimeInterval started;
 @property(nonatomic) NSTimeInterval elapsed;
 @property(nonatomic) NMPreviewEvidence evidence;
+@property(nonatomic) BOOL interrupted;
 @end
 
 @implementation NMVisualPreviewSession
@@ -71,6 +72,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     self.elapsed=0;
     self.endReason=nil;
     self.evidence=NMPreviewWaiting;
+    self.interrupted=NO;
     self.running=YES;
     return YES;
 }
@@ -111,6 +113,10 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     if (observed>self.evidence) self.evidence=observed;
 }
 
+- (void)recordInterruptionForEffects:(NMVisualEffects)effects {
+    if (self.running && (self.activeEffect & effects)) self.interrupted=YES;
+}
+
 - (NSDictionary *)snapshotAtUptime:(NSTimeInterval)now {
     if (!self.identifier) return @{};
     NSTimeInterval elapsed=self.elapsed;
@@ -120,6 +126,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
              @"active":@(self.running), @"durationSeconds":@(NMVisualPreviewDuration),
              @"elapsedSeconds":@(floor(elapsed)),
              @"remainingSeconds":@(self.running ? ceil(NMVisualPreviewDuration-elapsed) : 0),
+             @"interrupted":@(self.interrupted),
              @"evidence":labels[self.evidence], @"endReason":self.endReason ?: @""};
 }
 @end
@@ -141,6 +148,8 @@ NSDictionary<NSString *,NSNumber *> *NMEffectiveFeatureRequests(
 
 NSString *NMVisualPreviewResultText(NSDictionary *snapshot) {
     NSString *evidence=snapshot[@"evidence"];
+    if ([snapshot[@"interrupted"] boolValue])
+        return @"页面重新设置了样式。已暂停冲突组件的效果，避免重复覆盖。";
     if ([evidence isEqual:@"mounted"]) return @"本次曾挂载样式，显示效果需在原页面核对。";
     if ([evidence isEqual:@"notMounted"]) return @"已连接目标组件，未检测到样式挂载。";
     if ([evidence isEqual:@"sizeBlocked"]) return @"已连接目标组件，尺寸未达到要求。";

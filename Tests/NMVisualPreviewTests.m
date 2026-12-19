@@ -124,6 +124,24 @@ static void CheckEvidence(void) {
     Check(!session.didMount,@"post-stop layout ignored");
 }
 
+static void CheckInterruptedPreview(void) {
+    NMVisualPreviewSession *session=[NMVisualPreviewSession new];
+    Check([session beginIdentifier:NMTabGlassID expectedGeneration:0 verificationRecords:Approvals() uptime:0],
+          @"begin conflict case");
+    [session observeRole:@"tab" decision:(NMVisualDecision){NMVisualTrack,NMVisualTabGlass} installed:NMVisualTabGlass];
+    [session recordInterruptionForEffects:NMVisualPlaybarGlass];
+    Check(![[session snapshotAtUptime:1][@"interrupted"] boolValue],@"unrelated loss ignored");
+    [session recordInterruptionForEffects:NMVisualTabGlass];
+    [session endGeneration:session.generation reason:NMVisualPreviewEndManual uptime:2];
+    NSDictionary *result=[session snapshotAtUptime:3];
+    Check([result[@"evidence"] isEqual:@"mounted"] && [result[@"interrupted"] boolValue],
+          @"prior installation and subsequent removal are both recorded");
+    Check([NMVisualPreviewResultText(result) containsString:@"暂停"],@"show interruption rather than stale success");
+    Check([session beginIdentifier:NMTabGlassID expectedGeneration:session.generation
+              verificationRecords:Approvals() uptime:4],@"start after conflict");
+    Check(![[session snapshotAtUptime:5][@"interrupted"] boolValue],@"no stale conflict in next test");
+}
+
 static void CheckPreviewMatrix(void) {
     NSArray *roles=@[@"tab",@"playbar",@"player",@"playback",@"search",@"navigation"];
     NSArray *sizes=@[@[@0,@0],@[@119,@35],@[@120,@36],@[@220,@140],@[@440,@956]];
@@ -218,6 +236,7 @@ int main(void) {
         CheckEntryGuards();
         CheckLifetime();
         CheckEvidence();
+        CheckInterruptedPreview();
         CheckPreviewMatrix();
         CheckStatusSeparation();
         CheckDiagnosticProjection();

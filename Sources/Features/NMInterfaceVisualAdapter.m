@@ -15,7 +15,8 @@
 @property(nonatomic,strong) UIVisualEffectView *overlay;
 @property(nonatomic,assign) CGFloat cornerRadius;
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
-@property(nonatomic,assign) BOOL masksToBounds;
+@property(nonatomic,assign) CGRect lastBounds;
+@property(nonatomic,assign) NMVisualEffects paused;
 @property(nonatomic,assign) CGFloat appliedCornerRadius;
 @property(nonatomic,assign) float shadowOpacity;
 @property(nonatomic,assign) CGFloat shadowRadius;
@@ -25,7 +26,7 @@
 @implementation NMInterfaceVisualState @end
 
 static const void *NMVisualStateKey=&NMVisualStateKey;
-static NSUInteger appliedCount, restoredCount, refreshedCount;
+static NSUInteger appliedCount, restoredCount, refreshedCount, stablePasses, conflictPauses;
 static NSHashTable<UIView *> *trackedViews;
 static const NSUInteger NMStandbyLimit=128;
 static NSHashTable<UIView *> *standbyViews;
@@ -155,20 +156,18 @@ static BOOL NMUpdateCorners(UIView *view, NMInterfaceVisualState *state, BOOL en
         if (!had) return NO;
         if (fabs(layer.cornerRadius-state.appliedCornerRadius)<0.01) layer.cornerRadius=state.cornerRadius;
         if ([layer.cornerCurve isEqualToString:kCACornerCurveContinuous]) layer.cornerCurve=state.cornerCurve;
-        if (!layer.masksToBounds) layer.masksToBounds=state.masksToBounds;
         return YES;
     }
     if (!had) {
         state.cornerRadius=layer.cornerRadius;
         state.cornerCurve=layer.cornerCurve;
-        state.masksToBounds=layer.masksToBounds;
     }
     BOOL changed=NO;
     if (![layer.cornerCurve isEqualToString:kCACornerCurveContinuous]) {
         layer.cornerCurve=kCACornerCurveContinuous;
         changed=YES;
     }
-    if (layer.masksToBounds) { layer.masksToBounds=NO; changed=YES; }
+    // Clipping belongs to the page. Disabling it can expose offscreen content.
     CGFloat target=NMCornerTarget(state.role,CGRectGetHeight(view.bounds));
     if (fabs(layer.cornerRadius-target)>0.01) {
         layer.cornerRadius=target;
@@ -210,6 +209,13 @@ static BOOL NMUpdateShadow(UIView *view, NMInterfaceVisualState *state, BOOL ena
     return changed;
 }
 
+// UIKit can round an autoresized frame to physical pixels. A sub-point
+// rounding difference is not a reason to write another frame on every pass.
+static BOOL NMOverlayFrameMatches(CGRect frame, CGRect bounds) {
+    return fabs(frame.origin.x-bounds.origin.x)<=0.5 && fabs(frame.origin.y-bounds.origin.y)<=0.5 &&
+           fabs(frame.size.width-bounds.size.width)<=0.5 && fabs(frame.size.height-bounds.size.height)<=0.5;
+}
+
 // Only one plugin-owned material can exist on a view. Bar glass and full
 // player softening are disjoint and cannot cover one another.
 static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisualEffects next) {
@@ -239,12 +245,18 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         [view insertSubview:overlay atIndex:0];
         changed=YES;
     }
-    if (!CGRectEqualToRect(overlay.frame,view.bounds)) { overlay.frame=view.bounds; changed=YES; }
+    if (!NMOverlayFrameMatches(overlay.frame,view.bounds)) { overlay.frame=view.bounds; changed=YES; }
     if (overlay.layer.cornerRadius!=view.layer.cornerRadius) {
         overlay.layer.cornerRadius=view.layer.cornerRadius;
         changed=YES;
     }
     return changed;
+}
+
+static void NMPauseEffects(NMInterfaceVisualState *state, NMVisualEffects effects) {
+    if (!effects) return;
+    if (effects & ~state.paused) conflictPauses++;
+    state.paused |= effects;
 }
 
 static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisualEffects next) {
@@ -255,6 +267,22 @@ static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisua
         BOOL changed=NMUpdateCorners(view,state,(next & NMVisualCorners)!=0);
         changed|=NMUpdateShadow(view,state,(next & NMVisualShadowMask)!=0);
         changed|=NMUpdateOverlay(view,state,next);
+        state.lastBounds=view.bounds;
+        state.active=next;
+
+        // A component can synchronously reject an insertion or a property
+        // change. Drop only the rejected effects before recording success.
+        // This is cleanup, not a second attempt to install the material.
+        NMVisualEffects retained=NMInstalledEffects(view,state);
+        NMVisualEffects rejected=next & ~retained;
+        if (rejected) {
+            NMPauseEffects(state,rejected);
+            if (rejected & NMVisualCorners) NMUpdateCorners(view,state,NO);
+            if (rejected & NMVisualShadowMask) NMUpdateShadow(view,state,NO);
+            if (rejected & (NMVisualGlassMask | NMVisualSoftening)) NMUpdateOverlay(view,state,NMVisualNone);
+            next=retained;
+            state.active=retained;
+        }
         NMVisualEffects started=next & ~previous;
         if (started & NMVisualTabGlass) tabGlassCount++;
         if (started & NMVisualPlaybarGlass) playbarGlassCount++;
@@ -265,7 +293,6 @@ static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisua
         if (!previous && next) appliedCount++;
         else if (previous && !next) restoredCount++;
         else if (changed || previous!=next) refreshedCount++;
-        state.active=next;
     } @finally {
         state.updating=NO;
     }
@@ -325,9 +352,24 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         state.role=role;
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    NMUpdateEffects(view,state,decision.effects);
-    if (temporary && !preview.didMount && (NMVisualScope(role) & temporary)) {
-        [preview observeRole:role decision:decision installed:NMInstalledEffects(view,state)];
+    // First observe what the page left in place. Never repeatedly insert a
+    // removed overlay or fight a layout routine resetting a layer property.
+    NMVisualEffects installed=NMInstalledEffects(view,state);
+    NMVisualOwnership ownership=NMVisualResolveOwnership(requested,decision.effects,
+                                                         state.active,installed,state.paused);
+    NMPauseEffects(state,ownership.newlyPaused);
+    state.paused=ownership.paused;
+    BOOL sameGeometry=CGRectEqualToRect(view.bounds,state.lastBounds);
+    BOOL materialMatches=!state.overlay ||
+        fabs(state.overlay.layer.cornerRadius-view.layer.cornerRadius)<0.01;
+    if (state.active==ownership.applicable && sameGeometry && materialMatches) {
+        stablePasses++;
+    } else {
+        NMUpdateEffects(view,state,ownership.applicable);
+    }
+    if (temporary && (NMVisualScope(role) & temporary)) {
+        if (state.paused & temporary) [preview recordInterruptionForEffects:state.paused];
+        else if (!preview.didMount) [preview observeRole:role decision:decision installed:state.active];
     }
 }
 
@@ -385,28 +427,33 @@ void NMInterfaceVisualAdapterApprovalsChanged(void) {
 }
 
 static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *state) {
-    if (!state.active || state.updating) return NMVisualNone;
+    if (!state.active) return NMVisualNone;
     NMVisualEffects installed=state.active;
     CALayer *layer=view.layer;
     if ((installed & NMVisualCorners) &&
-        (![layer.cornerCurve isEqualToString:kCACornerCurveContinuous] || layer.masksToBounds ||
+        (![layer.cornerCurve isEqualToString:kCACornerCurveContinuous] ||
          fabs(layer.cornerRadius-state.appliedCornerRadius)>=0.01)) installed &= ~NMVisualCorners;
     if ((installed & NMVisualShadowMask) &&
         (!layer.shadowColor || !CGColorEqualToColor(layer.shadowColor,UIColor.blackColor.CGColor) ||
          layer.shadowOpacity!=NMShadowOpacity || layer.shadowRadius!=NMShadowRadius ||
          !CGSizeEqualToSize(layer.shadowOffset,NMShadowOffset))) installed &= ~NMVisualShadowMask;
     UIVisualEffectView *overlay=state.overlay;
-    if (overlay.superview!=view || !overlay.effect || overlay.hidden || overlay.alpha<=0)
+    // Bounds changes (rotation, safe areas, compact player expansion) are
+    // ordinary resizes. A moved material inside unchanged bounds is not.
+    BOOL displaced=overlay && CGRectEqualToRect(view.bounds,state.lastBounds) &&
+        !NMOverlayFrameMatches(overlay.frame,view.bounds);
+    if (overlay.superview!=view || !overlay.effect || overlay.hidden || overlay.alpha<=0 ||
+        overlay.userInteractionEnabled || displaced)
         installed &= ~(NMVisualGlassMask | NMVisualSoftening);
     return installed;
 }
 
 static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInterfaceVisualState *state) {
-    if (!view.window || objc_getAssociatedObject(view,NMVisualStateKey)!=state) return;
+    if (!view.window || state.updating || objc_getAssociatedObject(view,NMVisualStateKey)!=state) return;
     CGSize size=view.bounds.size;
     [samples addObject:@{@"class":NSStringFromClass(view.class),
                          @"width":@(size.width), @"height":@(size.height),
-                         @"installed":@(NMInstalledEffects(view,state))}];
+                         @"installed":@(NMInstalledEffects(view,state)), @"paused":@(state.paused)}];
 }
 
 NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
@@ -425,6 +472,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     return @{
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
         @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
+        @"stablePasses":@(stablePasses), @"conflictPauses":@(conflictPauses),
         @"applied":@(appliedCount), @"restored":@(restoredCount), @"refreshed":@(refreshedCount),
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),
         @"policy":@"approved-role-isolated",

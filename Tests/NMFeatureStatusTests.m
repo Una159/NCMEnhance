@@ -163,9 +163,9 @@ static void CheckVisualFeedback(void) {
     ];
     NSDictionary *live=NMVisualLiveMetrics(approvals,observations);
     Check(live.count==6 && [NSJSONSerialization isValidJSONObject:live],@"all effects produce JSON-safe metrics");
-    Check([live[NMTabGlassID] isEqual:@{@"approvedClasses":@1,@"attached":@2,@"sizeBlocked":@1,@"mounted":@1}],
+    Check([live[NMTabGlassID] isEqual:@{@"approvedClasses":@1,@"attached":@2,@"sizeBlocked":@1,@"mounted":@1,@"paused":@0}],
           @"track classes, instances and actual installs separately");
-    Check([live[NMPlaybarGlassID] isEqual:@{@"approvedClasses":@1,@"attached":@1,@"sizeBlocked":@1,@"mounted":@0}],
+    Check([live[NMPlaybarGlassID] isEqual:@{@"approvedClasses":@1,@"attached":@1,@"sizeBlocked":@1,@"mounted":@0,@"paused":@0}],
           @"tab install cannot count toward playbar");
     Check([live[NMPlaybarShadowID][@"sizeBlocked"] isEqual:@0],@"glass size threshold does not block shadow");
     Check([live[@"interface.verified_visual_adapter"][@"attached"] isEqual:@3],@"corner scope spans components");
@@ -188,6 +188,47 @@ static void CheckVisualFeedback(void) {
            isEqual:NMFeatureStatusText(@"experience.launch_ad",YES,2)],@"nonvisual status unchanged");
 }
 
+static void CheckOwnershipLoss(void) {
+    // Cross all flag sets, including simultaneous host resets. Geometry and
+    // preview masking must never cause a paused bit to be written again.
+    NSUInteger cases=0;
+    for (NSUInteger requested=0;requested<64;requested++) {
+        for (NSUInteger old=0;old<64;old++) {
+            for (NSUInteger remaining=0;remaining<64;remaining++) {
+                NSUInteger still=old & remaining;
+                NMVisualOwnership first=NMVisualResolveOwnership(requested,requested,old,still,0);
+                NSUInteger expected=(old & ~still) & requested;
+                Check(first.newlyPaused==expected && first.paused==expected,@"only lost, requested properties pause");
+                Check(first.applicable==(requested & ~expected),@"other effects remain independent");
+                NMVisualOwnership small=NMVisualResolveOwnership(requested,0,first.applicable,first.applicable,first.paused);
+                Check(!small.newlyPaused && !small.applicable && small.paused==expected,@"geometry deferral preserves conflicts");
+                NMVisualOwnership back=NMVisualResolveOwnership(requested,requested,0,0,small.paused);
+                Check(back.applicable==first.applicable && !back.newlyPaused,@"no automatic retry on relayout");
+                NMVisualOwnership off=NMVisualResolveOwnership(0,0,back.applicable,0,back.paused);
+                Check(!off.paused && !off.newlyPaused && !off.applicable,@"explicit disable clears ownership");
+                NMVisualOwnership on=NMVisualResolveOwnership(requested,requested,0,0,off.paused);
+                Check(on.applicable==requested,@"re-enable allows a fresh application");
+                cases++;
+            }
+        }
+    }
+    Check(cases==262144,@"complete ownership matrix");
+    NSLog(@"Visual ownership matrix passed: %lu cases",(unsigned long)cases);
+    NSDictionary *approved=@{@"TestTabBar":@"tab"};
+    NSDictionary *conflict=@{@"class":@"TestTabBar",@"width":@390,@"height":@80,
+        @"installed":@(NMVisualTabShadow),@"paused":@(NMVisualTabGlass)};
+    NSDictionary *other=@{@"class":@"TestTabBar",@"width":@390,@"height":@80,
+        @"installed":@(NMVisualTabGlass)};
+    NSDictionary *single=NMVisualLiveMetrics(approved,@[conflict]);
+    Check([single[NMTabGlassID][@"paused"] isEqual:@1] && [single[NMTabShadowID][@"mounted"] isEqual:@1],
+          @"one property cannot block another");
+    Check([NMFeatureStatusWithVisualSnapshot(NMTabGlassID,YES,2,@{@"liveByFeature":single}) containsString:@"重试"],
+          @"a paused effect offers a recovery action");
+    NSDictionary *mixed=NMVisualLiveMetrics(approved,@[conflict,other]);
+    NSString *status=NMFeatureStatusWithVisualSnapshot(NMTabGlassID,YES,2,@{@"liveByFeature":mixed});
+    Check([status containsString:@"1/2"] && [status containsString:@"暂停"],@"mixed attachment status remains honest");
+}
+
 int main(void) {
     @autoreleasepool {
         Check([NMFeatureStatusText(@"interface.glass_surface",NO,2) isEqual:@"已关闭"],@"disabled");
@@ -200,6 +241,7 @@ int main(void) {
         CheckVerificationIndex();
         CheckVisualIndices();
         CheckVisualTransitions();
+        CheckOwnershipLoss();
         CheckVisualFeedback();
         NSLog(@"Feature status tests passed (64 visual combinations with approval and size gates)");
     }

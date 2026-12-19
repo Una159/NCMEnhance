@@ -23,6 +23,21 @@ Discovery → Compatibility → Architecture → Implementation → Integration 
 
 任一关键 Gate 未通过，不得标记 Stable。
 
+## UIKit 回归
+
+在装有 Xcode 和 iOS Simulator 运行时的 Mac 上，从仓库根目录运行：
+
+```sh
+python3 Tests/Simulator/run_simulator.py --output /tmp/NCMEnhance-UIKit
+```
+
+测试在新建的模拟器中运行独立应用，直接编译主目标的 Objective-C 源文件，不加载 `Tweak.xm`、网易云音乐或其他应用数据。脚本只删除自己创建的模拟器。每次执行包含一次真实的 60 秒预览倒计时。后台处理通过发送通知验证，不等于系统挂起或恢复测试。
+
+- 检查默认开关、组件授权、触摸、尺寸变化、样式冲突与还原，以及插件设置页跳转。
+- `NCMEnhance-UIKit` 产物含 `result.json`、浅色与深色界面页、预览页截图。挂载断言不代替视觉验收。
+- 生成安装包后继续运行模拟器测试。模拟器失败或不可用时，不能仅因存在安装包就认定构建通过。
+- 正式发布仍须在目标设备和客户端版本上单独验证入口、启动、交互及白屏问题。
+
 ## 发布通道
 
 - Development：持续开发，不承诺完整兼容。

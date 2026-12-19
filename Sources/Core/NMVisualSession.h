@@ -58,6 +58,24 @@ static inline NMVisualDecision NMVisualResolve(NSString *role, NSString *previou
     return (NMVisualDecision){NMVisualTrack,NMVisualPlan(role,requested,YES,width,height)};
 }
 
+// A host replacing an installed layer value or removing our material is an
+// ownership change, not a request to write the value back every layout pass.
+// Keep this per instance AND per bit, never in preferences. Geometry deferral
+// and a preview temporarily masking a saved choice must not rearm the bit.
+typedef struct {
+    NMVisualEffects paused;
+    NMVisualEffects newlyPaused;
+    NMVisualEffects applicable;
+} NMVisualOwnership;
+
+static inline NMVisualOwnership NMVisualResolveOwnership(
+    NMVisualEffects requested, NMVisualEffects planned, NMVisualEffects previous,
+    NMVisualEffects stillInstalled, NMVisualEffects alreadyPaused) {
+    NMVisualEffects lost=previous & ~stillInstalled & requested;
+    NMVisualEffects paused=(alreadyPaused | lost) & requested;
+    return (NMVisualOwnership){paused,lost & ~alreadyPaused,planned & requested & ~paused};
+}
+
 // Both indices live on the main thread. Pointer identity matters: two distinct
 // views may compare equal. Neither table owns a view or any of its children.
 // The limit applies to standby/observation only, never to reversible effects.

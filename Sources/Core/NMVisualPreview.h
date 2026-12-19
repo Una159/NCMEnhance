@@ -31,6 +31,8 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 - (void)observeRole:(NSString *)role
            decision:(NMVisualDecision)decision
           installed:(NMVisualEffects)installed;
+// A material may have mounted earlier and then been removed by the page.
+- (void)recordInterruptionForEffects:(NMVisualEffects)effects;
 - (NSDictionary *)snapshotAtUptime:(NSTimeInterval)now;
 @end
 
