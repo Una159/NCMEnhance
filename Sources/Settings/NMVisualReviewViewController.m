@@ -8,6 +8,9 @@
 
 @interface NMVisualReviewViewController ()
 @property(nonatomic,copy) NSDictionary *review;
+@property(nonatomic,strong) NMVisualReviewList *list;
+@property(nonatomic,strong) UISegmentedControl *filter;
+@property(nonatomic,strong) UIView *filterHeader;
 @property(nonatomic,copy) NSDictionary<NSString *,NSString *> *titles;
 @property(nonatomic,strong) UIBarButtonItem *shareButton;
 @property(nonatomic,strong) UIBarButtonItem *clearButton;
@@ -21,6 +24,19 @@
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=78;
+    self.filterHeader=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,52)];
+    self.filterHeader.autoresizingMask=UIViewAutoresizingFlexibleWidth;
+    self.filter=[[UISegmentedControl alloc] initWithItems:@[@"全部",@"待核对",@"异常"]];
+    self.filter.accessibilityIdentifier=@"review.filter";
+    self.filter.selectedSegmentIndex=NMVisualReviewFilterAll;
+    self.filter.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.filter addTarget:self action:@selector(filterChanged:) forControlEvents:UIControlEventValueChanged];
+    [self.filterHeader addSubview:self.filter];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.filter.leadingAnchor constraintEqualToAnchor:self.filterHeader.leadingAnchor constant:16],
+        [self.filter.trailingAnchor constraintEqualToAnchor:self.filterHeader.trailingAnchor constant:-16],
+        [self.filter.centerYAnchor constraintEqualToAnchor:self.filterHeader.centerYAnchor],
+    ]];
     NSMutableDictionary *titles=[NSMutableDictionary dictionary];
     for (NSString *identifier in NMVisualReviewIdentifiers())
         titles[identifier]=NMFeatureWithIdentifier(identifier).title ?: identifier;
@@ -53,11 +69,31 @@
     NSDictionary *latest=NMInterfaceVisualReviewSnapshot();
     if ([self.review[@"revision"] isEqual:latest[@"revision"]]) return;
     self.review=latest;
-    BOOL available=![latest[@"running"] boolValue] && [latest[@"records"] count]>0;
+    BOOL hasTrials=[latest[@"records"] count]>0;
+    if (!hasTrials) self.filter.selectedSegmentIndex=NMVisualReviewFilterAll;
+    UIView *header=hasTrials ? self.filterHeader : nil;
+    if (self.tableView.tableHeaderView!=header) self.tableView.tableHeaderView=header;
+    [self rebuildList];
+}
+
+- (void)rebuildList {
+    NMVisualReviewFilter scope=(NMVisualReviewFilter)self.filter.selectedSegmentIndex;
+    self.list=[[NMVisualReviewList alloc] initWithReview:self.review filter:scope];
+    BOOL available=![self.review[@"running"] boolValue] && self.list.recordCount>0;
     self.shareButton.enabled=available;
-    self.clearButton.enabled=available;
+    self.shareButton.accessibilityLabel=scope==NMVisualReviewFilterAll ? @"分享验收摘要" : @"仅分享筛选结果";
+    // Never let a filtered page delete results that it is hiding.
+    self.clearButton.enabled=available && scope==NMVisualReviewFilterAll;
     self.navigationItem.prompt=nil;
     [self.tableView reloadData];
+}
+
+- (void)filterChanged:(UISegmentedControl *)sender {
+    if (sender!=self.filter || sender.selectedSegmentIndex<0 || sender.selectedSegmentIndex>NMVisualReviewFilterIssues) return;
+    if (![self.review[@"revision"] isEqual:NMInterfaceVisualReviewSnapshot()[@"revision"]]) [self refreshReview];
+    else [self rebuildList];
+    [self.tableView setContentOffset:CGPointMake(0,-self.tableView.adjustedContentInset.top) animated:NO];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.list.summary);
 }
 
 - (void)stateChanged {
@@ -80,28 +116,47 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return NMVisualReviewIdentifiers().count;
+    return self.list.rows.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return NMVisualReviewSummary(self.review);
+    return self.list.summary;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if ([self.review[@"running"] boolValue]) return @"另一个页面正在预览。结束后可以核对和分享。";
     if (![self.review[@"records"] count]) return @"返回「视觉预览」选择一项效果。预览结束后，在这里记录实际看到的效果和操作情况。";
-    return @"轻点已预览的项目核对结果。重测只替换对应项目，退出应用进程后清空。分享仅含版本、预览摘要和手动标记。";
+    if (self.filter.selectedSegmentIndex!=NMVisualReviewFilterAll) {
+        if (!self.list.recordCount) return self.filter.selectedSegmentIndex==NMVisualReviewFilterPending
+            ? @"当前没有待核对的记录。切换到「全部」可查看其他结果。"
+            : @"尚未标记异常。未核对的记录不计入异常。";
+        return @"只分享当前筛选出的记录，组件名称仅在本机显示。需要清空记录时请切回「全部」。";
+    }
+    return @"同一效果按预览时间从新到旧排列。轻点核对结果。分享时只用编号区分单类记录，退出应用进程后清空。";
+}
+
+static NSString *NMLocalScope(NSDictionary *record) {
+    NSString *label=NMVisualReviewScopeText(record);
+    if (record[@"targetClass"]) return [NSString stringWithFormat:@"%@ · %@",label,record[@"targetClass"]];
+    NSArray *missing=record[@"missingClasses"];
+    if (!missing.count) return label;
+    NSUInteger count=[record[@"targetCount"] unsignedIntegerValue]-[record[@"mountedCount"] unsignedIntegerValue];
+    NSString *more=count>missing.count ? [NSString stringWithFormat:@" 等 %lu 类",(unsigned long)count] : @"";
+    return [NSString stringWithFormat:@"%@\n未挂载  %@%@",label,[missing componentsJoinedByString:@"、"],more];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     static NSString *reuse=@"NMVisualReviewRow";
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:reuse];
     if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuse];
-    NSString *identifier=NMVisualReviewIdentifiers()[path.row];
-    NSDictionary *record=self.review[@"records"][identifier];
+    NSDictionary *row=self.list.rows[path.row];
+    NSString *identifier=row[@"identifier"];
+    NSDictionary *record=row[@"generation"] ? row : nil;
     BOOL actionable=record && ![self.review[@"running"] boolValue];
     cell.textLabel.numberOfLines=0;
     cell.detailTextLabel.numberOfLines=0;
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     cell.detailTextLabel.lineBreakMode=NSLineBreakByCharWrapping;
     cell.textLabel.adjustsFontForContentSizeCategory=YES;
     cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
@@ -114,12 +169,13 @@
         cell.textLabel.text=[NSString stringWithFormat:@"%@ · %@",self.titles[identifier],NMVisualFindingTitle(finding)];
         cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@ · %@",
             NMVisualElapsedText(record),NMVisualPreviewEndText(record),NMVisualEvidenceSummary(record)];
-        NSString *scope=record[@"targetClass"] ?: @"整组预览";
-        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@\n%@",scope,cell.detailTextLabel.text];
+        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@\n%@",NMLocalScope(record),cell.detailTextLabel.text];
         if (![finding isEqual:NMVisualFindingPending] && ![finding isEqual:NMVisualFindingNormal])
             cell.textLabel.textColor=UIColor.systemRedColor;
     }
-    cell.accessibilityIdentifier=[@"review." stringByAppendingString:identifier];
+    cell.accessibilityIdentifier=record[@"classNumber"]
+        ? [NSString stringWithFormat:@"review.%@.%@",identifier,record[@"classNumber"]]
+        : [@"review." stringByAppendingString:identifier];
     cell.accessibilityHint=actionable ? @"核对或修改此项结果" : nil;
     cell.accessibilityTraits=actionable ? UIAccessibilityTraitButton : UIAccessibilityTraitStaticText;
     cell.accessoryType=actionable ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
@@ -140,16 +196,16 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
-    if (path.section!=0 || (NSUInteger)path.row>=NMVisualReviewIdentifiers().count || ![self canPresent]) return;
-    NSString *identifier=NMVisualReviewIdentifiers()[path.row];
-    NSDictionary *record=self.review[@"records"][identifier];
+    if (path.section!=0 || (NSUInteger)path.row>=self.list.rows.count || ![self canPresent]) return;
+    NSDictionary *record=self.list.rows[path.row];
+    NSString *identifier=record[@"identifier"];
     NSArray *choices=NMVisualFindingChoices(record);
     if (!choices.count) return;
     NSUInteger revision=[self.review[@"revision"] unsignedIntegerValue];
     NSString *guidance=[choices containsObject:NMVisualFindingNormal]
         ? @"请核对效果是否可见、原有按钮是否正常。只记录现象，不更改开关。"
-        : @"本次未挂载、遇到冲突或被中断。可以记录异常；请重新预览后再确认正常。";
-    NSString *message=[NSString stringWithFormat:@"%@\n%@ · %@\n%@",record[@"targetClass"] ?: @"整组预览",
+        : @"本次未覆盖全部组件、出现冲突或预览中断。可以记录异常，重新预览后再核对。";
+    NSString *message=[NSString stringWithFormat:@"%@\n%@ · %@\n%@",NMLocalScope(record),
         NMVisualPreviewEndText(record),NMVisualEvidenceSummary(record),guidance];
     UIAlertController *sheet=[UIAlertController alertControllerWithTitle:self.titles[identifier]
         message:message preferredStyle:UIAlertControllerStyleActionSheet];
@@ -183,7 +239,8 @@
     [alert addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive
         handler:^(__unused UIAlertAction *action) {
             typeof(self) strongSelf=weakSelf;
-            if (!strongSelf.viewIfLoaded.window || strongSelf.navigationController.topViewController!=strongSelf) return;
+            if (!strongSelf.viewIfLoaded.window || strongSelf.navigationController.topViewController!=strongSelf ||
+                strongSelf.filter.selectedSegmentIndex!=NMVisualReviewFilterAll) return;
             if (NMInterfaceVisualClearReviews(revision)) [strongSelf refreshReview];
             else [strongSelf stateChanged];
         }]];
@@ -198,7 +255,7 @@
         @"appBuild":info[@"CFBundleVersion"] ?: @"",
         @"systemVersion":UIDevice.currentDevice.systemVersion ?: @"",
         @"simulator":@(TARGET_OS_SIMULATOR)};
-    NSString *report=NMVisualReviewReport(self.review,self.titles,environment);
+    NSString *report=[self.list reportWithTitles:self.titles environment:environment];
     if (!report.length) { [self stateChanged]; return; }
     UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[report]
                                                                     applicationActivities:nil];

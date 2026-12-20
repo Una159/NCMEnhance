@@ -2,6 +2,7 @@
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
 #import "../Core/NMVisualPreview.h"
+#import "../Core/NMVisualReview.h"
 #import "../Features/NMInterfaceVisualAdapter.h"
 
 @interface NMVisualTargetViewController ()
@@ -70,7 +71,7 @@
             ? @"已有预览正在进行，请结束后再试。" : @"暂无适用组件，请返回预览页核对组件。";
     }
     return section==0 ? @"单独预览时只对所选类的实例应用效果。未连接的组件会在进入对应页面后尝试显示。"
-                      : @"整组预览会同时作用于以上所有已确认的组件。";
+                      : @"整组预览会同时作用于以上组件。各类和整组分开验收，原有单类记录会保留。";
 }
 
 static NSString *NMTargetStatus(NSDictionary *metrics) {
@@ -100,17 +101,25 @@ static NSString *NMTargetStatus(NSDictionary *metrics) {
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         cell.accessibilityTraits=UIAccessibilityTraitButton;
     }
+    NSString *targetClass=nil;
     if (path.section==0) {
         NSDictionary *row=self.selection.targets[path.row];
         cell.textLabel.text=[NSString stringWithFormat:@"%@ · %@",NMVisualRoleTitle(row[@"role"]),
                              NMTargetStatus(row[@"metrics"])];
-        cell.detailTextLabel.text=row[@"class"];
+        targetClass=row[@"class"];
+        cell.detailTextLabel.text=targetClass;
         cell.accessibilityHint=@"确认后只预览这一类组件";
     } else {
         cell.textLabel.text=[NSString stringWithFormat:@"整组预览（%lu 类）",
                              (unsigned long)self.selection.targets.count];
         cell.detailTextLabel.text=nil;
         cell.accessibilityHint=@"确认后一起预览全部适用组件";
+    }
+    NSDictionary *previous=[self.selection previousRecordForClass:targetClass];
+    if (previous) {
+        NSString *summary=[NSString stringWithFormat:@"上次%@ · %@ · %@",NMVisualReviewScopeText(previous),
+            NMVisualFindingTitle(previous[@"finding"]),NMVisualEvidenceSummary(previous)];
+        cell.detailTextLabel.text=targetClass ? [NSString stringWithFormat:@"%@\n%@",targetClass,summary] : summary;
     }
     return cell;
 }
@@ -148,7 +157,16 @@ static NSString *NMTargetStatus(NSDictionary *metrics) {
         : [NSString stringWithFormat:@"同时预览全部 %lu 类已确认组件。",(unsigned long)selection.targets.count];
     NSString *message=[scope stringByAppendingString:
         @"\n\n其他视觉效果会暂停，不改动开关。请返回原页面核对显示和点击。到时或进入后台后恢复。"];
-    if (selection.retest) message=[message stringByAppendingString:@"\n\n本次将替换此效果上次的验收记录。"];
+    NSDictionary *prior=[selection previousRecordForClass:targetClass];
+    NSDictionary *replaced=[selection replacementForClass:targetClass];
+    if (prior) {
+        message=[message stringByAppendingFormat:@"\n\n本次只替换「%@」的记录（%@）。",
+            NMVisualReviewScopeText(prior),NMVisualFindingTitle(prior[@"finding"])];
+    } else if (replaced) {
+        message=[message stringByAppendingFormat:@"\n\n此效果已有 %lu 条单类记录。开始后将替换最早的「%@」（%@）。",
+            (unsigned long)NMVisualReviewClassLimit,NMVisualReviewScopeText(replaced),
+            NMVisualFindingTitle(replaced[@"finding"])];
+    }
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:title
         message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];

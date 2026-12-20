@@ -364,12 +364,76 @@ static void CheckExactClassEvidence(void) {
     NSLog(@"Exact component preview passed: choices, stale claims, telemetry and class isolation");
 }
 
+static void CheckGroupCoverage(void) {
+    NSMutableDictionary *records=[Approvals() mutableCopy];
+    [records addEntriesFromDictionary:Record(@"SecondTabBar",@"tab",YES)];
+    [records addEntriesFromDictionary:Record(@"RejectedTabBar",@"tab",NO)];
+    NMVisualPreviewSession *s=[NMVisualPreviewSession new];
+    Check([s beginIdentifier:NMTabGlassID expectedGeneration:0 verificationRecords:records uptime:0],
+          @"Admit group with two eligible classes");
+    [records addEntriesFromDictionary:Record(@"LateTabBar",@"tab",YES)];
+    Check([s includesClass:@"FixtureTabBar"] && [s includesClass:@"SecondTabBar"] &&
+          ![s includesClass:@"LateTabBar"] && ![s includesClass:@"RejectedTabBar"] &&
+          ![s includesClass:@"FixturePlayBar"] && ![s includesClass:nil],
+          @"Approval scope frozen at admission, no growth by alias or subsequent mutation");
+    NMVisualDecision fit={NMVisualTrack,NMVisualTabGlass};
+    NMVisualDecision small={NMVisualTrack,NMVisualNone};
+    [s observeRole:@"tab" decision:fit installed:NMVisualTabGlass];
+    [s observeClass:@"FixtureTabBar" role:@"player" decision:fit installed:NMVisualTabGlass];
+    [s observeClass:@"LateTabBar" role:@"tab" decision:fit installed:NMVisualTabGlass];
+    [s recordInterruptionForClass:@"RejectedTabBar" effects:NMVisualTabGlass];
+    NSDictionary *waiting=[s snapshotAtUptime:1];
+    Check([waiting[@"targetCount"] isEqual:@2] && [waiting[@"mountedCount"] isEqual:@0] &&
+          ![waiting[@"interrupted"] boolValue] && [waiting[@"evidence"] isEqual:@"waiting"],
+          @"No group coverage from unknown or unapproved names");
+    NSMutableString *a=[@"FixtureTabBar" mutableCopy];
+    [s observeClass:a role:@"tab" decision:fit installed:NMVisualTabGlass];
+    [a setString:@"SecondTabBar"];
+    for (NSUInteger i=0;i<128;i++)
+        [s observeClass:@"FixtureTabBar" role:@"tab" decision:fit installed:NMVisualTabGlass];
+    [s observeClass:a role:@"tab" decision:small installed:NMVisualTabGlass];
+    [s observeClass:a role:@"tab" decision:fit installed:NMVisualTabShadow];
+    NSDictionary *partial=[s snapshotAtUptime:2];
+    Check(s.didMount && !s.allTargetsMounted && [partial[@"mountedCount"] isEqual:@1] &&
+          [NMVisualPreviewResultText(partial) containsString:@"1/2"] && ![partial.description containsString:@"TabBar"],
+          @"Distinct classes only, no second count for a duplicate, small or uninstalled view");
+    [s observeClass:a role:@"tab" decision:fit installed:NMVisualTabGlass];
+    Check(s.allTargetsMounted && [NMVisualPreviewResultText([s snapshotAtUptime:3]) containsString:@"2/2"] &&
+          [partial[@"mountedCount"] isEqual:@1],@"Second class can contribute after first mount without rewriting snapshots");
+    [s recordInterruptionForClass:@"SecondTabBar" effects:NMVisualTabGlass];
+    Check([s endGeneration:s.generation reason:NMVisualPreviewEndTimeout uptime:65],@"End covered but interrupted trial");
+    NSDictionary *done=[s snapshotAtUptime:80];
+    Check([done[@"mountedCount"] isEqual:@2] && [done[@"interrupted"] isEqual:@YES] &&
+          [NMVisualPreviewResultText(done) containsString:@"2/2"] &&
+          [NMVisualPreviewResultText(done) containsString:@"暂停"] && ![done.description containsString:@"Fixture"],
+          @"Keep both historical coverage and loss on stop");
+    Check([s beginIdentifier:NMTabGlassID targetClass:@"SecondTabBar" expectedGeneration:s.generation
+        verificationRecords:records uptime:100],@"Narrow the next trial");
+    NSDictionary *fresh=[s snapshotAtUptime:100];
+    Check([fresh[@"targetCount"] isEqual:@1] && [fresh[@"mountedCount"] isEqual:@0] &&
+          !s.allTargetsMounted && !s.didMount && ![fresh[@"interrupted"] boolValue],@"Class trial has no inherited coverage");
+    [s endGeneration:s.generation reason:NMVisualPreviewEndManual uptime:105];
+    for (NSUInteger i=0;i<5;i++) {
+        NSString *name=[NSString stringWithFormat:@"Extra%luTabBar",(unsigned long)i];
+        [records addEntriesFromDictionary:Record(name,@"tab",YES)];
+    }
+    Check([s beginIdentifier:NMTabGlassID expectedGeneration:s.generation verificationRecords:records uptime:120] &&
+          [s endGeneration:s.generation reason:NMVisualPreviewEndManual uptime:125],@"Unvisited group");
+    NSDictionary *record=s.reviewSnapshot[@"records"][NMTabGlassID];
+    Check([record[@"targetCount"] isEqual:@8] && [record[@"mountedCount"] isEqual:@0] &&
+          [record[@"missingClasses"] isEqual:@[@"Extra0TabBar",@"Extra1TabBar",@"Extra2TabBar"]] &&
+          ![s snapshotAtUptime:130][@"missingClasses"] && ![[s snapshotAtUptime:130].description containsString:@"Extra"],
+          @"Only local review keeps up to three deterministic unmounted names");
+    NSLog(@"Group coverage passed: frozen membership, distinct mounts, ownership and local hints");
+}
+
 int main(void) {
     @autoreleasepool {
         CheckEntryGuards();
         CheckChoiceIdentity();
         CheckTargetMetrics();
         CheckExactClassEvidence();
+        CheckGroupCoverage();
         CheckLifetime();
         CheckEvidence();
         CheckInterruptedPreview();

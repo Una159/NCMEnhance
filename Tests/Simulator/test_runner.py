@@ -132,6 +132,29 @@ class RunnerTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 runner.validate_result(dict(sample, **override))
 
+    def test_each_comparison_stage_is_required(self):
+        source = (runner.ROOT / runner.HARNESS).read_text()
+        stages = re.findall(r'\[self add:@"([^"]+)"', source)
+        comparison = source.split("- (void)planScopedReviews {", 1)[1].split("\n}\n", 1)[0]
+        required = re.findall(r'\[self add:@"([^"]+)"', comparison)
+        self.assertIn("partially mounted group cannot be marked normal", required)
+        self.assertIn("coverage refreshes while evidence remains mounted", required)
+        self.assertIn("empty filter disables sharing without deleting other rows", required)
+        result = dict(status="passed", stage="finished", error="", checks=300, passed=stages,
+                      timeoutCheckedAfterSeconds=61,
+                      layoutBurst=dict(requested=256, stable=256, reused=255, policyChecks=1))
+        runner.validate_result(result)
+        for omitted in required:
+            with self.subTest(omitted=omitted), self.assertRaisesRegex(RuntimeError, re.escape(omitted)):
+                runner.validate_result(dict(result, passed=[stage for stage in stages if stage != omitted]))
+
+    def test_all_ui_captures_are_required_once(self):
+        source = (runner.ROOT / runner.HARNESS).read_text()
+        captures = re.findall(r'Capture\(app\.window,@"([^"]+\.png)"\)', source)
+        self.assertCountEqual(captures, runner.SCREENS)
+        self.assertEqual(len(captures), len(set(captures)))
+        self.assertTrue({"review-scopes.png", "review-issues-dark.png", "targets-reviewed.png"}.issubset(captures))
+
 
 if __name__ == "__main__":
     unittest.main()

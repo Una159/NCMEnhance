@@ -176,6 +176,36 @@ static void Select(UITableViewController *page, NSInteger section, NSInteger row
     [page.tableView.delegate tableView:page.tableView didSelectRowAtIndexPath:path];
 }
 
+static UITableViewCell *ReviewCell(UITableViewController *controller, NSInteger row) {
+    UITableView *table=controller.tableView;
+    NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:0];
+    [table layoutIfNeeded];
+    if (![table cellForRowAtIndexPath:path]) {
+        [table scrollToRowAtIndexPath:path atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+        [table layoutIfNeeded];
+    }
+    UITableViewCell *cell=[table cellForRowAtIndexPath:path];
+    Check(cell!=nil,@"Expected a visible review or target row");
+    return cell;
+}
+
+static void FilterResults(NMVisualReviewViewController *controller, NMVisualReviewFilter filter) {
+    UISegmentedControl *selector=nil;
+    for (UIView *view in controller.tableView.tableHeaderView.subviews) {
+        if ([view isKindOfClass:UISegmentedControl.class] && [view.accessibilityIdentifier isEqual:@"review.filter"])
+            selector=(UISegmentedControl *)view;
+    }
+    Check(selector && selector.numberOfSegments==3,@"Missing native outcome filter");
+    selector.selectedSegmentIndex=filter;
+    [selector sendActionsForControlEvents:UIControlEventValueChanged];
+    [controller.tableView layoutIfNeeded];
+}
+
+static BOOL MarkTab(NSDictionary *entry, NSString *finding) {
+    NSUInteger revision=[NMInterfaceVisualReviewSnapshot()[@"revision"] unsignedIntegerValue];
+    return NMInterfaceVisualRecordFinding(finding,NMTabGlassID,[entry[@"generation"] unsignedIntegerValue],revision);
+}
+
 static void PressItem(UIBarButtonItem *item) {
     Check(item && item.target && item.action && item.enabled,@"Missing or disabled component action");
     Check([UIApplication.sharedApplication sendAction:item.action to:item.target from:item forEvent:nil],
@@ -325,6 +355,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self planPluginNavigation];
     [self planComponentVerification];
     [self planTargetedPreviews];
+    [self planScopedReviews];
     [self next];
 }
 
@@ -1276,7 +1307,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check([cell.detailTextLabel.text containsString:@"NMFixtureTabBar"],@"Local review lost its target identity");
         [app.navigation popViewControllerAnimated:NO];
         app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
-        Check(app.choice.retest && NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixtureTabBar"),
+        Check([app.choice previousRecordForClass:@"NMFixtureTabBar"] &&
+              ![app.choice previousRecordForClass:@"NMOtherTabBar"] && ![app.choice previousRecordForClass:nil] &&
+              NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixtureTabBar"),
               @"A detached but approved target cannot wait for its page");
     }];
     [self add:@"detached target cannot borrow an attached sibling as evidence" delay:0.2 check:^(NMVisualTestApp *app) {
@@ -1344,6 +1377,224 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app.navigation popToRootViewControllerAnimated:NO];
         app.choice=nil;
         app.trialSettings=nil;
+    }];
+}
+
+- (void)planScopedReviews {
+    [self add:@"reset local review with both tab targets available" delay:0.15 check:^(NMVisualTestApp *app) {
+        NSDictionary *last=NMInterfaceVisualReviewSnapshot();
+        Check(NMVisualReviewEntries(last,NMTabGlassID).count==2,@"Background result erased the interrupted group");
+        Check(NMInterfaceVisualClearReviews([last[@"revision"] unsignedIntegerValue]),@"Cannot reset review fixture");
+        NMInterfaceVerificationRecord(@"NMFixtureTabBar",@"tab",YES,@"PRIVATE A");
+        NMInterfaceVerificationRecord(@"NMOtherTabBar",@"tab",YES,@"PRIVATE B");
+        app.beforeReview=NMInterfaceVerificationSnapshot();
+        app.beforePreview=Saved();
+        [app.window insertSubview:app.tab atIndex:0];
+        [app.window insertSubview:app.unapproved atIndex:0];
+        NMVisualPreviewViewController *page=[[NMVisualPreviewViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        [app.navigation pushViewController:page animated:NO];
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(app.choice.targets.count==2 && NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixtureTabBar"),
+              @"Cannot start first comparison");
+    }];
+    [self add:@"record first class issue without granting a pass" delay:0.3 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab) && !Material(app.unapproved) && NMInterfaceVisualPreviewStop(Generation()),
+              @"Incorrect first comparison mount");
+        NSDictionary *first=NMInterfaceVisualReviewSnapshot()[@"records"][NMTabGlassID];
+        Check([first[@"targetClass"] isEqual:@"NMFixtureTabBar"] && [first[@"classNumber"] isEqual:@1] &&
+              MarkTab(first,@"blank"),@"First class issue missing");
+    }];
+    [self add:@"reopen picker with a prior verdict for only one target" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        Check([ReviewCell(page,0).detailTextLabel.text containsString:@"白屏"],@"Last result failed to refresh");
+        Select(page,1,1);
+    }];
+    [self add:@"picker annotates only the tested class" delay:0.8 check:^(NMVisualTestApp *app) {
+        NMVisualTargetViewController *picker=(id)app.navigation.topViewController;
+        Check([picker isKindOfClass:NMVisualTargetViewController.class],@"Class picker missing after the first result");
+        VerifyRows(picker,3);
+        UITableViewCell *one=ReviewCell(picker,0), *two=ReviewCell(picker,1);
+        Check([one.detailTextLabel.text containsString:@"白屏"] && [one.detailTextLabel.text containsString:@"#1"] &&
+              [two.detailTextLabel.text isEqual:@"NMOtherTabBar"],@"A finding leaked onto B");
+        VerifyDetailFits(one);
+        Select(picker,0,1);
+    }];
+    [self add:@"new class confirmation does not warn about another record" delay:0.7 check:^(NMVisualTestApp *app) {
+        UIAlertController *alert=(id)app.navigation.topViewController.presentedViewController;
+        Check([alert isKindOfClass:UIAlertController.class] && [alert.message containsString:@"NMOtherTabBar"] &&
+              ![alert.message containsString:@"替换"] && ![alert.message containsString:@"白屏"],
+              @"First preview of B would replace A");
+        [alert dismissViewControllerAnimated:NO completion:nil];
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(NMInterfaceVisualPreviewStartChoice(app.choice,@"NMOtherTabBar"),@"Start second comparison");
+        [app.navigation popViewControllerAnimated:NO];
+    }];
+    [self add:@"active second target cannot inherit a white screen finding" delay:0.35 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        NSString *detail=ReviewCell(page,0).detailTextLabel.text;
+        Check([detail containsString:@"NMOtherTabBar"] && ![detail containsString:@"白屏"] &&
+              ![detail containsString:@"NMFixtureTabBar"] && !Material(app.tab) && Material(app.unapproved),
+              @"Earlier target contaminated the running card");
+        Check(NMInterfaceVisualPreviewStop(Generation()),@"Second comparison failed to end");
+        NSDictionary *second=NMInterfaceVisualReviewSnapshot()[@"records"][NMTabGlassID];
+        Check([second[@"classNumber"] isEqual:@2] && MarkTab(second,NMVisualFindingNormal),
+              @"Second class cannot be marked independently");
+        [app.unapproved removeFromSuperview];
+    }];
+    [self add:@"start group with only the first class attached" delay:0.2 check:^(NMVisualTestApp *app) {
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check([app.choice previousRecordForClass:@"NMFixtureTabBar"] &&
+              [app.choice previousRecordForClass:@"NMOtherTabBar"] && ![app.choice replacementForClass:nil] &&
+              NMInterfaceVisualPreviewStartChoice(app.choice,nil),@"Group incorrectly inherited a class result");
+    }];
+    [self add:@"partially mounted group cannot be marked normal" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMFixtureTabBar *duplicate=[[NMFixtureTabBar alloc] initWithFrame:CGRectMake(0,0,290,60)];
+        [app.window insertSubview:duplicate atIndex:0];
+        Relayout(duplicate,12);
+        NSDictionary *live=NMInterfaceVisualPreviewSnapshot();
+        Check(Material(duplicate) && Material(app.tab) && [Live(NMTabGlassID)[@"mounted"] isEqual:@2] &&
+              [live[@"targetCount"] isEqual:@2] && [live[@"mountedCount"] isEqual:@1],
+              @"Instance count mistaken for class coverage");
+        [duplicate removeFromSuperview];
+        Check(NMInterfaceVisualPreviewStop(Generation()),@"Cannot stop partial group");
+        NSDictionary *review=NMInterfaceVisualReviewSnapshot();
+        NSArray *entries=NMVisualReviewEntries(review,NMTabGlassID);
+        Check(entries.count==3 && [entries[0][@"missingClasses"] isEqual:@[@"NMOtherTabBar"]] &&
+              !MarkTab(entries[0],NMVisualFindingNormal) && [entries[1][@"finding"] isEqual:NMVisualFindingNormal] &&
+              [entries[2][@"finding"] isEqual:@"blank"],@"Partial result erased or borrowed a class verdict");
+        NSString *report=NMVisualReviewReport(review,@{},@{});
+        Check([report containsString:@"1/2 类曾挂载"] && [report containsString:@"#1"] && [report containsString:@"#2"] &&
+              ![report containsString:@"NMOther"] && ![report containsString:@"NMFixture"] &&
+              ![report containsString:@"PRIVATE"] && ![NMInterfaceVisualAdapterSnapshot().description containsString:@"TabBar"],
+              @"Local hints leaked or useful anonymous data missing");
+    }];
+    [self add:@"open scoped comparison after partial group" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        Check([ReviewCell(page,0).detailTextLabel.text containsString:@"1/2"],@"Group coverage missing from last result");
+        Select(page,0,0);
+    }];
+    [self add:@"three adjoining records with independent scope and status" delay:0.8 check:^(NMVisualTestApp *app) {
+        NMVisualReviewViewController *page=(id)app.navigation.topViewController;
+        Check([page isKindOfClass:NMVisualReviewViewController.class] && [page.tableView numberOfRowsInSection:0]==8,
+              @"A, B and group must coexist alongside the five untested effects");
+        VerifyRows(page,3);
+        UITableViewCell *group=ReviewCell(page,1), *second=ReviewCell(page,2), *first=ReviewCell(page,3);
+        Check([group.detailTextLabel.text containsString:@"未挂载"] && [group.detailTextLabel.text containsString:@"NMOtherTabBar"] &&
+              [group.detailTextLabel.text containsString:@"1/2"] && [second.textLabel.text containsString:@"显示与操作正常"] &&
+              [second.detailTextLabel.text containsString:@"#2"] && [first.textLabel.text containsString:@"白屏"] &&
+              [first.detailTextLabel.text containsString:@"#1"] &&
+              ![first.accessibilityIdentifier isEqual:second.accessibilityIdentifier],@"Wrong outcome, order or row identity");
+        VerifyDetailFits(group);
+        Capture(app.window,@"review-scopes.png");
+        FilterResults(page,NMVisualReviewFilterPending);
+        Check([page.tableView numberOfRowsInSection:0]==1 && page.navigationItem.rightBarButtonItems.firstObject.enabled &&
+              !page.navigationItem.rightBarButtonItems.lastObject.enabled,@"Pending filter or clear scope incorrect");
+        Select(page,0,0);
+    }];
+    [self add:@"pending action sheet explains missing class and blocks pass" delay:0.7 check:^(NMVisualTestApp *app) {
+        UIAlertController *alert=(id)app.navigation.topViewController.presentedViewController;
+        Check([alert isKindOfClass:UIAlertController.class] && [alert.message containsString:@"NMOtherTabBar"] &&
+              [alert.message containsString:@"1/2"],@"Wrong pending action identity");
+        for (UIAlertAction *action in alert.actions)
+            Check(![action.title isEqual:@"显示与操作正常"],@"Partial group allowed to pass");
+        [alert dismissViewControllerAnimated:NO completion:nil];
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    }];
+    [self add:@"issue filter shows and shares only the older first result" delay:0.35 check:^(NMVisualTestApp *app) {
+        NMVisualReviewViewController *page=(id)app.navigation.topViewController;
+        FilterResults(page,NMVisualReviewFilterIssues);
+        VerifyRows(page,1);
+        UITableViewCell *cell=ReviewCell(page,0);
+        Check([page.tableView numberOfRowsInSection:0]==1 && [cell.textLabel.text containsString:@"白屏"] &&
+              [cell.detailTextLabel.text containsString:@"NMFixtureTabBar"] &&
+              [page.navigationItem.rightBarButtonItems.firstObject.accessibilityLabel isEqual:@"仅分享筛选结果"] &&
+              !page.navigationItem.rightBarButtonItems.lastObject.enabled,@"Wrong filtered target or destructive scope");
+        Capture(app.window,@"review-issues-dark.png");
+        Select(page,0,0);
+    }];
+    [self add:@"older class can be edited without replacing the latest group" delay:0.7 check:^(NMVisualTestApp *app) {
+        UIAlertController *alert=(id)app.navigation.topViewController.presentedViewController;
+        Check([alert isKindOfClass:UIAlertController.class] && [alert.message containsString:@"NMFixtureTabBar"] &&
+              ![alert.message containsString:@"NMOtherTabBar"],@"Selected index resolved to a sibling");
+        [alert dismissViewControllerAnimated:NO completion:nil];
+        NSDictionary *snapshot=NMInterfaceVisualReviewSnapshot();
+        NSArray *records=NMVisualReviewEntries(snapshot,NMTabGlassID);
+        Check(MarkTab(records[2],NMVisualFindingPending) &&
+              !NMInterfaceVisualRecordFinding(@"lag",NMTabGlassID,[records[2][@"generation"] unsignedIntegerValue],
+                  [snapshot[@"revision"] unsignedIntegerValue]) &&
+              [NMInterfaceVisualReviewSnapshot()[@"records"][NMTabGlassID] isEqual:records.firstObject],
+              @"Update reordered history or a stale sheet changed an independent finding");
+    }];
+    [self add:@"empty filter disables sharing without deleting other rows" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMVisualReviewViewController *page=(id)app.navigation.topViewController;
+        NSString *footer=[page.tableView.dataSource tableView:page.tableView titleForFooterInSection:0];
+        Check([page.tableView numberOfRowsInSection:0]==0 && [footer containsString:@"尚未标记异常"] &&
+              !page.navigationItem.rightBarButtonItems.firstObject.enabled &&
+              !page.navigationItem.rightBarButtonItems.lastObject.enabled,@"Empty filtered view shares or clears hidden data");
+        FilterResults(page,NMVisualReviewFilterPending);
+        Check([page.tableView numberOfRowsInSection:0]==2,@"Edited trial did not move into pending");
+        FilterResults(page,NMVisualReviewFilterAll);
+        Check([page.tableView numberOfRowsInSection:0]==8 && page.navigationItem.rightBarButtonItems.lastObject.enabled,
+              @"Switching back to all did not restore rows and controls");
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+        [app.navigation popViewControllerAnimated:NO];
+    }];
+    [self add:@"retest picker presents independent class and group histories" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        Select(page,1,1);
+    }];
+    [self add:@"group warning preserves previous individual outcomes" delay:0.8 check:^(NMVisualTestApp *app) {
+        NMVisualTargetViewController *page=(id)app.navigation.topViewController;
+        Check([page isKindOfClass:NMVisualTargetViewController.class],@"Missing comparison picker");
+        VerifyRows(page,3);
+        UITableViewCell *group=[page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:1]];
+        Check([ReviewCell(page,0).detailTextLabel.text containsString:@"待核对"] &&
+              [ReviewCell(page,1).detailTextLabel.text containsString:@"显示与操作正常"] &&
+              [group.detailTextLabel.text containsString:@"1/2"],@"Picker lost prior verdicts or coverage");
+        Capture(app.window,@"targets-reviewed.png");
+        Select(page,1,0);
+    }];
+    [self add:@"admit exact group retest with the second target detached" delay:0.7 check:^(NMVisualTestApp *app) {
+        UIAlertController *alert=(id)app.navigation.topViewController.presentedViewController;
+        Check([alert isKindOfClass:UIAlertController.class] && [alert.message containsString:@"只替换「整组预览」"] &&
+              ![alert.message containsString:@"显示与操作正常"],@"Retest warned about the wrong record");
+        [alert dismissViewControllerAnimated:NO completion:nil];
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(NMInterfaceVisualPreviewStartChoice(app.choice,nil) &&
+              NMVisualReviewEntries(NMInterfaceVisualReviewSnapshot(),NMTabGlassID).count==2,
+              @"A group retest lost a completed single-class record");
+        [app.navigation popViewControllerAnimated:NO];
+    }];
+    [self add:@"attach second class after the first successful group mount" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        NSString *text=ReviewCell(page,0).detailTextLabel.text;
+        Check([text containsString:@"1/2"] && ![text containsString:@"显示与操作正常"] &&
+              ![text containsString:@"待核对"] && Material(app.tab),@"Live group borrowed a saved single-class verdict");
+        [app.window insertSubview:app.unapproved atIndex:0];
+        Check(Material(app.unapproved) && [NMInterfaceVisualPreviewSnapshot()[@"mountedCount"] isEqual:@2],
+              @"Evidence collection stopped at the first class");
+    }];
+    [self add:@"coverage refreshes while evidence remains mounted" delay:1.35 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        Check([ReviewCell(page,0).detailTextLabel.text containsString:@"2/2"],@"Preview did not refresh the second mount");
+        PressItem(page.navigationItem.rightBarButtonItem);
+        NSArray *entries=NMVisualReviewEntries(NMInterfaceVisualReviewSnapshot(),NMTabGlassID);
+        Check(entries.count==3 && !entries[0][@"missingClasses"] && MarkTab(entries[0],NMVisualFindingNormal) &&
+              [entries[1][@"finding"] isEqual:NMVisualFindingNormal] &&
+              [entries[2][@"finding"] isEqual:NMVisualFindingPending],@"Fully mounted group cannot be marked independently");
+    }];
+    [self add:@"scoped review cleanup restores controls and native surfaces" delay:0.3 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.tab) && !Material(app.unapproved) && [app.beforePreview isEqual:Saved()] &&
+              [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],@"Review or retest changed saved state");
+        Check(NMInterfaceVisualClearReviews([NMInterfaceVisualReviewSnapshot()[@"revision"] unsignedIntegerValue]) &&
+              !NMInterfaceVisualPreviewSnapshot().count && !NMInterfaceVisualReviewSnapshot()[@"siblings"] &&
+              !NMInterfaceVisualPreviewChoicesCurrent(app.choice),@"Cleanup left a retest action or sibling records behind");
+        [app.tab removeFromSuperview];
+        [app.unapproved removeFromSuperview];
+        [app.navigation popToRootViewControllerAnimated:NO];
+        NMInterfaceVerificationRecord(@"NMFixtureTabBar",@"tab",NO,@"end scoped review");
+        NMInterfaceVerificationRecord(@"NMOtherTabBar",@"tab",NO,@"end scoped review");
+        app.choice=nil;
     }];
 }
 @end

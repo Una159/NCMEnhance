@@ -26,6 +26,7 @@ SCREENS = (
     "interface-large.png", "diagnostics-light.png", "preview-options.png", "review-results.png",
     "components-scoped.png", "components.png",
     "targets-light.png", "targets-dark.png", "target-preview.png",
+    "review-scopes.png", "review-issues-dark.png", "targets-reviewed.png",
 )
 
 
@@ -244,6 +245,26 @@ def validate_result(result):
         "single approval alert and stale target handling",
         "background restores an exact-class trial",
         "finish target isolation without preference or ownership residue",
+        "reset local review with both tab targets available",
+        "record first class issue without granting a pass",
+        "reopen picker with a prior verdict for only one target",
+        "picker annotates only the tested class",
+        "new class confirmation does not warn about another record",
+        "active second target cannot inherit a white screen finding",
+        "start group with only the first class attached",
+        "partially mounted group cannot be marked normal",
+        "open scoped comparison after partial group",
+        "three adjoining records with independent scope and status",
+        "pending action sheet explains missing class and blocks pass",
+        "issue filter shows and shares only the older first result",
+        "older class can be edited without replacing the latest group",
+        "empty filter disables sharing without deleting other rows",
+        "retest picker presents independent class and group histories",
+        "group warning preserves previous individual outcomes",
+        "admit exact group retest with the second target detached",
+        "attach second class after the first successful group mount",
+        "coverage refreshes while evidence remains mounted",
+        "scoped review cleanup restores controls and native surfaces",
     }
     if not result.get("checks") or not required.issubset(stages) or len(set(stages)) != len(stages):
         raise RuntimeError(f"Incomplete or repeated UIKit stages, missing: {sorted(required - set(stages))}")

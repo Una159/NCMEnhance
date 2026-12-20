@@ -18,7 +18,6 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 @property(nonatomic,copy,readonly) NSString *identifier;
 @property(nonatomic,copy,readonly) NSArray<NSDictionary *> *targets;
 @property(nonatomic,readonly) NSUInteger generation;
-@property(nonatomic,readonly) BOOL retest;
 - (instancetype)initWithIdentifier:(NSString *)identifier
                             review:(NSDictionary *)review
                verificationRecords:(NSDictionary *)records
@@ -27,16 +26,21 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 // A nil class denotes the separate, explicit group action. A single target
 // cannot accidentally expand into a group.
 - (BOOL)offersClass:(NSString *)targetClass;
+// Only the exact scope supplies a prior verdict. At capacity a new class
+// may replace the oldest single-class record, with a separate warning.
+- (NSDictionary *)previousRecordForClass:(NSString *)targetClass;
+- (NSDictionary *)replacementForClass:(NSString *)targetClass;
 @end
 
 // Main-thread owner supplies monotonic times. This model never sees defaults,
 // UIKit objects, user content, or an undo/backup store. A single live
-// session and at most one completed record per effect exist in memory.
+// session and one bounded list of target records per effect exist in memory.
 @interface NMVisualPreviewSession : NSObject
 @property(nonatomic,readonly) NSUInteger generation;
 @property(nonatomic,readonly) BOOL running;
 @property(nonatomic,readonly) NMVisualEffects activeEffect;
 @property(nonatomic,readonly) BOOL didMount;
+@property(nonatomic,readonly) BOOL allTargetsMounted;
 // Local UI only. Do not add this value to the general diagnostic projection.
 @property(nonatomic,copy,readonly) NSString *targetClass;
 
@@ -66,7 +70,9 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 
 // Completed tests never grant permission or enable switches. The generation
 // protects the individual trial; the revision also protects against stale
-// sheets from another window editing or erasing the same collection.
+// sheets from another window editing or erasing the same collection. The
+// records key remains the newest result per effect. Use NMVisualReviewEntries
+// for all targets, including older independent results of the same effect.
 - (NSDictionary *)reviewSnapshot;
 - (BOOL)recordFinding:(NSString *)finding
         forIdentifier:(NSString *)identifier

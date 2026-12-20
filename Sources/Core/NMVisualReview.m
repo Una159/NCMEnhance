@@ -4,6 +4,8 @@
 
 NSString *const NMVisualFindingPending=@"pending";
 NSString *const NMVisualFindingNormal=@"normal";
+// Retain an entire observation round per effect plus a separate group slot.
+const NSUInteger NMVisualReviewClassLimit=120;
 
 NSArray<NSString *> *NMVisualReviewIdentifiers(void) {
     static NSArray *ordered;
@@ -30,6 +32,32 @@ NSString *NMVisualFindingTitle(NSString *finding) {
     return title ?: NMFindingTitles()[NMVisualFindingPending];
 }
 
+static BOOL NMUnsignedCount(NSNumber *value) {
+    return [value isKindOfClass:NSNumber.class] && value.doubleValue>=0 &&
+           isfinite(value.doubleValue) && [value isEqualToNumber:@(value.unsignedIntegerValue)];
+}
+
+static BOOL NMValidCoverage(NSDictionary *record) {
+    NSNumber *total=record[@"targetCount"], *mounted=record[@"mountedCount"];
+    return NMUnsignedCount(total) && NMUnsignedCount(mounted) && total.unsignedIntegerValue>0 &&
+           mounted.unsignedIntegerValue<=total.unsignedIntegerValue &&
+           (![record[@"singleClass"] isEqual:@YES] || total.unsignedIntegerValue==1);
+}
+
+NSString *NMVisualReviewScopeText(NSDictionary *record) {
+    if (![record[@"singleClass"] isEqual:@YES]) return @"整组预览";
+    NSNumber *number=record[@"classNumber"];
+    if (!NMUnsignedCount(number) || !number.unsignedIntegerValue) return @"单类预览";
+    return [NSString stringWithFormat:@"单类预览 #%lu",(unsigned long)number.unsignedIntegerValue];
+}
+
+NSString *NMVisualCoverageText(NSDictionary *record) {
+    if (!NMValidCoverage(record) || [record[@"targetCount"] unsignedIntegerValue]<2) return nil;
+    return [NSString stringWithFormat:@"%lu/%lu 类曾挂载",
+        (unsigned long)[record[@"mountedCount"] unsignedIntegerValue],
+        (unsigned long)[record[@"targetCount"] unsignedIntegerValue]];
+}
+
 // Even a visually successful mount does not confer a pass. A person must
 // confirm both appearance and interaction after an uninterrupted test.
 NSArray<NSString *> *NMVisualFindingChoices(NSDictionary *record) {
@@ -39,7 +67,8 @@ NSArray<NSString *> *NMVisualFindingChoices(NSDictionary *record) {
     NSString *end=record[@"endReason"];
     if (![@[@"manual",@"timeout",@"background",@"settings",@"verification"] containsObject:end]) return @[];
     NSMutableArray *options=[NSMutableArray array];
-    if (([end isEqual:@"manual"] || [end isEqual:@"timeout"]) &&
+    if (([end isEqual:@"manual"] || [end isEqual:@"timeout"]) && NMValidCoverage(record) &&
+        [record[@"mountedCount"] isEqual:record[@"targetCount"]] &&
         [record[@"evidence"] isEqual:@"mounted"] && [record[@"interrupted"] isEqual:@NO]) {
         [options addObject:NMVisualFindingNormal];
     }
@@ -52,6 +81,13 @@ NSArray<NSString *> *NMVisualFindingChoices(NSDictionary *record) {
 
 NSString *NMVisualEvidenceSummary(NSDictionary *record) {
     NSString *evidence=record[@"evidence"];
+    NSString *coverage=NMVisualCoverageText(record);
+    if (coverage.length) {
+        if ([record[@"interrupted"] isEqual:@YES]) return [coverage stringByAppendingString:@"，存在样式冲突"];
+        if ([evidence isEqual:@"waiting"]) return [coverage stringByAppendingString:@"，未连接"];
+        if ([evidence isEqual:@"sizeBlocked"]) return [coverage stringByAppendingString:@"，尺寸不符"];
+        return coverage;
+    }
     if ([record[@"interrupted"] isEqual:@YES])
         return [evidence isEqual:@"mounted"] ? @"曾挂载，存在样式冲突" : @"样式冲突";
     if ([evidence isEqual:@"mounted"]) return @"曾挂载";
@@ -69,36 +105,46 @@ NSString *NMVisualElapsedText(NSDictionary *record) {
     return [NSString stringWithFormat:@"%lu 秒",(unsigned long)elapsed.unsignedIntegerValue];
 }
 
-static NSDictionary *NMReviewRecord(NSDictionary *review, NSString *identifier) {
-    NSDictionary *entries=review[@"records"];
-    if (![entries isKindOfClass:NSDictionary.class]) return nil;
-    NSDictionary *record=entries[identifier];
-    if (![record isKindOfClass:NSDictionary.class] || ![record[@"identifier"] isEqual:identifier] ||
-        !NMVisualFindingChoices(record).count) return nil;
-    return record;
-}
-
 static NSString *NMCheckedFinding(NSDictionary *record) {
     NSString *finding=record[@"finding"];
     return [finding isKindOfClass:NSString.class] && [NMVisualFindingChoices(record) containsObject:finding]
         ? finding : NMVisualFindingPending;
 }
 
-NSString *NMVisualReviewSummary(NSDictionary *review) {
-    NSUInteger completed=0, reviewed=0, issues=0;
-    NSArray *identifiers=NMVisualReviewIdentifiers();
-    for (NSString *identifier in identifiers) {
-        NSDictionary *record=NMReviewRecord(review,identifier);
-        if (!record) continue;
-        completed++;
-        NSString *finding=NMCheckedFinding(record);
-        if ([finding isEqual:NMVisualFindingPending]) continue;
-        reviewed++;
-        if (![finding isEqual:NMVisualFindingNormal]) issues++;
+// Only registered effects, unique scopes and completed trials are visible
+// to the review table, the target chooser and the limited share projection.
+NSArray<NSDictionary *> *NMVisualReviewEntries(NSDictionary *review, NSString *identifier) {
+    if (![review isKindOfClass:NSDictionary.class] || ![review[@"records"] isKindOfClass:NSDictionary.class] ||
+        ![identifier isKindOfClass:NSString.class] || !NMVisualFeatureBits()[identifier]) return @[];
+    NSDictionary *latest=review[@"records"][identifier];
+    if (!latest) return @[];
+    NSDictionary *extra=review[@"siblings"];
+    NSArray *siblings=[extra isKindOfClass:NSDictionary.class] ? extra[identifier] : nil;
+    if (![siblings isKindOfClass:NSArray.class]) siblings=@[];
+    NSMutableArray *result=[NSMutableArray array];
+    NSMutableSet *names=[NSMutableSet set];
+    BOOL hasGroup=NO;
+    NSUInteger previous=NSUIntegerMax;
+    NMVisualEffects effect=(NMVisualEffects)NMVisualFeatureBits()[identifier].unsignedIntegerValue;
+    for (NSUInteger i=0;i<=MIN(siblings.count,NMVisualReviewClassLimit);i++) {
+        NSDictionary *entry=i ? siblings[i-1] : latest;
+        if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"identifier"] isEqual:identifier] ||
+            !NMUnsignedCount(entry[@"generation"]) || !NMVisualFindingChoices(entry).count) continue;
+        NSUInteger token=[entry[@"generation"] unsignedIntegerValue];
+        if (!token || token>=previous) continue;
+        NSString *name=entry[@"targetClass"];
+        if ([entry[@"singleClass"] isEqual:@YES]) {
+            if (!(NMVisualScope(NMVisualRoleForClassName(name)) & effect) ||
+                [names containsObject:name] || names.count>=NMVisualReviewClassLimit) continue;
+            [names addObject:name];
+        } else {
+            if (hasGroup || name || ![entry[@"singleClass"] isEqual:@NO]) continue;
+            hasGroup=YES;
+        }
+        previous=token;
+        [result addObject:entry];
     }
-    return [NSString stringWithFormat:@"已预览 %lu/%lu · 已核对 %lu · 异常 %lu",
-            (unsigned long)completed,(unsigned long)identifiers.count,
-            (unsigned long)reviewed,(unsigned long)issues];
+    return [result copy];
 }
 
 static NSString *NMVersion(NSString *value) {
@@ -113,30 +159,88 @@ static NSString *NMShortCommit(NSString *commit) {
     return [commit rangeOfCharacterFromSet:invalid].location==NSNotFound ? [commit substringToIndex:12] : @"-";
 }
 
-NSString *NMVisualReviewReport(NSDictionary *review, NSDictionary<NSString *,NSString *> *titles,
-                               NSDictionary *environment) {
-    if (![review[@"running"] isEqual:@NO]) return nil;
+@implementation NMVisualReviewList {
+    BOOL _canShare;
+}
+
+- (instancetype)initWithReview:(NSDictionary *)review filter:(NMVisualReviewFilter)filter {
+    self=[super init];
+    if (!self || ![review isKindOfClass:NSDictionary.class] || filter>NMVisualReviewFilterIssues) return nil;
     NSMutableArray *rows=[NSMutableArray array];
-    // Never enumerate arbitrary dictionary keys, user-authored text or
-    // timestamps. A report contains only the latest completed test per ID.
-    for (NSString *identifier in NMVisualReviewIdentifiers()) {
-        NSDictionary *record=NMReviewRecord(review,identifier);
-        if (!record) continue;
-        NSString *title=titles[identifier] ?: identifier;
-        // Scope is useful context for a symptom, but a runtime class name is
-        // strictly local. Never append targetClass or verification metadata.
-        NSString *scope=[record[@"singleClass"] isEqual:@YES] ? @"单类预览" : @"整组预览";
-        [rows addObject:[NSString stringWithFormat:@"%@：%@\n  %@ · %@ · %@ · %@",
-            title,NMVisualFindingTitle(NMCheckedFinding(record)),scope,NMVisualElapsedText(record),
-            NMVisualPreviewEndText(record),NMVisualEvidenceSummary(record)]];
+    NSUInteger completed=0, reviewed=0, issues=0;
+    NSArray *identifiers=NMVisualReviewIdentifiers();
+    for (NSString *key in identifiers) {
+        NSArray *entries=NMVisualReviewEntries(review,key);
+        if (!entries.count && filter==NMVisualReviewFilterAll) {
+            [rows addObject:@{@"identifier":key}];
+            continue;
+        }
+        BOOL counted=NO;
+        for (NSDictionary *record in entries) {
+            NSString *finding=NMCheckedFinding(record);
+            BOOL pending=[finding isEqual:NMVisualFindingPending];
+            BOOL problem=!pending && ![finding isEqual:NMVisualFindingNormal];
+            if (filter==NMVisualReviewFilterPending && !pending) continue;
+            if (filter==NMVisualReviewFilterIssues && !problem) continue;
+            if (!counted) { completed++; counted=YES; }
+            if (!pending) reviewed++;
+            if (problem) issues++;
+            _recordCount++;
+            if (![finding isEqual:record[@"finding"]]) {
+                NSMutableDictionary *safe=[record mutableCopy];
+                safe[@"finding"]=finding;
+                [rows addObject:[safe copy]];
+            } else [rows addObject:record];
+        }
     }
-    if (!rows.count) return nil;
+    _rows=[rows copy];
+    _canShare=[review[@"running"] isEqual:@NO] && _recordCount>0;
+    if (filter!=NMVisualReviewFilterAll) {
+        NSString *scope=filter==NMVisualReviewFilterPending ? @"待核对" : @"异常";
+        _summary=[NSString stringWithFormat:@"%@ %lu 条 · 涉及 %lu 项效果",
+            scope,(unsigned long)_recordCount,(unsigned long)completed];
+    } else if (_recordCount>completed) {
+        _summary=[NSString stringWithFormat:@"效果 %lu/%lu · 记录 %lu · 已核对 %lu · 异常 %lu",
+            (unsigned long)completed,(unsigned long)identifiers.count,(unsigned long)_recordCount,
+            (unsigned long)reviewed,(unsigned long)issues];
+    } else {
+        _summary=[NSString stringWithFormat:@"已预览 %lu/%lu · 已核对 %lu · 异常 %lu",
+            (unsigned long)completed,(unsigned long)identifiers.count,
+            (unsigned long)reviewed,(unsigned long)issues];
+    }
+    return self;
+}
+
+- (NSString *)reportWithTitles:(NSDictionary<NSString *,NSString *> *)titles environment:(NSDictionary *)environment {
+    if (!_canShare) return nil;
+    NSMutableArray *lines=[NSMutableArray array];
+    // Only the rows in the selected filter. No runtime names, missing-class
+    // list, approval evidence, timestamps or arbitrary metadata are emitted.
+    for (NSDictionary *record in self.rows) {
+        if (!record[@"generation"]) continue;
+        NSString *identifier=record[@"identifier"];
+        NSString *title=titles[identifier] ?: identifier;
+        [lines addObject:[NSString stringWithFormat:@"%@：%@\n  %@ · %@ · %@ · %@",
+            title,NMVisualFindingTitle(record[@"finding"]),NMVisualReviewScopeText(record),
+            NMVisualElapsedText(record),NMVisualPreviewEndText(record),NMVisualEvidenceSummary(record)]];
+    }
+    if (!lines.count) return nil;
     NSString *runtime=[environment[@"simulator"] isEqual:@YES] ? @"模拟器" : @"设备";
     return [NSString stringWithFormat:
         @"NCMEnhance 视觉预览记录 · %@\n构建 %@ · %@\n客户端 %@ (%@) · iOS %@\n%@\n\n%@\n\n"
-         @"每项仅列本次运行的最近一次预览。显示与操作由用户核对，挂载不代表可见。",
+         @"单类与整组分别保留最近一次结果。编号仅用于本次核对。挂载不代表可见。",
         runtime,NMVersion(environment[@"pluginBuild"]),NMShortCommit(environment[@"commit"]),
         NMVersion(environment[@"appVersion"]),NMVersion(environment[@"appBuild"]),
-        NMVersion(environment[@"systemVersion"]),NMVisualReviewSummary(review),
-        [rows componentsJoinedByString:@"\n"]];
+        NMVersion(environment[@"systemVersion"]),self.summary,[lines componentsJoinedByString:@"\n"]];
+}
+@end
+
+NSString *NMVisualReviewSummary(NSDictionary *review) {
+    return [[NMVisualReviewList alloc] initWithReview:review filter:NMVisualReviewFilterAll].summary;
+}
+
+NSString *NMVisualReviewReport(NSDictionary *review, NSDictionary<NSString *,NSString *> *titles,
+                               NSDictionary *environment) {
+    NMVisualReviewList *list=[[NMVisualReviewList alloc] initWithReview:review filter:NMVisualReviewFilterAll];
+    return [list reportWithTitles:titles environment:environment];
 }

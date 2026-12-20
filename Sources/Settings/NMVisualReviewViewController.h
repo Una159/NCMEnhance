@@ -1,6 +1,6 @@
 #import <UIKit/UIKit.h>
 
-// Only presents the six visual trials. There is no switch, saved
-// configuration or component-approval action on this page.
+// Local results for the six effects, separated by preview scope.
+// This page never grants component approval or changes a feature switch.
 @interface NMVisualReviewViewController : UITableViewController
 @end

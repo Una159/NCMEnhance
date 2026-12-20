@@ -105,6 +105,7 @@
         return;
     }
     BOOL evidenceChanged=![live[@"evidence"] isEqual:self.preview[@"evidence"]] ||
+        ![live[@"mountedCount"] isEqual:self.preview[@"mountedCount"]] ||
         ![live[@"interrupted"] isEqual:self.preview[@"interrupted"]];
     self.preview=live;
     [self updateCountdown];
@@ -134,7 +135,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if ([self isResultSection:section]) return self.running
         ? @"返回原页面查看效果，离开插件设置不会停止预览。"
-        : @"轻点查看验收记录。每项只保留本次运行的最近一次结果。";
+        : @"轻点查看验收记录。每类组件和整组的结果分开保留，退出进程后清空。";
     return @"预览不修改开关或测试备份。到时、进入后台、修改视觉开关或组件确认时结束，恢复按已保存的设置显示。";
 }
 
@@ -153,9 +154,13 @@
         cell.textLabel.text=[NSString stringWithFormat:@"%@ · %@",target.title ?: @"视觉效果",
                              NMVisualPreviewEndText(self.preview)];
         NSString *evidence=NMVisualPreviewResultText(self.preview);
-        NSDictionary *record=self.review[@"records"][self.preview[@"identifier"]];
+        // A sibling can still have a completed result while this trial is
+        // active. Never borrow its finding, label or evidence.
+        NSDictionary *record=self.running ? nil : self.review[@"records"][self.preview[@"identifier"]];
+        if (![record[@"generation"] isEqual:self.preview[@"generation"]]) record=nil;
         cell.detailTextLabel.text=record
-            ? [NSString stringWithFormat:@"%@\n%@",NMVisualFindingTitle(record[@"finding"]),evidence] : evidence;
+            ? [NSString stringWithFormat:@"%@ · %@\n%@",NMVisualReviewScopeText(record),
+               NMVisualFindingTitle(record[@"finding"]),evidence] : evidence;
         NSString *name=self.running ? self.review[@"targetClass"] : record[@"targetClass"];
         if (name.length) cell.detailTextLabel.text=[NSString stringWithFormat:@"%@\n%@",name,cell.detailTextLabel.text];
         cell.selectionStyle=self.running ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;

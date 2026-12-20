@@ -50,9 +50,23 @@ static NSDictionary *NMEligibleRecords(NSString *identifier, NSDictionary *recor
     return [eligible copy];
 }
 
+// Both the confirmation and the successful start use this policy. Lists
+// are ordered by trial start, never by the time someone edited a finding.
+static NSDictionary *NMReplacement(NSArray<NSDictionary *> *entries, NSString *targetClass) {
+    NSUInteger classes=0;
+    NSDictionary *oldest=nil;
+    for (NSDictionary *entry in entries) {
+        NSString *name=entry[@"targetClass"];
+        if (targetClass ? [targetClass isEqual:name] : !name) return entry;
+        if (name) { classes++; oldest=entry; }
+    }
+    return targetClass && classes>=NMVisualReviewClassLimit ? oldest : nil;
+}
+
 @implementation NMVisualPreviewSelection {
     NSDictionary *_approvals;
     NSNumber *_revision;
+    NSArray<NSDictionary *> *_entries;
 }
 
 - (instancetype)initWithIdentifier:(NSString *)identifier
@@ -68,7 +82,7 @@ static NSDictionary *NMEligibleRecords(NSString *identifier, NSDictionary *recor
     _identifier=[identifier copy];
     _generation=[review[@"generation"] unsignedIntegerValue];
     _revision=review[@"revision"];
-    _retest=review[@"records"][identifier]!=nil;
+    _entries=NMVisualReviewEntries(review,identifier);
     _approvals=NMEligibleRecords(identifier,records);
     _targets=NMVisualTargetRows(NMVisualApprovedRoles(_approvals),observations,identifier);
     return _targets.count ? self : nil;
@@ -78,6 +92,16 @@ static NSDictionary *NMEligibleRecords(NSString *identifier, NSDictionary *recor
     if (!targetClass) return self.targets.count>1;
     NSString *role=NMVisualRoleForClassName(targetClass);
     return role && _approvals[NMVisualRecordKey(targetClass,role)]!=nil;
+}
+
+- (NSDictionary *)replacementForClass:(NSString *)targetClass {
+    return [self offersClass:targetClass] ? NMReplacement(_entries,targetClass) : nil;
+}
+
+- (NSDictionary *)previousRecordForClass:(NSString *)targetClass {
+    NSDictionary *candidate=[self replacementForClass:targetClass];
+    if (targetClass && ![candidate[@"targetClass"] isEqual:targetClass]) return nil;
+    return candidate;
 }
 
 - (BOOL)isCurrentForReview:(NSDictionary *)review verificationRecords:(NSDictionary *)records {
@@ -111,10 +135,25 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 @property(nonatomic) NMPreviewEvidence evidence;
 @property(nonatomic) BOOL interrupted;
 @property(nonatomic) NSUInteger reviewRevision;
-@property(nonatomic,copy) NSDictionary<NSString *,NSDictionary *> *records;
+@property(nonatomic,copy) NSDictionary<NSString *,NSArray<NSDictionary *> *> *entriesByEffect;
+@property(nonatomic) NSUInteger nextClassNumber;
+@property(nonatomic) NSUInteger classNumber;
+@property(nonatomic,copy) NSDictionary<NSString *,NSString *> *targetRoles;
+@property(nonatomic,strong) NSMutableSet<NSString *> *mountedClasses;
+@property(nonatomic) NSUInteger targetCount;
+@property(nonatomic) NSUInteger mountedCount;
 @end
 
 @implementation NMVisualPreviewSession
+// The arrays and records published in previous snapshots are immutable.
+// Copy just the affected array plus the small, six-key outer dictionary.
+- (void)setEntries:(NSArray<NSDictionary *> *)entries forEffect:(NSString *)identifier {
+    NSMutableDictionary *index=[NSMutableDictionary dictionaryWithDictionary:self.entriesByEffect ?: @{}];
+    if (entries.count) index[identifier]=[entries copy];
+    else [index removeObjectForKey:identifier];
+    self.entriesByEffect=index;
+}
+
 - (BOOL)beginIdentifier:(NSString *)identifier
      expectedGeneration:(NSUInteger)generation
     verificationRecords:(NSDictionary *)records
@@ -136,19 +175,31 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     // A stale action sheet or an unrelated approval cannot grant access.
     if (targetClass && ![targetClass isKindOfClass:NSString.class]) return NO;
     NSDictionary *roles=NMVisualApprovedRoles(records);
-    BOOL approved=NO;
+    NSMutableDictionary *targets=[NSMutableDictionary dictionary];
     for (NSString *name in roles) {
         if (targetClass && ![targetClass isEqual:name]) continue;
-        if (NMVisualScope(roles[name]) & effect) { approved=YES; break; }
+        if (NMVisualScope(roles[name]) & effect) targets[name]=roles[name];
     }
-    if (!approved) return NO;
-    // Only a successfully admitted retest supersedes a previous finding.
-    // A refused start must not erase the user's completed work.
-    if (self.records[identifier]) {
-        NSMutableDictionary *remaining=[self.records mutableCopy];
-        [remaining removeObjectForKey:identifier];
-        self.records=remaining;
+    if (!targets.count) return NO;
+
+    // Preserve other scopes, including an earlier group test. A rejected
+    // start must not erase work or consume a display number.
+    NSArray *entries=self.entriesByEffect[identifier];
+    NSDictionary *replaced=NMReplacement(entries,targetClass);
+    if (replaced) {
+        NSMutableArray *remaining=[entries mutableCopy];
+        [remaining removeObjectIdenticalTo:replaced];
+        [self setEntries:remaining forEffect:identifier];
     }
+    self.classNumber=0;
+    if (targetClass) {
+        if ([replaced[@"targetClass"] isEqual:targetClass]) self.classNumber=[replaced[@"classNumber"] unsignedIntegerValue];
+        else self.classNumber=++_nextClassNumber;
+    }
+    self.targetRoles=targets;
+    self.targetCount=targets.count;
+    self.mountedClasses=[NSMutableSet setWithCapacity:targets.count];
+    self.mountedCount=0;
     self.reviewRevision++;
     self.generation++;
     self.identifier=identifier;
@@ -164,7 +215,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 }
 
 - (BOOL)includesClass:(NSString *)name {
-    return self.running && (!self.targetClass || [self.targetClass isEqual:name]);
+    return self.running && [name isKindOfClass:NSString.class] && self.targetRoles[name]!=nil;
 }
 
 - (BOOL)mustExpireAtUptime:(NSTimeInterval)now {
@@ -184,17 +235,40 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     self.running=NO;
     NSMutableDictionary *entry=[[self snapshotAtUptime:now] mutableCopy];
     entry[@"finding"]=NMVisualFindingPending;
-    if (self.targetClass) entry[@"targetClass"]=self.targetClass;
-    NSMutableDictionary *records=[NSMutableDictionary dictionaryWithDictionary:self.records ?: @{}];
-    records[self.identifier]=[entry copy];
-    self.records=records;
+    if (self.targetClass) {
+        entry[@"targetClass"]=self.targetClass;
+        entry[@"classNumber"]=@(self.classNumber);
+    } else if (self.targetCount>1 && !self.allTargetsMounted) {
+        // Local hints for the next individual test. Bound both the saved
+        // list and the number of names rendered in an action sheet.
+        NSMutableArray *missing=[NSMutableArray array];
+        for (NSString *name in [self.targetRoles.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            if (![self.mountedClasses containsObject:name]) [missing addObject:name];
+            if (missing.count==3) break;
+        }
+        entry[@"missingClasses"]=[missing copy];
+    }
+    NSMutableArray *entries=[NSMutableArray arrayWithArray:self.entriesByEffect[self.identifier] ?: @[]];
+    [entries insertObject:[entry copy] atIndex:0];
+    [self setEntries:entries forEffect:self.identifier];
+    // No approval dictionaries, live sets or views survive completion.
+    self.targetRoles=nil;
+    self.mountedClasses=nil;
     self.reviewRevision++;
     return YES;
 }
 
 - (NSDictionary *)reviewSnapshot {
+    NSMutableDictionary *latest=[NSMutableDictionary dictionary];
+    NSMutableDictionary *siblings=[NSMutableDictionary dictionary];
+    for (NSString *key in self.entriesByEffect) {
+        NSArray *entries=self.entriesByEffect[key];
+        latest[key]=entries.firstObject;
+        if (entries.count>1) siblings[key]=[entries subarrayWithRange:NSMakeRange(1,entries.count-1)];
+    }
     NSMutableDictionary *review=[@{@"revision":@(self.reviewRevision),@"generation":@(self.generation),
-                                    @"running":@(self.running),@"records":self.records ?: @{}} mutableCopy];
+                                    @"running":@(self.running),@"records":[latest copy]} mutableCopy];
+    if (siblings.count) review[@"siblings"]=[siblings copy];
     if (self.running && self.targetClass) review[@"targetClass"]=self.targetClass;
     return [review copy];
 }
@@ -205,24 +279,33 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
              revision:(NSUInteger)revision {
     if (self.running || self.reviewRevision!=revision || !generation ||
         ![identifier isKindOfClass:NSString.class] || ![finding isKindOfClass:NSString.class]) return NO;
-    NSDictionary *entry=self.records[identifier];
-    if (!entry || [entry[@"generation"] unsignedIntegerValue]!=generation ||
-        ![NMVisualFindingChoices(entry) containsObject:finding]) return NO;
+    NSArray<NSDictionary *> *entries=self.entriesByEffect[identifier];
+    if (!entries.count) return NO;
+    NSUInteger index=[entries indexOfObjectPassingTest:^BOOL(NSDictionary *candidate, NSUInteger i, BOOL *stop) {
+        return [candidate[@"generation"] unsignedIntegerValue]==generation;
+    }];
+    if (index==NSNotFound) return NO;
+    NSDictionary *entry=entries[index];
+    if (![NMVisualFindingChoices(entry) containsObject:finding]) return NO;
     if ([entry[@"finding"] isEqual:finding]) return NO;
     // Copy both levels so an already presented review/share sheet never
     // changes underneath the user's selection.
     NSMutableDictionary *updated=[entry mutableCopy];
     updated[@"finding"]=[finding copy];
-    NSMutableDictionary *records=[self.records mutableCopy];
-    records[identifier]=[updated copy];
-    self.records=records;
+    NSMutableArray *revised=[entries mutableCopy];
+    revised[index]=[updated copy];
+    [self setEntries:revised forEffect:identifier];
     self.reviewRevision++;
     return YES;
 }
 
 - (BOOL)clearReviewsAtRevision:(NSUInteger)revision {
-    if (self.running || revision!=self.reviewRevision || !self.records.count) return NO;
-    self.records=nil;
+    if (self.running || revision!=self.reviewRevision || !self.entriesByEffect.count) return NO;
+    self.entriesByEffect=nil;
+    self.nextClassNumber=0;
+    self.classNumber=0;
+    self.mountedCount=0;
+    self.targetCount=0;
     self.identifier=nil;
     self.targetClass=nil;
     self.endReason=nil;
@@ -241,28 +324,38 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     return self.evidence==NMPreviewMounted;
 }
 
+- (BOOL)allTargetsMounted {
+    return self.targetCount>0 && self.mountedCount==self.targetCount;
+}
+
 - (void)observeRole:(NSString *)role
            decision:(NMVisualDecision)decision
           installed:(NMVisualEffects)installed {
-    [self observeClass:nil role:role decision:decision installed:installed];
+    // The legacy role-only caller can identify a sole group member. Never
+    // let an unnamed observation supply evidence for multiple classes.
+    if (self.targetClass || self.targetRoles.count!=1) return;
+    [self observeClass:self.targetRoles.allKeys.firstObject role:role decision:decision installed:installed];
 }
 
 - (void)observeClass:(NSString *)name role:(NSString *)role
             decision:(NMVisualDecision)decision installed:(NMVisualEffects)installed {
-    if (![self includesClass:name] || self.didMount || decision.disposition!=NMVisualTrack ||
-        (self.targetClass && ![role isEqual:NMVisualRoleForClassName(name)]) ||
-        !(NMVisualScope(role) & self.activeEffect)) return;
+    if (self.allTargetsMounted || decision.disposition!=NMVisualTrack || ![self includesClass:name] ||
+        ![role isEqual:self.targetRoles[name]] || [self.mountedClasses containsObject:name]) return;
     // Retain the strongest evidence from this test, even after navigating
     // back to settings has detached the target. Never count a previous test.
     NMPreviewEvidence observed=NMPreviewSizeBlocked;
     if (decision.effects & self.activeEffect) {
         observed=(installed & self.activeEffect) ? NMPreviewMounted : NMPreviewNotMounted;
     }
+    if (observed==NMPreviewMounted) {
+        [self.mountedClasses addObject:[name copy]];
+        self.mountedCount=self.mountedClasses.count;
+    }
     if (observed>self.evidence) self.evidence=observed;
 }
 
 - (void)recordInterruptionForEffects:(NMVisualEffects)effects {
-    [self recordInterruptionForClass:nil effects:effects];
+    if (self.running && !self.targetClass && (self.activeEffect & effects)) self.interrupted=YES;
 }
 
 - (void)recordInterruptionForClass:(NSString *)name effects:(NMVisualEffects)effects {
@@ -277,6 +370,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     return @{@"identifier":self.identifier, @"generation":@(self.generation),
              @"active":@(self.running), @"durationSeconds":@(NMVisualPreviewDuration),
              @"singleClass":@(self.targetClass!=nil),
+             @"targetCount":@(self.targetCount),@"mountedCount":@(self.mountedCount),
              @"elapsedSeconds":@(floor(elapsed)),
              @"remainingSeconds":@(self.running ? ceil(NMVisualPreviewDuration-elapsed) : 0),
              @"interrupted":@(self.interrupted),
@@ -301,8 +395,18 @@ NSDictionary<NSString *,NSNumber *> *NMEffectiveFeatureRequests(
 
 NSString *NMVisualPreviewResultText(NSDictionary *snapshot) {
     NSString *evidence=snapshot[@"evidence"];
-    if ([snapshot[@"interrupted"] boolValue])
-        return @"页面重新设置了样式。已暂停冲突组件的效果，避免重复覆盖。";
+    NSString *coverage=NMVisualCoverageText(snapshot);
+    if ([snapshot[@"interrupted"] boolValue]) {
+        NSString *warning=@"页面重新设置了样式。已暂停冲突组件的效果。";
+        return coverage.length ? [NSString stringWithFormat:@"%@。%@",coverage,warning] : warning;
+    }
+    if (coverage.length) {
+        NSString *tip=[snapshot[@"targetCount"] isEqual:snapshot[@"mountedCount"]]
+            ? @"请在原页面核对显示和点击。" : @"还有组件未挂载，请分开预览核对。";
+        if ([evidence isEqual:@"sizeBlocked"]) tip=@"已连接的组件尺寸未达到要求。";
+        if ([evidence isEqual:@"waiting"] && [snapshot[@"active"] boolValue]) tip=@"请返回目标页面查看。";
+        return [NSString stringWithFormat:@"%@。%@",coverage,tip];
+    }
     if ([evidence isEqual:@"mounted"]) return @"本次曾挂载样式，显示效果需在原页面核对。";
     if ([evidence isEqual:@"notMounted"]) return @"已连接目标组件，未检测到样式挂载。";
     if ([evidence isEqual:@"sizeBlocked"]) return @"已连接目标组件，尺寸未达到要求。";

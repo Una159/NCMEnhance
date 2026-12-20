@@ -482,7 +482,7 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     // ownership and evidence to the trial which actually planned this view.
     if (trial && preview.generation==trial && preview.running) {
         if (state.paused & temporary) [preview recordInterruptionForClass:name effects:state.paused];
-        else if (!preview.didMount)
+        else if (!preview.allTargetsMounted)
             [preview observeClass:name role:role decision:decision installed:state.active];
     }
     if (CGRectEqualToRect(view.bounds,bounds))
