@@ -18,6 +18,8 @@
 #import "../Core/NMNativeSettingsVerificationReport.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
+#import "../Core/NMInterfaceComponentContract.h"
+#import "../Core/NMVisualSession.h"
 #import "../Core/NMSettingsHome.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
@@ -531,10 +533,47 @@ static void NMRemoveSharedFile(NSURL *url) {
     else if (self.hasAppeared || self.viewIfLoaded.window)
         [self refreshVisibleSettingsForIdentifier:identifier];
 }
+- (void)offerHomeBar:(NSDictionary *)review forFeature:(NMFeatureDescriptor *)feature {
+    NSDictionary *row=review[@"homeCandidate"];
+    NSDictionary *expected=review[@"records"][NMVisualRecordKey(row[@"class"],row[@"role"])];
+    NSUInteger generation=[review[@"generation"] unsignedIntegerValue];
+    [self routeAfterSearch:^(NMEnhanceSettingsController *owner) {
+        NSString *title=[NSString stringWithFormat:@"确认首页底栏并开启「%@」？",feature.title];
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:title
+            message:@"已找到 NMHomeTabbarView。确认后，已打开的其他底栏样式也会生效。可在「主界面组件验证」撤销。"
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        __weak NMEnhanceSettingsController *weakOwner=owner;
+        [alert addAction:[UIAlertAction actionWithTitle:@"确认并开启" style:UIAlertActionStyleDefault
+            handler:^(__unused UIAlertAction *action) {
+                NMEnhanceSettingsController *page=weakOwner;
+                if (!page.viewIfLoaded.window || page.navigationController.topViewController!=page) return;
+                if ([NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue] || NMFeatureIsEnabled(feature) ||
+                    !NMInterfaceCommitReviewDecision(row,expected,generation,YES)) {
+                    [page showConfigurationStatus:@"底栏或设置已变化，请重新核对"];
+                } else {
+                    NMSetFeatureEnabled(feature,YES);
+                    [page showConfigurationStatus:@"已确认首页底栏，返回首页查看效果"];
+                }
+                [page refreshSettingsAfterChange:nil forceReload:NO];
+            }]];
+        [owner presentViewController:alert animated:YES completion:nil];
+    }];
+}
 - (void)featureSwitchChanged:(UISwitch *)sender {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier);
     if (!feature) return;
     BOOL enabled=sender.on;
+    if (enabled && (NMVisualFeatureBits()[feature.identifier].unsignedIntegerValue & NMVisualScope(@"tab")) &&
+        !NMFeatureIsEnabled(feature) && ![NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue]) {
+        NSDictionary *review=NMInterfaceComponentReviewSnapshot(feature.identifier);
+        if (![review[@"groups"][@"approved"] count] && [review[@"homeCandidate"] count] &&
+            ![review[@"homeCandidate"][@"rejected"] boolValue]) {
+            sender.on=NO;
+            [self offerHomeBar:review forFeature:feature];
+            return;
+        }
+    }
     NMSetFeatureEnabled(feature,enabled);
     BOOL appearanceChanged=[feature.identifier isEqualToString:@"interface.adaptive_settings"];
     if (appearanceChanged) [self applyAdaptiveAppearance];
@@ -987,16 +1026,17 @@ static void NMRemoveSharedFile(NSURL *url) {
         [self showConfigurationMessage:(target ? @"无法开始测试" : @"无法恢复默认") message:@"部分开关状态无法读取，请重新打开插件后再试。"];
         return;
     }
-    BOOL needsApproval=NO;
     if (target && NMFeatureRequiresComponentApproval(target.identifier)) {
         NSDictionary *metrics=NMInterfaceVisualAdapterSnapshot()[@"liveByFeature"][target.identifier];
-        needsApproval=metrics && ![metrics[@"approvedClasses"] unsignedIntegerValue];
+        if (![metrics[@"approvedClasses"] unsignedIntegerValue]) {
+            // A test with no approved target cannot show anything. Leave
+            // the user's other switches, test backup and undo record alone.
+            [self pushSettingsController:[[NMInterfaceVerificationViewController alloc]
+                initForEffectIdentifier:target.identifier]];
+            return;
+        }
     }
     NSUInteger changes=plan.changedIdentifiers.count;
-    if (!changes && needsApproval) {
-        [self showConfigurationMessage:@"仅开启了开关" message:@"还没有确认对应组件。请先开启「主界面组件观察」，访问目标页面，再到「运行诊断 → 主界面组件验证」确认。"];
-        return;
-    }
     if (!changes) {
         [self showConfigurationStatus:(target ? @"当前仅开启所选功能" : @"开关已是默认状态")];
         return;
@@ -1006,10 +1046,6 @@ static void NMRemoveSharedFile(NSURL *url) {
         NSString *backupNote=backup.exists ? @"沿用首次测试前的备份，不覆盖它。" : @"先备份当前开关。";
         message=[NSString stringWithFormat:@"仅开启「%@」，关闭其他功能。%@重启后仍可从「单项测试」恢复。此次切换会替换上一次撤销记录。\n\n%@",
                  target.title,backupNote,[self configurationChangesDescription:plan]];
-        if (needsApproval) {
-            message=[@"尚未确认对应组件，切换后不会显示样式。可先取消，开启「主界面组件观察」，访问目标页面，再到「运行诊断 → 主界面组件验证」确认。\n\n"
-                stringByAppendingString:message];
-        }
     }
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:(target ? @"单项测试" : @"恢复默认开关") message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -1023,6 +1059,11 @@ static void NMRemoveSharedFile(NSURL *url) {
         }
         if ([NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue]) {
             [strongSelf showConfigurationStatus:@"视觉预览已开始，未切换开关"];
+            return;
+        }
+        if (target && NMFeatureRequiresComponentApproval(target.identifier) &&
+            ![NMInterfaceVisualAdapterSnapshot()[@"liveByFeature"][target.identifier][@"approvedClasses"] unsignedIntegerValue]) {
+            [strongSelf showConfigurationStatus:@"组件确认已撤销，未切换开关"];
             return;
         }
         if (target && ![backup preserveOriginalValues:plan.baseline]) {

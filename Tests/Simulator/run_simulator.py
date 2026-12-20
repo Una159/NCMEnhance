@@ -27,6 +27,7 @@ SCREENS = (
     "components-scoped.png", "components.png",
     "targets-light.png", "targets-dark.png", "target-preview.png",
     "review-scopes.png", "review-issues-dark.png", "targets-reviewed.png",
+    "inline-settings.png", "home-glass.png",
 )
 
 
@@ -99,6 +100,7 @@ def production_sources():
         "Sources/Core/NMInterfaceVerificationStore.m",
         "Sources/Features/NMInterfaceHierarchyObserver.m",
         "Sources/Features/NMSettingsEntry.m",
+        "Sources/Features/NMSettingsInlineEntry.m",
         "Sources/Settings/NMInterfaceVerificationViewController.m",
         "Sources/Settings/NMVisualReviewViewController.m",
     }
@@ -265,6 +267,22 @@ def validate_result(result):
         "attach second class after the first successful group mount",
         "coverage refreshes while evidence remains mounted",
         "scoped review cleanup restores controls and native surfaces",
+        "present exact settings tab with a populated table",
+        "inline header preserves rows and opens exactly one plugin",
+        "honor reclaimed header and schedule a replacement table",
+        "preserve native header and both occupied slots",
+        "collection inset survives host takeover and late list changes",
+        "only one visible home bar is eligible without general sampling",
+        "unapproved single test leaves ad switches unchanged",
+        "singleton verification appears without observer opt in",
+        "navigate to optional home glass",
+        "request home glass through the real switch",
+        "home alert dismissal saves no approval or preference",
+        "confirm current home instance with observation disabled",
+        "capsule material uses safe area and retains button hits",
+        "release home glass without reverting a host repaint",
+        "revoke live approval while glass remains requested",
+        "home cleanup leaves no overlay or fabricated samples",
     }
     if not result.get("checks") or not required.issubset(stages) or len(set(stages)) != len(stages):
         raise RuntimeError(f"Incomplete or repeated UIKit stages, missing: {sorted(required - set(stages))}")
@@ -287,7 +305,7 @@ def wait_for_report(folder, output, model, runtime):
             if current != last:
                 print(f"UIKit: {current}", flush=True)
                 last = current
-        if time.monotonic() - start > 125:
+        if time.monotonic() - start > 145:
             raise RuntimeError(f"Simulator test timed out, last stage: {last or 'launch'}")
         time.sleep(0.5)
     result = json.loads(report.read_text())

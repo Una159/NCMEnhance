@@ -64,6 +64,22 @@
 %end
 
 
+%group NMTabSettingsEntry
+%hook NMSettingTabViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    // This also handles a host which omits the superclass callback.
+    UIViewController *host=(UIViewController *)self;
+    NMUniversalSettingsGestureInstall(host);
+    NMSettingsEntryAttach(host);
+}
+- (void)viewDidLayoutSubviews {
+    %orig;
+    NMSettingsInlineScheduleLayout((UIViewController *)self);
+}
+%end
+%end
+
 %group NMSettingsDiscovery
 %hook UIViewController
 - (void)viewDidAppear:(BOOL)animated {
@@ -101,6 +117,10 @@
         %init(NMInternalAdFilter);
         %init(NMSettingsDiscovery);
         NMDiagnosticLog(@"settings discovery hook installed");
+        Class tabSettings=NSClassFromString(@"NMSettingTabViewController");
+        if ([tabSettings isSubclassOfClass:UIViewController.class]) {
+            %init(NMTabSettingsEntry, NMSettingTabViewController = tabSettings);
+        }
         Class settingsClass = NSClassFromString(@"BNUser.SettingViewController");
         if (!settingsClass) settingsClass = NSClassFromString(@"_TtC6BNUser21SettingViewController");
         if (settingsClass) {

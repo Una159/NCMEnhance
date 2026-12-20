@@ -13,6 +13,11 @@
 @property(nonatomic,assign) NMVisualEffects active;
 @property(nonatomic,assign) BOOL updating;
 @property(nonatomic,strong) UIVisualEffectView *overlay;
+@property(nonatomic,assign) CGRect appliedOverlayFrame;
+@property(nonatomic,strong) UIColor *homeBackground;
+@property(nonatomic,assign) BOOL ownsHomeBackground;
+@property(nonatomic,assign) BOOL nativeGlass;
+@property(nonatomic,assign) BOOL homeFits;
 @property(nonatomic,assign) CGFloat cornerRadius;
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
 @property(nonatomic,assign) CGRect lastBounds;
@@ -279,6 +284,57 @@ static BOOL NMOverlayFrameMatches(CGRect frame, CGRect bounds) {
            fabs(frame.size.width-bounds.size.width)<=0.5 && fabs(frame.size.height-bounds.size.height)<=0.5;
 }
 
+// Keep the iOS 15 deployment target and allow builds with a pre-26 SDK.
+// The public UIGlassEffectStyleRegular value is zero.
+@protocol NMGlassEffectFactory <NSObject>
++ (UIVisualEffect *)effectWithStyle:(NSInteger)style;
+@end
+
+static UIVisualEffect *NMBarMaterial(void) {
+    if (@available(iOS 26.0, *)) {
+        Class<NMGlassEffectFactory> factory=(Class<NMGlassEffectFactory>)NSClassFromString(@"UIGlassEffect");
+        if (!UIAccessibilityIsReduceTransparencyEnabled() &&
+            [factory respondsToSelector:NSSelectorFromString(@"effectWithStyle:")]) {
+            UIVisualEffect *glass=[factory effectWithStyle:0];
+            if ([glass isKindOfClass:UIVisualEffect.class]) return glass;
+        }
+    }
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+}
+
+// Inset only the material. Original labels, touch targets and the bottom
+// system gesture area stay in the host's coordinate system.
+static CGRect NMBarMaterialFrame(UIView *view) {
+    CGRect frame=view.bounds;
+    if (!NMIsHomeTabBar(view)) return frame;
+    CGFloat height=CGRectGetHeight(frame);
+    CGFloat bottom=MIN(MAX(0,view.safeAreaInsets.bottom),MAX(0,height-50));
+    CGFloat padding=MIN(3,MAX(0,(height-bottom-36)*0.5));
+    CGFloat side=MIN(12,CGRectGetWidth(frame)*0.025);
+    return UIEdgeInsetsInsetRect(frame,UIEdgeInsetsMake(padding,side,bottom+padding,side));
+}
+
+static CGFloat NMBarMaterialRadius(UIView *view, CGRect frame) {
+    return NMIsHomeTabBar(view) ? CGRectGetHeight(frame)*0.5 : view.layer.cornerRadius;
+}
+
+static NSUInteger NMBarMaterialIndex(UIView *view, CGRect frame) {
+    if (!NMIsHomeTabBar(view)) return 0;
+    // Pass only recognizable, inert, full-coverage backdrop siblings. A
+    // custom container, label, control or accessibility element is a stop.
+    NSUInteger index=0;
+    for (UIView *child in view.subviews) {
+        if (child.userInteractionEnabled || child.isAccessibilityElement ||
+            !CGRectContainsRect(child.frame,frame)) break;
+        BOOL backdrop=[child isKindOfClass:UIVisualEffectView.class] ||
+            ((!child.subviews.count) && ([child isMemberOfClass:UIView.class] ||
+                                         [child isMemberOfClass:UIImageView.class]));
+        if (!backdrop) break;
+        index++;
+    }
+    return index;
+}
+
 // Only one plugin-owned material can exist on a view. Bar glass and full
 // player softening are disjoint and cannot cover one another.
 static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisualEffects next) {
@@ -288,29 +344,43 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
     BOOL changed=NO;
     if (overlay && (!material || (state.active & mask)!=material || overlay.superview!=view)) {
         [overlay removeFromSuperview];
+        if (state.ownsHomeBackground && [view.backgroundColor isEqual:UIColor.clearColor])
+            view.backgroundColor=state.homeBackground;
+        state.homeBackground=nil;
+        state.ownsHomeBackground=NO;
+        state.nativeGlass=NO;
         state.overlay=nil;
         overlay=nil;
         changed=YES;
     }
     if (!material) return changed;
+    CGRect frame=NMBarMaterialFrame(view);
     if (!overlay) {
         BOOL soft=(material & NMVisualSoftening)!=0;
-        UIBlurEffectStyle style=soft ? UIBlurEffectStyleSystemChromeMaterial : UIBlurEffectStyleSystemMaterial;
-        overlay=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:style]];
+        UIVisualEffect *effect=soft ? [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial] : NMBarMaterial();
+        state.nativeGlass=[effect isKindOfClass:NSClassFromString(@"UIGlassEffect")];
+        overlay=[[UIVisualEffectView alloc] initWithEffect:effect];
         overlay.userInteractionEnabled=NO;
         overlay.accessibilityElementsHidden=YES;
         overlay.autoresizingMask=UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         overlay.layer.cornerCurve=kCACornerCurveContinuous;
         overlay.clipsToBounds=YES;
         if (soft) overlay.alpha=0.18;
-        overlay.frame=view.bounds;
+        overlay.frame=frame;
         state.overlay=overlay;
-        [view insertSubview:overlay atIndex:0];
+        if (NMIsHomeTabBar(view) && view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
+            state.homeBackground=view.backgroundColor;
+            state.ownsHomeBackground=YES;
+            view.backgroundColor=UIColor.clearColor;
+        }
+        [view insertSubview:overlay atIndex:NMBarMaterialIndex(view,frame)];
         changed=YES;
     }
-    if (!NMOverlayFrameMatches(overlay.frame,view.bounds)) { overlay.frame=view.bounds; changed=YES; }
-    if (overlay.layer.cornerRadius!=view.layer.cornerRadius) {
-        overlay.layer.cornerRadius=view.layer.cornerRadius;
+    if (!NMOverlayFrameMatches(overlay.frame,frame)) { overlay.frame=frame; changed=YES; }
+    state.appliedOverlayFrame=frame;
+    CGFloat radius=NMBarMaterialRadius(view,frame);
+    if (fabs(overlay.layer.cornerRadius-radius)>0.01) {
+        overlay.layer.cornerRadius=radius;
         changed=YES;
     }
     return changed;
@@ -388,8 +458,11 @@ static void NMRememberLayoutCheck(NMInterfaceVisualState *state, NSUInteger epoc
     });
 }
 
-static BOOL NMMaterialRadiusMatches(UIView *view, NMInterfaceVisualState *state) {
-    return !state.overlay || fabs(state.overlay.layer.cornerRadius-view.layer.cornerRadius)<0.01;
+static BOOL NMMaterialGeometryMatches(UIView *view, NMInterfaceVisualState *state) {
+    if (!state.overlay) return YES;
+    CGRect frame=NMBarMaterialFrame(view);
+    return NMOverlayFrameMatches(state.overlay.frame,frame) &&
+        fabs(state.overlay.layer.cornerRadius-NMBarMaterialRadius(view,frame))<0.01;
 }
 
 // This shortcut cannot apply, reinstall or restore anything. The moment an
@@ -400,7 +473,9 @@ static BOOL NMCanReuseLayoutCheck(UIView *view, NMInterfaceVisualState *state) {
         state.checkedClass!=view.class || !CGRectEqualToRect(state.checkedBounds,view.bounds))
         return NO;
     if (preview.running && [preview mustExpireAtUptime:NMPreviewNow()]) return NO;
-    return NMInstalledEffects(view,state)==state.active && NMMaterialRadiusMatches(view,state) &&
+    // Position may change even with identical bounds.
+    if (NMIsHomeTabBar(view) && state.homeFits!=NMHomeTabBarFitsWindow(view)) return NO;
+    return NMInstalledEffects(view,state)==state.active && NMMaterialGeometryMatches(view,state) &&
            state.checkedEpoch==layoutEpoch;
 }
 
@@ -464,6 +539,10 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         state.role=role;
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    if (NMIsHomeTabBar(view)) {
+        state.homeFits=NMHomeTabBarFitsWindow(view);
+        if (!state.homeFits) decision.effects=NMVisualNone;
+    }
     // First observe what the page left in place. Never repeatedly insert a
     // removed overlay or fight a layout routine resetting a layer property.
     NMVisualEffects installed=NMInstalledEffects(view,state);
@@ -472,7 +551,7 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     NMPauseEffects(state,ownership.newlyPaused);
     state.paused=ownership.paused;
     BOOL sameGeometry=CGRectEqualToRect(view.bounds,state.lastBounds);
-    if (state.active==ownership.applicable && sameGeometry && NMMaterialRadiusMatches(view,state)) {
+    if (state.active==ownership.applicable && sameGeometry && NMMaterialGeometryMatches(view,state)) {
         stablePasses++;
     } else {
         NMUpdateEffects(view,state,ownership.applicable);
@@ -491,6 +570,7 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
 
 void NMInterfaceVisualAdapterApply(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
+    NMHomeTabBarTrackAttachment(view);
     NMReconcileVisualState(view,objc_getAssociatedObject(view,NMVisualStateKey));
 }
 
@@ -532,9 +612,9 @@ static void NMScheduleVisualRefresh(void) {
         NSMutableArray *confirmed=nil;
         if (revisitSamples) {
             NSDictionary *roles=NMApprovedRoles();
-            confirmed=[NSMutableArray array];
+            confirmed=[NSMutableArray arrayWithArray:NMHomeTabBarAttachments()];
             for (UIView *view in NMInterfaceHierarchyLiveSamples()) {
-                if (view.window && roles[NSStringFromClass(view.class)]) [confirmed addObject:view];
+                if (view.window && roles[NSStringFromClass(view.class)] && !NMIsHomeTabBar(view)) [confirmed addObject:view];
             }
         }
         for (UIView *view in NMVisualRefreshOrder(trackedViews,standbyViews,confirmed))
@@ -566,8 +646,9 @@ static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *
     // Bounds changes (rotation, safe areas, compact player expansion) are
     // ordinary resizes. A moved material inside unchanged bounds is not.
     BOOL displaced=overlay && CGRectEqualToRect(view.bounds,state.lastBounds) &&
-        !NMOverlayFrameMatches(overlay.frame,view.bounds);
+        !NMOverlayFrameMatches(overlay.frame,state.appliedOverlayFrame);
     if (overlay.superview!=view || !overlay.effect || overlay.hidden || overlay.alpha<=0 ||
+        (state.nativeGlass && ![overlay.effect isKindOfClass:NSClassFromString(@"UIGlassEffect")]) ||
         overlay.userInteractionEnabled || displaced)
         installed &= ~(NMVisualGlassMask | NMVisualSoftening);
     return installed;
@@ -579,6 +660,7 @@ static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInter
     CGSize size=view.bounds.size;
     [samples addObject:@{@"class":NSStringFromClass(view.class),
                          @"width":@(size.width), @"height":@(size.height),
+                         @"nativeGlass":@(state.nativeGlass),
                          @"installed":@(NMInstalledEffects(view,state)), @"paused":@(state.paused)}];
 }
 
@@ -605,7 +687,14 @@ NMVisualPreviewSelection *NMInterfaceVisualPreviewChoices(NSString *identifier) 
 NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     if (!NSThread.isMainThread) return @{@"liveAvailable":@NO};
     NSDictionary *previewState=NMInterfaceVisualPreviewSnapshot();
-    NSDictionary *live=NMVisualLiveMetricsForPreview(NMApprovedRoles(),NMCurrentVisualSamples(),
+    NSArray<NSDictionary *> *samples=NMCurrentVisualSamples();
+    NSUInteger glass=0, blur=0;
+    for (NSDictionary *sample in samples) {
+        if (!([sample[@"installed"] unsignedIntegerValue] & NMVisualGlassMask)) continue;
+        if ([sample[@"nativeGlass"] boolValue]) glass++;
+        else blur++;
+    }
+    NSDictionary *live=NMVisualLiveMetricsForPreview(NMApprovedRoles(),samples,
         previewState[@"identifier"],preview.running ? preview.targetClass : nil);
     BOOL tabGlass=NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO);
     BOOL playbarGlass=NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO);
@@ -613,6 +702,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     BOOL playbarShadow=NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO);
     return @{
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
+        @"homeBarReady":@(NMHomeTabBarTicket()!=nil), @"nativeGlassMounted":@(glass), @"blurMounted":@(blur),
         @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
         @"stablePasses":@(stablePasses), @"conflictPauses":@(conflictPauses),
         @"reusedLayouts":@(reusedLayouts), @"policyChecks":@(policyChecks),

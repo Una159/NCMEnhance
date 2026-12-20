@@ -120,13 +120,20 @@ static NSString *const NMObservationID=@"interface.runtime_observer";
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     NSString *key=[self keyForSection:section];
     if ([key isEqual:@"approved"]) return @"点按可撤销确认并还原对应样式，观察关闭时也可撤销。";
-    if ([key isEqual:@"pending"]) return @"仅确认已在真机核对过的组件。确认不会打开效果开关。";
+    if ([key isEqual:@"pending"]) return [self.review[@"homeCandidate"] count]
+        ? @"首页底栏可能只创建一次。请核对当前底栏后确认，其他组件仍需两个实例。"
+        : @"仅确认已在真机核对过的组件。确认不会打开效果开关。";
     if ([key isEqual:@"collecting"]) return @"需要两个不同实例。反复显示同一个组件只计一次。";
     if (section!=0) return nil;
 
     NSMutableArray *lines=[NSMutableArray array];
     if (self.effectIdentifier) [lines addObject:@"只列出该效果适用的组件，观察开关对所有组件生效。"];
     if (self.sections.count==1) [lines addObject:@"暂未找到匹配的组件。"];
+    if ([self.review[@"homeCandidate"] count]) {
+        [lines addObject:@"下方可直接核对首页底栏，无需开启观察。"];
+    } else if (self.sections.count==1 && [self.effectIdentifier isEqual:NMTabGlassID]) {
+        [lines addObject:@"返回网易云首页，待底栏出现后双指长按打开插件，再试「底栏玻璃」。"];
+    }
     [lines addObject:self.observerEnabled
         ? @"返回目标页面，待组件出现后回到这里刷新。"
         : @"开启后访问目标页面，即可收集新样本。"];
@@ -181,6 +188,7 @@ static NSString *const NMObservationID=@"interface.runtime_observer";
     NSNumber *count=row[@"observations"];
     NSString *observations=count.unsignedIntegerValue
         ? [NSString stringWithFormat:@"本次观察 %@ 个实例",count] : @"本次未观察到此组件";
+    if (row[@"homeTicket"]) observations=@"首页底栏已连接，可直接确认";
     cell.detailTextLabel.text=collecting ? row[@"class"] :
         [NSString stringWithFormat:@"%@\n%@",row[@"class"],observations];
     cell.selectionStyle=collecting ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;

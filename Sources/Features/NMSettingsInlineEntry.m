@@ -1,0 +1,261 @@
+#import "NMSettingsEntry.h"
+#import "NMInterfaceHierarchyObserver.h"
+#import "../Core/NMEventStore.h"
+#import <objc/runtime.h>
+
+static const void *NMInlineEntryKey=&NMInlineEntryKey;
+
+BOOL NMSettingsIsTabHost(UIViewController *host) {
+    return host && object_getClass(host)==NSClassFromString(@"NMSettingTabViewController");
+}
+
+// Own only the row and a vacant UIKit slot. Never proxy a data source,
+// synthesize section indices or call the app's cell/model constructors.
+@interface NMInlineSettingsRow : UIControl
+@property(nonatomic,weak) UIViewController *host;
+@end
+
+@implementation NMInlineSettingsRow
+- (instancetype)initWithFrame:(CGRect)frame {
+    self=[super initWithFrame:frame];
+    if (!self) return nil;
+    NMInterfaceHierarchyMarkSettingsRoot(self);
+    self.autoresizingMask=UIViewAutoresizingFlexibleWidth;
+    self.accessibilityIdentifier=@"NCMEnhance.inlineEntry";
+    self.isAccessibilityElement=YES;
+    self.accessibilityTraits=UIAccessibilityTraitButton;
+    self.accessibilityLabel=@"NCMEnhance";
+    self.accessibilityHint=@"打开插件设置";
+    UIImageView *symbol=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"slider.horizontal.3"]];
+    symbol.tintColor=UIColor.systemRedColor;
+    symbol.contentMode=UIViewContentModeCenter;
+    UIImageView *chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]];
+    chevron.tintColor=UIColor.tertiaryLabelColor;
+    chevron.contentMode=UIViewContentModeCenter;
+    UILabel *label=[UILabel new];
+    label.text=self.accessibilityLabel;
+    label.textColor=UIColor.labelColor;
+    label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    label.adjustsFontForContentSizeCategory=YES;
+    label.adjustsFontSizeToFitWidth=YES;
+    label.minimumScaleFactor=0.6;
+    [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[symbol,label,chevron]];
+    stack.userInteractionEnabled=NO;
+    stack.spacing=12;
+    stack.layer.cornerRadius=13;
+    stack.layer.cornerCurve=kCACornerCurveContinuous;
+    stack.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+    stack.layoutMarginsRelativeArrangement=YES;
+    stack.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,16,0,16);
+    stack.translatesAutoresizingMaskIntoConstraints=NO;
+    [self addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.trailingAnchor constant:-16],
+        [stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
+        [stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-6],
+        [symbol.widthAnchor constraintEqualToConstant:24],
+        [chevron.widthAnchor constraintEqualToConstant:16]
+    ]];
+    [self addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
+    return self;
+}
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    self.alpha=highlighted ? 0.65 : 1;
+}
+- (void)openSettings {
+    UIViewController *host=self.host;
+    if (self.window && host.viewIfLoaded.window==self.window && [self isDescendantOfView:host.viewIfLoaded])
+        NMSettingsEntryOpen(host);
+}
+@end
+
+static BOOL NMVisibleSettingsList(UIScrollView *list, UIView *root) {
+    if (!list || !root.window || list.window!=root.window || !list.userInteractionEnabled) return NO;
+    for (UIView *node=list; node; node=node.superview) {
+        if (node.hidden || node.alpha<0.05 || !node.userInteractionEnabled) return NO;
+        if (node==root) break;
+        if (!node.superview) return NO;
+    }
+    CGRect visible=CGRectIntersection(root.bounds,[list convertRect:list.bounds toView:root]);
+    return !CGRectIsEmpty(visible) && CGRectGetWidth(visible)>=CGRectGetWidth(root.bounds)*0.65 &&
+        CGRectGetHeight(visible)>=MAX(160,CGRectGetHeight(root.bounds)*0.45);
+}
+
+static UIScrollView *NMFindSettingsList(UIView *root) {
+    NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
+    UIScrollView *found=nil;
+    for (NSUInteger i=0; i<queue.count; i++) {
+        UIView *node=queue[i];
+        if (node.hidden || node.alpha<0.05 || !node.userInteractionEnabled ||
+            [node isKindOfClass:UITableViewCell.class] || [node isKindOfClass:UICollectionReusableView.class]) continue;
+        if ([node isKindOfClass:UITableView.class] || [node isKindOfClass:UICollectionView.class]) {
+            UIScrollView *list=(UIScrollView *)node;
+            if (!NMVisibleSettingsList(list,root)) continue;
+            if (found) return nil;
+            found=list;
+            continue; // Never descend into reusable cells.
+        }
+        for (UIView *child in node.subviews) {
+            if (queue.count>=96) return nil;
+            [queue addObject:child];
+        }
+    }
+    return found;
+}
+
+typedef NS_ENUM(NSUInteger, NMInlineSlot) {
+    NMInlineSlotNone, NMInlineSlotHeader, NMInlineSlotFooter, NMInlineSlotInset
+};
+
+@interface NMInlineSettingsPlacement : NSObject
+@property(nonatomic,weak) UIScrollView *list;
+@property(nonatomic,weak) UIScrollView *rejectedList;
+@property(nonatomic,strong) NMInlineSettingsRow *row;
+@property(nonatomic,assign) NMInlineSlot slot;
+@property(nonatomic,assign) CGFloat originalTop;
+@property(nonatomic,assign) CGFloat installedTop;
+@property(nonatomic,assign) BOOL queued;
+@property(nonatomic,assign) BOOL updating;
+@property(nonatomic,assign) BOOL reportedMissing;
+- (void)reconcile:(UIViewController *)host;
+@end
+
+@implementation NMInlineSettingsPlacement
+- (BOOL)ownsSlot {
+    if (!self.list || !self.row) return NO;
+    UITableView *table=(UITableView *)self.list;
+    switch (self.slot) {
+        case NMInlineSlotHeader: return table.tableHeaderView==self.row;
+        case NMInlineSlotFooter: return table.tableFooterView==self.row;
+        case NMInlineSlotInset: return self.row.superview==self.list &&
+            fabs(self.list.contentInset.top-self.installedTop)<0.5;
+        case NMInlineSlotNone: return NO;
+    }
+    return NO;
+}
+- (void)detach {
+    UIScrollView *list=self.list;
+    UITableView *table=(UITableView *)list;
+    if (self.slot==NMInlineSlotHeader && table.tableHeaderView==self.row) table.tableHeaderView=nil;
+    if (self.slot==NMInlineSlotFooter && table.tableFooterView==self.row) table.tableFooterView=nil;
+    if (self.slot==NMInlineSlotInset && list && fabs(list.contentInset.top-self.installedTop)<0.5) {
+        UIEdgeInsets inset=list.contentInset;
+        inset.top=self.originalTop;
+        list.contentInset=inset;
+    }
+    [self.row removeFromSuperview];
+    self.row=nil;
+    self.list=nil;
+    self.slot=NMInlineSlotNone;
+}
+- (void)placeWithHeight:(CGFloat)height {
+    UIScrollView *list=self.list;
+    UITableView *table=(UITableView *)list;
+    CGFloat width=CGRectGetWidth(list.bounds);
+    if (self.slot==NMInlineSlotInset) {
+        // Reserve scrollable space above item zero. Do not jump to the top
+        // when the user has already scrolled, or touch other inset edges.
+        CGPoint offset=list.contentOffset;
+        BOOL atTop=fabs(offset.y+list.adjustedContentInset.top)<=1;
+        UIEdgeInsets inset=list.contentInset;
+        self.installedTop=self.originalTop+height;
+        inset.top=self.installedTop;
+        self.row.frame=CGRectMake(0,-height,width,height);
+        if (!self.row.superview) [list addSubview:self.row];
+        list.contentInset=inset;
+        if (atTop) offset.y=-list.adjustedContentInset.top;
+        if (!CGPointEqualToPoint(offset,list.contentOffset)) list.contentOffset=offset;
+    } else {
+        self.row.frame=CGRectMake(0,0,width,height);
+        if (self.slot==NMInlineSlotHeader) table.tableHeaderView=self.row;
+        else table.tableFooterView=self.row;
+    }
+}
+- (NMInlineSlot)freeSlot:(UIScrollView *)list {
+    if ([list isKindOfClass:UITableView.class]) {
+        UITableView *table=(UITableView *)list;
+        if (!table.tableHeaderView) return NMInlineSlotHeader;
+        if (!table.tableFooterView) return NMInlineSlotFooter;
+        return NMInlineSlotNone;
+    }
+    UICollectionViewLayout *layout=((UICollectionView *)list).collectionViewLayout;
+    if ([layout isKindOfClass:UICollectionViewFlowLayout.class] &&
+        ((UICollectionViewFlowLayout *)layout).scrollDirection!=UICollectionViewScrollDirectionVertical)
+        return NMInlineSlotNone;
+    if (!list.scrollEnabled || list.refreshControl || list.alwaysBounceHorizontal ||
+        list.contentSize.width>CGRectGetWidth(list.bounds)+1 || fabs(list.contentInset.top)>0.5)
+        return NMInlineSlotNone;
+    return NMInlineSlotInset;
+}
+- (void)reconcile:(UIViewController *)host {
+    UIView *root=host.viewIfLoaded;
+    if (self.updating || !root.window || NMInterfaceHierarchyIsSettingsView(root)) return;
+    self.updating=YES;
+    @try {
+        CGFloat height=MAX(62,ceil([UIFont preferredFontForTextStyle:UIFontTextStyleBody
+                                            compatibleWithTraitCollection:root.traitCollection].lineHeight)+32);
+        if (self.row && NMVisibleSettingsList(self.list,root)) {
+            if (![self ownsSlot]) {
+                // The host has reclaimed its slot. Do not fight it on each layout.
+                self.rejectedList=self.list;
+                [self detach];
+                NMEventRecord(NMEventLevelInfo,@"settings.entry",@"inline slot reclaimed by host",nil);
+                return;
+            }
+            if (fabs(CGRectGetHeight(self.row.frame)-height)>0.5) [self placeWithHeight:height];
+            return;
+        }
+        if (self.row) [self detach];
+        UIScrollView *list=NMFindSettingsList(root);
+        NMInlineSlot slot=list && list!=self.rejectedList ? [self freeSlot:list] : NMInlineSlotNone;
+        if (!slot) {
+            if (!self.reportedMissing) NMEventRecord(NMEventLevelInfo,@"settings.entry",
+                @"waiting for an available settings list slot",@{@"listFound":@(list!=nil)});
+            self.reportedMissing=YES;
+            return;
+        }
+        self.reportedMissing=NO;
+        self.list=list;
+        self.slot=slot;
+        self.originalTop=list.contentInset.top;
+        self.row=[[NMInlineSettingsRow alloc] initWithFrame:CGRectMake(0,0,CGRectGetWidth(list.bounds),height)];
+        self.row.host=host;
+        [self placeWithHeight:height];
+        if (![self ownsSlot]) {
+            self.rejectedList=list;
+            [self detach];
+            return;
+        }
+        NSString *position=slot==NMInlineSlotHeader ? @"header" : (slot==NMInlineSlotFooter ? @"footer" : @"collection");
+        NMEventRecord(NMEventLevelInfo,@"settings.entry",@"inline settings entry installed",@{@"slot":position});
+    } @finally {
+        self.updating=NO;
+    }
+}
+@end
+
+void NMSettingsInlineAttach(UIViewController *host) {
+    if (!NSThread.isMainThread || !NMSettingsIsTabHost(host) || !host.viewIfLoaded.window) return;
+    NMInlineSettingsPlacement *placement=objc_getAssociatedObject(host,NMInlineEntryKey);
+    if (!placement) {
+        placement=[NMInlineSettingsPlacement new];
+        objc_setAssociatedObject(host,NMInlineEntryKey,placement,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [placement reconcile:host];
+}
+
+void NMSettingsInlineScheduleLayout(UIViewController *host) {
+    if (!NSThread.isMainThread || !host.viewIfLoaded.window) return;
+    NMInlineSettingsPlacement *placement=objc_getAssociatedObject(host,NMInlineEntryKey);
+    if (!placement || placement.queued || placement.updating) return;
+    placement.queued=YES;
+    __weak UIViewController *weakHost=host;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        placement.queued=NO;
+        UIViewController *owner=weakHost;
+        if (owner && objc_getAssociatedObject(owner,NMInlineEntryKey)==placement) [placement reconcile:owner];
+    });
+}

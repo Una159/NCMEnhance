@@ -62,6 +62,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Features/NMInterfaceHierarchyObserver.m \
     Sources/Features/NMInterfaceVisualAdapter.m Sources/Features/NMHostSurfaceDiagnostics.m \
     Sources/Features/NMSettingsEntry.m \
+    Sources/Features/NMSettingsInlineEntry.m \
     Sources/Features/NMUniversalSettingsGesture.m \
     Sources/Features/NMSettingsHostAdapter.m \
     Sources/Features/NMNativeSettingsProbe.m \

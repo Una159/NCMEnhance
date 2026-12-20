@@ -155,6 +155,24 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(len(captures), len(set(captures)))
         self.assertTrue({"review-scopes.png", "review-issues-dark.png", "targets-reviewed.png"}.issubset(captures))
 
+    def test_home_and_inline_stages_are_mandatory(self):
+        source = (runner.ROOT / runner.HARNESS).read_text()
+        stages = re.findall(r'\[self add:@"([^"]+)"', source)
+        section = source.split("- (void)planNativeSurfaces {", 1)[1].split("\n}\n", 1)[0]
+        native = re.findall(r'\[self add:@"([^"]+)"', section)
+        self.assertIn("unapproved single test leaves ad switches unchanged", native)
+        self.assertIn("capsule material uses safe area and retains button hits", native)
+        self.assertIn("inline header preserves rows and opens exactly one plugin", native)
+        self.assertIn("[self planNativeSurfaces];", source)
+        self.assertTrue({"inline-settings.png", "home-glass.png"}.issubset(runner.SCREENS))
+        result = dict(status="passed", stage="finished", error="", checks=300, passed=stages,
+                      timeoutCheckedAfterSeconds=61,
+                      layoutBurst=dict(requested=256, stable=256, reused=255, policyChecks=1))
+        runner.validate_result(result)
+        for missing in native:
+            with self.subTest(missing=missing), self.assertRaisesRegex(RuntimeError, re.escape(missing)):
+                runner.validate_result(dict(result, passed=[stage for stage in stages if stage != missing]))
+
 
 if __name__ == "__main__":
     unittest.main()

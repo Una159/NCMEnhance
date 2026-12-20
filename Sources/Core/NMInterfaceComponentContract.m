@@ -50,7 +50,28 @@ NSDictionary *NMInterfaceComponentReviewSnapshot(NSString *effectIdentifier) {
     NSDictionary *records=NMInterfaceVerificationSnapshot();
     NSDictionary *contract=NMBuildComponentContract(evidence,records);
     NSDictionary *groups=NMVisualReviewGroupsForFeature(contract[@"candidates"],records,effectIdentifier);
+    // A home bar is normally a singleton. Offer it only while its exact
+    // instance is on screen. Keep this out of the generic stable-candidate
+    // API and do not invent a second observation or write a preference.
+    BOOL tabScope=!effectIdentifier || (NMVisualFeatureBits()[effectIdentifier].unsignedIntegerValue & NMVisualScope(@"tab"));
+    NSNumber *ticket=tabScope ? NMHomeTabBarTicket() : nil;
+    NSString *home=@"NMHomeTabbarView";
+    NSDictionary *previous=records[NMVisualRecordKey(home,@"tab")];
+    NSNumber *seen=evidence[@"counts"][home] ?: @0;
+    NSDictionary *direct=nil;
+    if (ticket && seen.unsignedIntegerValue<2 && !NMVisualApprovalMatches(previous,home,@"tab")) {
+        BOOL rejected=[previous isKindOfClass:NSDictionary.class] && [previous[@"approved"] isEqual:@NO];
+        direct=@{@"class":home,@"role":@"tab",@"observations":seen,@"approved":@NO,
+                 @"rejected":@(rejected),@"homeTicket":ticket};
+        NSMutableArray *pending=[groups[@"pending"] mutableCopy];
+        [pending insertObject:direct atIndex:0];
+        NSMutableArray *collecting=[NSMutableArray array];
+        for (NSDictionary *row in groups[@"collecting"])
+            if (![row[@"class"] isEqual:home]) [collecting addObject:row];
+        groups=@{@"approved":groups[@"approved"],@"pending":[pending copy],@"collecting":[collecting copy]};
+    }
     return @{@"groups":groups,@"records":records,@"count":@([evidence[@"samples"] count]),
+             @"homeCandidate":direct ?: @{},
              @"revision":evidence[@"revision"],@"generation":evidence[@"generation"],
              @"classLimit":evidence[@"classLimit"],@"limitReached":evidence[@"limitReached"]};
 }
@@ -68,6 +89,11 @@ BOOL NMInterfaceCommitReviewDecision(NSDictionary *row, NSDictionary *expectedRe
     if (![row[@"approved"] isEqual:@(wasApproved)]) return NO;
     if (wasApproved) {
         if (approve) return NO;
+    } else if (row[@"homeTicket"]) {
+        if (![name isEqual:@"NMHomeTabbarView"] || ![role isEqual:@"tab"] ||
+            ![row[@"homeTicket"] isKindOfClass:NSNumber.class] ||
+            ![row[@"homeTicket"] isEqual:NMHomeTabBarTicket()] ||
+            [NMInterfaceHierarchySnapshot()[@"generation"] unsignedIntegerValue]!=generation) return NO;
     } else {
         NSNumber *shown=row[@"observations"];
         if (![shown isKindOfClass:NSNumber.class] || shown.integerValue<2) return NO;
@@ -77,7 +103,7 @@ BOOL NMInterfaceCommitReviewDecision(NSDictionary *row, NSDictionary *expectedRe
             ![NSClassFromString(name) isSubclassOfClass:UIView.class]) return NO;
     }
     NMInterfaceVerificationRecord(name,role,approve,
-        approve ? @"approved from on-device candidate inspector" :
+        approve ? (row[@"homeTicket"] ? @"confirmed live home bar" : @"approved from on-device candidate inspector") :
         (wasApproved ? @"revoked from on-device candidate inspector" : @"rejected from on-device candidate inspector"));
     return YES;
 }

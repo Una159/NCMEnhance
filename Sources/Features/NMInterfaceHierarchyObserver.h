@@ -10,3 +10,11 @@ FOUNDATION_EXPORT void NMInterfaceHierarchyObserveView(UIView *view);
 FOUNDATION_EXPORT NSArray<UIView *> *NMInterfaceHierarchyLiveSamples(void);
 // Reject a stale destructive action if even one new instance was counted.
 FOUNDATION_EXPORT BOOL NMInterfaceHierarchyClearObservations(NSUInteger expectedRevision);
+
+// The app can reuse one home bar for its entire lifetime. This weak attachment
+// index is separate from opt-in sampling and cannot grant an approval.
+FOUNDATION_EXPORT BOOL NMIsHomeTabBar(UIView *view);
+FOUNDATION_EXPORT void NMHomeTabBarTrackAttachment(UIView *view);
+FOUNDATION_EXPORT NSNumber *NMHomeTabBarTicket(void);
+FOUNDATION_EXPORT NSArray<UIView *> *NMHomeTabBarAttachments(void);
+FOUNDATION_EXPORT BOOL NMHomeTabBarFitsWindow(UIView *view);

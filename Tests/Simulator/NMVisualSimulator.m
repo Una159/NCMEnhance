@@ -102,6 +102,25 @@ static NSUInteger Generation(void) {
 @implementation NMReviewPlayBar @end
 @interface NMReviewPlayback : NMFixtureSurface @end
 @implementation NMReviewPlayback @end
+// Exact host names, defined only in this standalone simulator executable.
+@interface NMHomeTabbarView : NMFixtureSurface @end
+@implementation NMHomeTabbarView @end
+@interface NMSettingTabViewController : UIViewController <UITableViewDataSource> @end
+@implementation NMSettingTabViewController
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 4; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.textLabel.text=(@[@"播放设置",@"音乐音质",@"下载管理",@"关于"])[path.row];
+    cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+@end
+@interface NMLookalikeSettings : NMSettingTabViewController @end
+@implementation NMLookalikeSettings @end
+
+@interface NMEnhanceSettingsController (NMFixtureActions)
+- (void)confirmConfigurationForSingleFeature:(NMFeatureDescriptor *)target;
+@end
 
 static UIVisualEffectView *Material(UIView *view) {
     UIVisualEffectView *found=nil;
@@ -267,6 +286,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @interface NMVisualTestApp : UIResponder <UIApplicationDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) NMFixtureTabBar *tab;
+@property(nonatomic,strong) NMHomeTabbarView *homeBar;
+@property(nonatomic,strong) UITableView *settingsList;
+@property(nonatomic,strong) UICollectionView *settingsCollection;
 @property(nonatomic,strong) NMFixturePlayBar *bar;
 @property(nonatomic,strong) NMFixturePlayer *player;
 @property(nonatomic,copy) NSDictionary *beforeReview;
@@ -356,6 +378,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self planComponentVerification];
     [self planTargetedPreviews];
     [self planScopedReviews];
+    [self planNativeSurfaces];
     [self next];
 }
 
@@ -1595,6 +1618,249 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         NMInterfaceVerificationRecord(@"NMFixtureTabBar",@"tab",NO,@"end scoped review");
         NMInterfaceVerificationRecord(@"NMOtherTabBar",@"tab",NO,@"end scoped review");
         app.choice=nil;
+    }];
+}
+
+- (void)planNativeSurfaces {
+    [self add:@"present exact settings tab with a populated table" delay:0.3 check:^(NMVisualTestApp *app) {
+        [app.window.rootViewController dismissViewControllerAnimated:NO completion:nil];
+        Check(!NMSettingsIsTabHost([NMLookalikeSettings new]),@"Settings subclass passed the exact-host check");
+        NMSettingTabViewController *host=[NMSettingTabViewController new];
+        host.title=@"设置";
+        app.navigation=[[UINavigationController alloc] initWithRootViewController:host];
+        app.window.rootViewController=app.navigation;
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+        [app.window makeKeyAndVisible];
+        app.settingsList=[[UITableView alloc] initWithFrame:host.view.bounds style:UITableViewStyleInsetGrouped];
+        app.settingsList.autoresizingMask=UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        app.settingsList.dataSource=host;
+        [host.view addSubview:app.settingsList];
+    }];
+    [self add:@"inline header preserves rows and opens exactly one plugin" delay:0.4 check:^(NMVisualTestApp *app) {
+        NMSettingTabViewController *host=(id)app.navigation.topViewController;
+        UITableView *list=app.settingsList;
+        NMSettingsEntryAttach(host);
+        UIControl *entry=(id)list.tableHeaderView;
+        NMSettingsEntryAttach(host);
+        [list layoutIfNeeded];
+        Check([entry isKindOfClass:UIControl.class] && [entry.accessibilityIdentifier isEqual:@"NCMEnhance.inlineEntry"] &&
+              entry==list.tableHeaderView && !host.navigationItem.rightBarButtonItems.count &&
+              list.dataSource==host && [list numberOfRowsInSection:0]==4 && NMInterfaceHierarchyIsSettingsView(entry),
+              @"List entry replaced the host's model, duplicated itself or escaped the plugin boundary");
+        Capture(app.window,@"inline-settings.png");
+        [entry sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [entry sendActionsForControlEvents:UIControlEventTouchUpInside];
+        UINavigationController *sheet=(id)host.presentedViewController;
+        Check([sheet isKindOfClass:UINavigationController.class] && sheet.viewControllers.count==1 &&
+              [sheet.topViewController isKindOfClass:NMEnhanceSettingsController.class],@"Inline tap failed");
+    }];
+    [self add:@"honor reclaimed header and schedule a replacement table" delay:0.95 check:^(NMVisualTestApp *app) {
+        NMSettingTabViewController *host=(id)app.navigation.topViewController;
+        [host dismissViewControllerAnimated:NO completion:nil];
+        UIView *native=[[UIView alloc] initWithFrame:CGRectMake(0,0,300,58)];
+        app.settingsList.tableHeaderView=native;
+        NMSettingsEntryAttach(host);
+        NMSettingsEntryAttach(host);
+        Check(app.settingsList.tableHeaderView==native && !app.settingsList.tableFooterView,
+              @"Plugin fought the host after the header was reclaimed");
+        [app.settingsList removeFromSuperview];
+        app.settingsList=[[UITableView alloc] initWithFrame:host.view.bounds style:UITableViewStyleGrouped];
+        app.settingsList.tableHeaderView=[[UIView alloc] initWithFrame:CGRectMake(0,0,300,44)];
+        app.settingsList.tableHeaderView.tag=123;
+        [host.view addSubview:app.settingsList];
+        NMSettingsInlineScheduleLayout(host);
+        NMSettingsInlineScheduleLayout(host);
+    }];
+    [self add:@"preserve native header and both occupied slots" delay:0.25 check:^(NMVisualTestApp *app) {
+        UIViewController *host=app.navigation.topViewController;
+        UITableView *previous=app.settingsList;
+        Check(previous.tableHeaderView.tag==123 &&
+              [previous.tableFooterView.accessibilityIdentifier isEqual:@"NCMEnhance.inlineEntry"],
+              @"Rebuilt table lost its native header or missed footer fallback");
+        [previous removeFromSuperview];
+        UITableView *busy=[[UITableView alloc] initWithFrame:host.view.bounds style:UITableViewStylePlain];
+        UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,300,48)];
+        UIView *footer=[[UIView alloc] initWithFrame:header.frame];
+        busy.tableHeaderView=header;
+        busy.tableFooterView=footer;
+        [host.view addSubview:busy];
+        NMSettingsEntryAttach(host);
+        Check(!previous.tableFooterView && previous.tableHeaderView.tag==123 &&
+              busy.tableHeaderView==header && busy.tableFooterView==footer && !host.navigationItem.rightBarButtonItem,
+              @"Occupied host slots or old attachment were overwritten");
+        [busy removeFromSuperview];
+        UICollectionViewFlowLayout *flow=[UICollectionViewFlowLayout new];
+        app.settingsCollection=[[UICollectionView alloc] initWithFrame:host.view.bounds collectionViewLayout:flow];
+        app.settingsCollection.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+        [host.view addSubview:app.settingsCollection];
+        NMSettingsEntryAttach(host);
+        CGFloat top=app.settingsCollection.contentInset.top;
+        NMSettingsEntryAttach(host);
+        Check(top>=50 && app.settingsCollection.contentInset.top==top && !app.settingsCollection.dataSource,
+              @"Collection row occupied cells or accumulated insets");
+    }];
+    [self add:@"collection inset survives host takeover and late list changes" delay:0.2 check:^(NMVisualTestApp *app) {
+        UIViewController *host=app.navigation.topViewController;
+        UICollectionView *list=app.settingsCollection;
+        list.contentInset=UIEdgeInsetsMake(19,0,14,0);
+        NMSettingsEntryAttach(host);
+        NMSettingsEntryAttach(host);
+        Check(list.contentInset.top==19 && list.contentInset.bottom==14,@"Host inset edit was lost");
+        for (UIView *node in list.subviews)
+            Check(![node.accessibilityIdentifier isEqual:@"NCMEnhance.inlineEntry"],@"Abandoned collection entry survived");
+        app.window.rootViewController=[UIViewController new];
+        app.window.rootViewController.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
+        app.navigation=nil;
+        app.settingsList=nil;
+        app.settingsCollection=nil;
+        [app.window makeKeyAndVisible];
+        Set(@"interface.runtime_observer",NO);
+        Set(NMTabGlassID,NO);
+        Set(@"experience.internal_ads",YES);
+        app.trialSettings=Saved();
+    }];
+    [self add:@"only one visible home bar is eligible without general sampling" delay:0.3 check:^(NMVisualTestApp *app) {
+        UIView *root=app.window.rootViewController.view;
+        CGSize size=root.bounds.size;
+        CGFloat height=58+root.safeAreaInsets.bottom;
+        CGRect frame=CGRectMake(0,size.height-height,size.width,height);
+        app.homeBar=[[NMHomeTabbarView alloc] initWithFrame:frame];
+        app.homeBar.backgroundColor=UIColor.systemBackgroundColor;
+        [root addSubview:app.homeBar];
+        NSDictionary *review=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        NSDictionary *row=review[@"homeCandidate"];
+        NSUInteger generation=[review[@"generation"] unsignedIntegerValue];
+        Check([row[@"class"] isEqual:@"NMHomeTabbarView"] && [row[@"observations"] isEqual:@0] &&
+              !NMInterfaceHierarchySnapshot()[@"counts"][@"NMHomeTabbarView"] && !NMInterfaceStableCandidates().count &&
+              ![NMInterfaceComponentReviewSnapshot(NMPlaybarGlassID)[@"homeCandidate"] count] &&
+              !NMInterfaceVerificationIsApproved(@"NMHomeTabbarView",@"tab") && !Material(app.homeBar),
+              @"Direct review fabricated observations, switched roles or approved the bar");
+        NMHomeTabbarView *duplicate=[[NMHomeTabbarView alloc] initWithFrame:frame];
+        [root addSubview:duplicate];
+        Check(!NMHomeTabBarTicket() && !NMInterfaceCommitReviewDecision(row,nil,generation,YES),
+              @"Ambiguous home bar accepted");
+        duplicate.hidden=YES;
+        Check([NMHomeTabBarTicket() isEqual:row[@"homeTicket"]],@"Hidden sibling blocked the real tab");
+        [duplicate removeFromSuperview];
+        app.homeBar.frame=CGRectOffset(frame,0,-200);
+        Check(!NMInterfaceCommitReviewDecision(row,nil,generation,YES),@"Bar away from the bottom was approved");
+        app.homeBar.frame=frame;
+        [app.homeBar removeFromSuperview];
+        [root addSubview:app.homeBar];
+        Check(!NMInterfaceCommitReviewDecision(row,nil,generation,YES),@"Old ticket reused after detachment");
+        NMSettingsEntryOpen(app.window.rootViewController);
+        app.navigation=(id)app.window.rootViewController.presentedViewController;
+    }];
+    [self add:@"unapproved single test leaves ad switches unchanged" delay:0.95 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *page=(id)app.navigation.topViewController;
+        [page confirmConfigurationForSingleFeature:NMFeatureWithIdentifier(NMTabGlassID)];
+        Check([app.navigation.topViewController isKindOfClass:NMInterfaceVerificationViewController.class] &&
+              [app.trialSettings isEqual:Saved()],@"Unapproved trial attempted a destructive switch");
+    }];
+    [self add:@"singleton verification appears without observer opt in" delay:0.7 check:^(NMVisualTestApp *app) {
+        NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
+        Check(page.tableView.numberOfSections==2 && [page.tableView numberOfRowsInSection:1]==1 &&
+              [[page tableView:page.tableView titleForHeaderInSection:1] isEqual:@"可核对"],
+              @"Live home bar missing from verification under the plugin sheet");
+        [app.navigation popToRootViewControllerAnimated:NO];
+    }];
+    [self add:@"navigate to optional home glass" delay:0.3 check:^(NMVisualTestApp *app) {
+        Select((id)app.navigation.topViewController,0,1);
+    }];
+    [self add:@"request home glass through the real switch" delay:0.7 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
+        UISwitch *toggle=(id)VisibleSwitch(panel,NMTabGlassID).accessoryView;
+        Check(toggle && !toggle.on,@"Missing default-off home toggle");
+        toggle.on=YES;
+        [toggle sendActionsForControlEvents:UIControlEventValueChanged];
+        Check(!toggle.on && [Saved() isEqual:app.trialSettings] && !Material(app.homeBar),
+              @"Toggle committed before consent");
+    }];
+    [self add:@"home alert dismissal saves no approval or preference" delay:0.65 check:^(NMVisualTestApp *app) {
+        UIAlertController *alert=(id)app.navigation.topViewController.presentedViewController;
+        Check([alert isKindOfClass:UIAlertController.class] && alert.actions.count==2 &&
+              [alert.message containsString:@"NMHomeTabbarView"],@"Confirmation did not identify the exact component");
+        [app.window.rootViewController dismissViewControllerAnimated:NO completion:nil];
+        app.navigation=nil;
+    }];
+    [self add:@"confirm current home instance with observation disabled" delay:0.35 check:^(NMVisualTestApp *app) {
+        Check(!NMInterfaceVerificationIsApproved(@"NMHomeTabbarView",@"tab") && [Saved() isEqual:app.trialSettings],
+              @"Dismissal mutated the configuration");
+        UIView *root=app.window.rootViewController.view;
+        NSArray *names=@[@"house.fill",@"safari",@"music.note.list",@"person.crop.circle"];
+        CGFloat width=CGRectGetWidth(app.homeBar.bounds)/names.count;
+        for (NSUInteger i=0;i<names.count;i++) {
+            UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+            button.frame=CGRectMake(i*width,0,width,58);
+            [button setImage:[UIImage systemImageNamed:names[i]] forState:UIControlStateNormal];
+            button.tintColor=i==0 ? UIColor.systemRedColor : UIColor.labelColor;
+            [button addTarget:app action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+            [app.homeBar addSubview:button];
+            if (i==0) app.button=button;
+            UIView *swatch=[[UIView alloc] initWithFrame:CGRectMake(i*width,CGRectGetMaxY(root.bounds)-180,width,180)];
+            swatch.backgroundColor=[(i%2 ? UIColor.systemBlueColor : UIColor.systemOrangeColor) colorWithAlphaComponent:0.25];
+            [root insertSubview:swatch belowSubview:app.homeBar];
+        }
+        NSDictionary *review=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        Check(NMInterfaceCommitReviewDecision(review[@"homeCandidate"],nil,
+              [review[@"generation"] unsignedIntegerValue],YES),@"A fresh home ticket could not be approved");
+        Set(NMTabGlassID,YES);
+    }];
+    [self add:@"capsule material uses safe area and retains button hits" delay:0.4 check:^(NMVisualTestApp *app) {
+        NMHomeTabbarView *bar=app.homeBar;
+        UIVisualEffectView *material=Material(bar);
+        CGRect f=material.frame;
+        Check(material.effect && !material.userInteractionEnabled && CGRectGetMinX(f)>0 &&
+              CGRectGetMaxX(f)<CGRectGetWidth(bar.bounds) && CGRectGetMinY(f)>0 &&
+              CGRectGetMaxY(f)<=CGRectGetHeight(bar.bounds)-bar.safeAreaInsets.bottom+0.5 &&
+              fabs(material.layer.cornerRadius-CGRectGetHeight(f)*0.5)<0.5 &&
+              [bar.backgroundColor isEqual:UIColor.clearColor],@"Bad capsule geometry or host fill");
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        BOOL glass=NO;
+        if (@available(iOS 26.0, *)) glass=NSClassFromString(@"UIGlassEffect") && !UIAccessibilityIsReduceTransparencyEnabled();
+        Check([material.effect isKindOfClass:(glass ? NSClassFromString(@"UIGlassEffect") : UIBlurEffect.class)] &&
+              [snapshot[@"nativeGlassMounted"] unsignedIntegerValue]==(glass ? 1u : 0u) &&
+              [snapshot[@"blurMounted"] unsignedIntegerValue]==(glass ? 0u : 1u) &&
+              [snapshot[@"homeBarReady"] boolValue],@"Material telemetry does not match UIKit");
+        NSUInteger taps=app.taps;
+        Check([bar hitTest:app.button.center withEvent:nil]==app.button,@"Capsule intercepted the tab");
+        [app.button sendActionsForControlEvents:UIControlEventTouchUpInside];
+        Relayout(bar,32);
+        Check(app.taps==taps+1 && bar.materialInsertions==1 && Material(bar)==material,
+              @"Repeated layout replaced buttons or the capsule");
+        Capture(app.window,@"home-glass.png");
+        CGRect original=bar.frame;
+        bar.frame=CGRectOffset(original,0,-200);
+        NMInterfaceVisualAdapterRefresh(bar);
+        Check(!Material(bar) && [bar.backgroundColor isEqual:UIColor.systemBackgroundColor],
+              @"Moved bar kept the capsule or lost its saved background");
+        bar.frame=original;
+        NMInterfaceVisualAdapterRefresh(bar);
+        Check(Material(bar) && [Live(NMTabGlassID)[@"paused"] isEqual:@0],@"Returning bar did not recover");
+        bar.backgroundColor=UIColor.systemTealColor;
+        Set(NMTabGlassID,NO);
+    }];
+    [self add:@"release home glass without reverting a host repaint" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.homeBar) && [app.homeBar.backgroundColor isEqual:UIColor.systemTealColor] &&
+              [Saved() isEqual:app.trialSettings],@"Restoration overwrote a host edit or a separate preference");
+        Set(NMTabGlassID,YES);
+    }];
+    [self add:@"revoke live approval while glass remains requested" delay:0.25 check:^(NMVisualTestApp *app) {
+        NSDictionary *review=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        NSDictionary *row=[review[@"groups"][@"approved"] firstObject];
+        Check(Material(app.homeBar) && NMInterfaceCommitReviewDecision(row,review[@"records"][@"tab|NMHomeTabbarView"],
+              [review[@"generation"] unsignedIntegerValue],NO),@"Current home bar cannot be revoked");
+    }];
+    [self add:@"home cleanup leaves no overlay or fabricated samples" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.homeBar) && [app.homeBar.backgroundColor isEqual:UIColor.systemTealColor] &&
+              [Saved()[NMTabGlassID] boolValue] && [Saved()[@"experience.internal_ads"] boolValue] &&
+              [NMInterfaceComponentReviewSnapshot(NMTabGlassID)[@"homeCandidate"][@"rejected"] boolValue],
+              @"Revocation mutated saved feature switches or lost the rejection");
+        [app.homeBar removeFromSuperview];
+        Check(!NMHomeTabBarTicket() && !NMHomeTabBarAttachments().count && !NMInterfaceHierarchyLiveSamples().count,
+              @"Detached bar left evidence");
+        Set(NMTabGlassID,NO);
+        Set(@"experience.internal_ads",NO);
     }];
 }
 @end

@@ -107,7 +107,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *tabGlass=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMTabGlassID
             title:@"底栏玻璃"
-            featureDescription:@"在已确认的底栏按钮下方添加模糊背景。"
+            featureDescription:@"底栏使用液态玻璃，不支持时使用模糊背景。"
             preferenceKey:NMPreferenceInterfaceTabGlass
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -116,7 +116,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playbarGlass=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMPlaybarGlassID
             title:@"播放条玻璃"
-            featureDescription:@"为已确认的迷你播放条添加模糊背景。"
+            featureDescription:@"迷你播放条使用液态玻璃，不支持时使用模糊背景。"
             preferenceKey:NMPreferenceInterfacePlaybarGlass
             defaultEnabled:NO
             category:NMFeatureCategoryInterface

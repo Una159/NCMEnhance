@@ -41,7 +41,13 @@ void NMSettingsEntryOpen(UIViewController *host) {
         navigation.transitionCoordinator) return;
     if ([host isKindOfClass:NMEnhanceSettingsController.class]) return;
     if (navigation) {
-        if (navigation.topViewController != host) return;
+        if (navigation.topViewController != host) {
+            if (!NMSettingsIsTabHost(host)) return;
+            UIViewController *owner=host.parentViewController;
+            while (owner && owner!=navigation && owner!=navigation.topViewController)
+                owner=owner.parentViewController;
+            if (!owner || owner!=navigation.topViewController || owner.presentedViewController) return;
+        }
         // A gesture inside any plugin page must not open another plugin sheet.
         if ([navigation.viewControllers.firstObject isKindOfClass:NMEnhanceSettingsController.class]) return;
     }
@@ -139,6 +145,11 @@ void NMSettingsEntryAttach(UIViewController *host) {
     if ([objc_getAssociatedObject(host,NMEntryAttachInProgressKey) boolValue]) return;
     objc_setAssociatedObject(host,NMEntryAttachInProgressKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     @try {
+    if (NMSettingsIsTabHost(host)) {
+        if (objc_getAssociatedObject(host,NMFallbackItemKey)) NMSettingsEntryDetachFallback(host);
+        NMSettingsInlineAttach(host);
+        return;
+    }
     // Only settings hosts belong in the settings lifecycle stream.
     // Avoid collecting lifecycle diagnostics for every unrelated controller.
     NMSettingsHostAdapter *adapter = [NMSettingsHostAdapter adapterForHost:host];

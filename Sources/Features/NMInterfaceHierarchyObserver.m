@@ -12,6 +12,81 @@ static NSHashTable<UIView *> *settingsRoots;
 static NSHashTable<UIView *> *liveSamples;
 static NSObject *observationToken;
 
+// Only this concrete app class is eligible for single-instance review.
+// Do not retain the host, use a class-name substring, walk a window or
+// collect a general observation when the observer switch is off.
+static NSMapTable<UIView *,NSNumber *> *homeBars;
+static NSUInteger homeSerial;
+
+BOOL NMIsHomeTabBar(UIView *view) {
+    static Class homeClass;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ homeClass=NSClassFromString(@"NMHomeTabbarView"); });
+    return homeClass && object_getClass(view)==homeClass;
+}
+
+void NMHomeTabBarTrackAttachment(UIView *view) {
+    if (!NMIsHomeTabBar(view) || !NSThread.isMainThread) return;
+    if (!view.window || NMInterfaceHierarchyIsSettingsView(view)) {
+        [homeBars removeObjectForKey:view];
+        return;
+    }
+    if (!homeBars) homeBars=[NSMapTable mapTableWithKeyOptions:
+        NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
+        valueOptions:NSPointerFunctionsStrongMemory];
+    if (![homeBars objectForKey:view]) [homeBars setObject:@(++homeSerial) forKey:view];
+}
+
+NSArray<UIView *> *NMHomeTabBarAttachments(void) {
+    if (!NSThread.isMainThread) return @[];
+    return homeBars.keyEnumerator.allObjects ?: @[];
+}
+
+BOOL NMHomeTabBarFitsWindow(UIView *view) {
+    if (!NSThread.isMainThread || !NMIsHomeTabBar(view)) return NO;
+    UIWindow *window=view.window;
+    if (!window || !window.rootViewController || NMInterfaceHierarchyIsSettingsView(view)) return NO;
+    for (UIView *node=view; node; node=node.superview) {
+        if (node.hidden || node.alpha<=0.01) return NO;
+        if (node==window) break;
+    }
+    // A page sheet can transform the entire presenting view. Use its local
+    // coordinates for the bottom gap, then check actual screen intersection.
+    UIView *root=window.rootViewController.viewIfLoaded;
+    UIView *reference=root && [view isDescendantOfView:root] ? root : window;
+    CGRect frame=[view convertRect:view.bounds toView:reference];
+    CGRect bounds=reference.bounds;
+    CGFloat width=CGRectGetWidth(bounds), height=CGRectGetHeight(bounds);
+    CGFloat barHeight=CGRectGetHeight(frame);
+    if (!isfinite(width) || !isfinite(height) || width<200 || height<200 ||
+        !isfinite(barHeight) || barHeight<36 || barHeight>MIN(180,height*0.45)) return NO;
+    CGRect visible=CGRectIntersection(frame,bounds);
+    if (CGRectIsEmpty(visible) || CGRectGetWidth(visible)<width*0.60 ||
+        CGRectGetHeight(visible)<barHeight*0.75) return NO;
+    CGRect screen=[view convertRect:view.bounds toView:window];
+    CGRect clip=window.bounds;
+    for (UIView *parent=view.superview; parent && parent!=window; parent=parent.superview) {
+        if (parent.clipsToBounds)
+            clip=CGRectIntersection(clip,[parent convertRect:parent.bounds toView:window]);
+    }
+    CGRect shown=CGRectIntersection(clip,screen);
+    if (CGRectIsEmpty(shown) || CGRectGetWidth(shown)<CGRectGetWidth(window.bounds)*0.55 ||
+        CGRectGetHeight(shown)<CGRectGetHeight(screen)*0.75) return NO;
+    CGFloat gap=CGRectGetMaxY(bounds)-CGRectGetMaxY(frame);
+    return gap>=-2 && gap<=MAX(56,window.safeAreaInsets.bottom+24);
+}
+
+NSNumber *NMHomeTabBarTicket(void) {
+    if (!NSThread.isMainThread) return nil;
+    NSNumber *ticket=nil;
+    for (UIView *view in NMHomeTabBarAttachments()) {
+        if (!NMHomeTabBarFitsWindow(view)) continue;
+        if (ticket) return nil;
+        ticket=[homeBars objectForKey:view];
+    }
+    return ticket;
+}
+
 // Lock only the small, bounded metadata index. Never call UIKit, read
 // preferences or synchronously dispatch to the main queue under this lock.
 static NSMutableDictionary<NSString *,NSNumber *> *counts;
