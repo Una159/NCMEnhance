@@ -1,9 +1,83 @@
 #import "NMInterfaceComponentContract.h"
 #import "../Features/NMInterfaceHierarchyObserver.h"
 #import "NMInterfaceVerificationStore.h"
+#import "NMVisualSession.h"
+#import "NMFeatureStatus.h"
 #import <UIKit/UIKit.h>
-#import <objc/runtime.h>
-static NSString *NMRole(NSString *name){NSString *s=name.lowercaseString;if([s containsString:@"tab"])return @"tab";if([s containsString:@"navigation"])return @"navigation";if([s containsString:@"search"])return @"search";if([s containsString:@"playbar"])return @"playbar";if([s containsString:@"player"])return @"player";return @"unknown";}
-static NSArray *NMCandidates(void){NSDictionary *o=NMInterfaceHierarchySnapshot();NSDictionary *counts=o[@"counts"]?:@{};NSArray *samples=o[@"samples"]?:@[];NSMutableArray *out=[NSMutableArray array];for(NSString *name in samples){Class cls=NSClassFromString(name);if(!cls)continue;NSString *role=NMRole(name);if([role isEqualToString:@"unknown"])continue;BOOL view=[cls isSubclassOfClass:UIView.class];NSUInteger seen=[counts[name] unsignedIntegerValue];BOOL stable=view&&seen>=2;[out addObject:@{@"class":name,@"role":role,@"loaded":@YES,@"uiView":@(view),@"observations":@(seen),@"stableCandidate":@(stable),@"safeToObserve":@(view),@"safeToModify":@(stable&&NMInterfaceVerificationIsApproved(name,role))}];}return out;}
-NSArray<NSDictionary *> *NMInterfaceStableCandidates(void){NSMutableArray *r=[NSMutableArray array];for(NSDictionary *c in NMCandidates())if([c[@"stableCandidate"] boolValue])[r addObject:c];return r;}
-NSDictionary *NMInterfaceComponentContractSnapshot(void){NSArray *c=NMCandidates();NSMutableDictionary *roles=[NSMutableDictionary dictionary];for(NSDictionary *x in c){NSString *role=x[@"role"];NSMutableArray *a=roles[role]?:[NSMutableArray array];[a addObject:x[@"class"]];roles[role]=a;}NSArray *stable=NMInterfaceStableCandidates();return @{@"state":stable.count?@"candidate-ready":(c.count?@"observed":@"waiting"),@"roles":roles,@"candidates":c,@"stableCandidates":stable,@"modificationGate":@"explicit device verification required"};}
+
+// Build both lists from one immutable snapshot. Diagnostics may read it in
+// the background; no live view enumeration, KVC or preference reads per row.
+static NSDictionary *NMBuildComponentContract(NSDictionary *evidence, NSDictionary *records) {
+    NSDictionary *counts=evidence[@"counts"];
+    NSMutableArray *candidates=[NSMutableArray array];
+    NSMutableArray *stable=[NSMutableArray array];
+    NSMutableDictionary *roles=[NSMutableDictionary dictionary];
+    for (NSString *name in evidence[@"samples"]) {
+        NSString *role=NMVisualRoleForClassName(name);
+        if (!role) continue;
+        Class cls=NSClassFromString(name);
+        if (!cls) continue;
+        BOOL view=[cls isSubclassOfClass:UIView.class];
+        NSUInteger seen=[counts[name] unsignedIntegerValue];
+        BOOL ready=view && seen>=2;
+        BOOL verified=ready && NMVisualApprovalMatches(records[NMVisualRecordKey(name,role)],name,role);
+        NSDictionary *row=@{@"class":name,@"role":role,@"loaded":@YES,@"uiView":@(view),
+                            @"observations":@(seen),@"stableCandidate":@(ready),
+                            @"safeToObserve":@(view),@"safeToModify":@(verified)};
+        [candidates addObject:row];
+        if (ready) [stable addObject:row];
+        if (!roles[role]) roles[role]=[NSMutableArray array];
+        [roles[role] addObject:name];
+    }
+    return @{@"state":stable.count ? @"candidate-ready" : (candidates.count ? @"observed" : @"waiting"),
+             @"roles":[[NSDictionary alloc] initWithDictionary:roles copyItems:YES],
+             @"candidates":[candidates copy],@"stableCandidates":[stable copy],
+             @"revision":evidence[@"revision"],@"generation":evidence[@"generation"],
+             @"classLimit":evidence[@"classLimit"],@"limitReached":evidence[@"limitReached"],
+             @"modificationGate":@"explicit device verification required"};
+}
+
+NSDictionary *NMInterfaceComponentContractSnapshot(void) {
+    return NMBuildComponentContract(NMInterfaceHierarchySnapshot(),NMInterfaceVerificationSnapshot());
+}
+
+NSArray<NSDictionary *> *NMInterfaceStableCandidates(void) {
+    return NMInterfaceComponentContractSnapshot()[@"stableCandidates"];
+}
+
+NSDictionary *NMInterfaceComponentReviewSnapshot(NSString *effectIdentifier) {
+    NSDictionary *evidence=NMInterfaceHierarchySnapshot();
+    NSDictionary *records=NMInterfaceVerificationSnapshot();
+    NSDictionary *contract=NMBuildComponentContract(evidence,records);
+    NSDictionary *groups=NMVisualReviewGroupsForFeature(contract[@"candidates"],records,effectIdentifier);
+    return @{@"groups":groups,@"records":records,@"count":@([evidence[@"samples"] count]),
+             @"revision":evidence[@"revision"],@"generation":evidence[@"generation"],
+             @"classLimit":evidence[@"classLimit"],@"limitReached":evidence[@"limitReached"]};
+}
+
+BOOL NMInterfaceCommitReviewDecision(NSDictionary *row, NSDictionary *expectedRecord,
+                                     NSUInteger generation, BOOL approve) {
+    if (!NSThread.isMainThread || ![row isKindOfClass:NSDictionary.class]) return NO;
+    NSString *name=row[@"class"], *role=NMVisualRoleForClassName(name);
+    if (!role || ![role isEqual:row[@"role"]]) return NO;
+    NSDictionary *current=NMInterfaceVerificationSnapshot()[NMVisualRecordKey(name,role)];
+    // Comparing the whole saved entry also catches a revoke/approve cycle
+    // that ended at the same boolean while an action sheet was presented.
+    if (current!=expectedRecord && ![current isEqual:expectedRecord]) return NO;
+    BOOL wasApproved=NMVisualApprovalMatches(current,name,role);
+    if (![row[@"approved"] isEqual:@(wasApproved)]) return NO;
+    if (wasApproved) {
+        if (approve) return NO;
+    } else {
+        NSNumber *shown=row[@"observations"];
+        if (![shown isKindOfClass:NSNumber.class] || shown.integerValue<2) return NO;
+        NSDictionary *evidence=NMInterfaceHierarchySnapshot();
+        if ([evidence[@"generation"] unsignedIntegerValue]!=generation ||
+            [evidence[@"counts"][name] unsignedIntegerValue]<2 ||
+            ![NSClassFromString(name) isSubclassOfClass:UIView.class]) return NO;
+    }
+    NMInterfaceVerificationRecord(name,role,approve,
+        approve ? @"approved from on-device candidate inspector" :
+        (wasApproved ? @"revoked from on-device candidate inspector" : @"rejected from on-device candidate inspector"));
+    return YES;
+}

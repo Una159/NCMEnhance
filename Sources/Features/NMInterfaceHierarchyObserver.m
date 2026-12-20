@@ -5,18 +5,41 @@
 
 static const void *NMHierarchyObservedKey=&NMHierarchyObservedKey;
 static const NSUInteger NMObservationLimit=120;
-static dispatch_queue_t observationQueue;
-static NSMutableDictionary *counts;
-static NSMutableOrderedSet *samples;
-static NSHashTable<UIView *> *liveSamples;
 
-static void NMEnsure(void) {
+// Weak references, used only on the main thread. These sets are independent:
+// clearing a sample cannot make the plugin's own controls eligible.
+static NSHashTable<UIView *> *settingsRoots;
+static NSHashTable<UIView *> *liveSamples;
+static NSObject *observationToken;
+
+// Lock only the small, bounded metadata index. Never call UIKit, read
+// preferences or synchronously dispatch to the main queue under this lock.
+static NSMutableDictionary<NSString *,NSNumber *> *counts;
+static NSMutableArray<NSString *> *samples;
+static NSUInteger revision;
+static NSUInteger generation=1;
+
+static void NMEnsureIndex(void) {
     static dispatch_once_t once;
     dispatch_once(&once,^{
-        observationQueue=dispatch_queue_create("com.una159.ncmenhance.interface-observer",DISPATCH_QUEUE_SERIAL);
         counts=[NSMutableDictionary dictionary];
-        samples=[NSMutableOrderedSet orderedSet];
+        samples=[NSMutableArray array];
+        observationToken=[NSObject new];
     });
+}
+
+void NMInterfaceHierarchyMarkSettingsRoot(UIView *root) {
+    if (!root || !NSThread.isMainThread) return;
+    if (!settingsRoots) settingsRoots=NMVisualWeakIndex();
+    [settingsRoots addObject:root];
+}
+
+BOOL NMInterfaceHierarchyIsSettingsView(UIView *view) {
+    if (!view || !NSThread.isMainThread) return NO;
+    for (UIView *root in settingsRoots) {
+        if (view==root || [view isDescendantOfView:root]) return YES;
+    }
+    return NO;
 }
 
 void NMInterfaceHierarchyObserveView(UIView *view) {
@@ -27,36 +50,53 @@ void NMInterfaceHierarchyObserveView(UIView *view) {
     }
     if (!NMPreferenceBool(NMPreferenceInterfaceHierarchyObserver,NO)) return;
     NSString *name=NSStringFromClass(view.class);
-    NSString *lower=name.lowercaseString;
-    if (!([lower containsString:@"tab"] || [lower containsString:@"navigation"] ||
-          [lower containsString:@"search"] || [lower containsString:@"player"] ||
-          [lower containsString:@"playbar"])) return;
+    if (!NMVisualRoleForClassName(name) || NMInterfaceHierarchyIsSettingsView(view)) return;
 
-    // Re-attachment can make a previously counted view available again.
-    // Observation still counts distinct instances, not layout/attachment calls.
-    if (NMVisualRoleForClassName(name)) {
-        if (!liveSamples) liveSamples=NMVisualWeakIndex();
-        NMVisualRemember(liveSamples,view,NMObservationLimit);
+    NMEnsureIndex();
+    // A token survives a detach without retaining the view. A fresh round
+    // replaces the token, so the next attachment can be counted once again.
+    if (objc_getAssociatedObject(view,NMHierarchyObservedKey)!=observationToken) {
+        @synchronized (counts) {
+            if (!NMVisualRecordObservation(counts,samples,name,NMObservationLimit)) return;
+            revision++;
+        }
+        objc_setAssociatedObject(view,NMHierarchyObservedKey,observationToken,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (objc_getAssociatedObject(view,NMHierarchyObservedKey)) return;
-    objc_setAssociatedObject(view,NMHierarchyObservedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NMEnsure();
-    dispatch_async(observationQueue,^{
-        counts[name]=@([counts[name] unsignedIntegerValue]+1);
-        if (samples.count<NMObservationLimit) [samples addObject:name];
-    });
+    // Re-attaching an existing sample may make it available for an approval
+    // refresh, but must never be enough to meet the two-instance threshold.
+    if (!liveSamples) liveSamples=NMVisualWeakIndex();
+    NMVisualRemember(liveSamples,view,NMObservationLimit);
 }
 
 NSArray<UIView *> *NMInterfaceHierarchyLiveSamples(void) {
     if (!NSThread.isMainThread) return @[];
-    return liveSamples.allObjects ?: @[];
+    NSMutableArray *attached=[NSMutableArray array];
+    for (UIView *view in liveSamples.allObjects) {
+        if (view.window && !NMInterfaceHierarchyIsSettingsView(view)) [attached addObject:view];
+    }
+    return [attached copy];
 }
 
 NSDictionary *NMInterfaceHierarchySnapshot(void) {
-    NMEnsure();
-    __block NSDictionary *result;
-    dispatch_sync(observationQueue,^{
-        result=@{@"counts":[counts copy],@"samples":samples.array ?: @[]};
-    });
-    return result;
+    NMEnsureIndex();
+    @synchronized (counts) {
+        return @{@"counts":[counts copy],@"samples":[samples copy],
+                 @"revision":@(revision),@"generation":@(generation),
+                 @"classLimit":@(NMObservationLimit),@"limitReached":@(counts.count>=NMObservationLimit)};
+    }
+}
+
+BOOL NMInterfaceHierarchyClearObservations(NSUInteger expectedRevision) {
+    if (!NSThread.isMainThread) return NO;
+    NMEnsureIndex();
+    @synchronized (counts) {
+        if (revision!=expectedRevision || !counts.count) return NO;
+        [counts removeAllObjects];
+        [samples removeAllObjects];
+        generation++;
+        revision++;
+    }
+    observationToken=[NSObject new];
+    [liveSamples removeAllObjects];
+    return YES;
 }

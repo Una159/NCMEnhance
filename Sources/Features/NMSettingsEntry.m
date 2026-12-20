@@ -1,4 +1,5 @@
 #import "NMSettingsEntry.h"
+#import "NMInterfaceHierarchyObserver.h"
 #import "NMSettingsHostAdapter.h"
 #import "NMNativeSettingsBridge.h"
 #import "../Settings/NMEnhanceSettingsController.h"
@@ -61,6 +62,9 @@ void NMSettingsEntryOpen(UIViewController *host) {
                                                     target:closeTarget
                                                     action:@selector(close:)];
     objc_setAssociatedObject(controller,NMFallbackTargetKey,closeTarget,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    // Mark just this sheet before any of its navigation or search views attach.
+    // The host's own settings controller and window remain outside the boundary.
+    NMInterfaceHierarchyMarkSettingsRoot(wrapper.view);
     [host presentViewController:wrapper animated:YES completion:nil];
 }
 

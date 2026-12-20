@@ -84,6 +84,102 @@ static void CheckVerificationIndex(void) {
     Check([[[groups[@"approved"] firstObject] objectForKey:@"observations"] isEqual:@3],@"saved and observed rows merged");
 }
 
+static NSDictionary *ReviewSample(NSString *name, NSUInteger count) {
+    return @{@"class":name,@"role":NMVisualRoleForClassName(name) ?: @"tab",
+             @"observations":@(count),@"uiView":@YES,@"stableCandidate":@(count>=2)};
+}
+
+static NSSet *ReviewClasses(NSDictionary *groups, NSString *key) {
+    NSMutableSet *classes=[NSMutableSet set];
+    for (NSDictionary *row in groups[key]) [classes addObject:row[@"class"]];
+    Check(classes.count==[groups[key] count],@"One row per class");
+    return classes;
+}
+
+static void CheckScopedReview(void) {
+    NSArray *names=@[@"FixtureTabBar",@"FixturePlayBar",@"FixturePlayer",
+                     @"FixturePlayback",@"FixtureNavigation",@"FixtureSearch"];
+    NSDictionary *byEffect=@{
+        NMTabGlassID:@[names[0]], NMTabShadowID:@[names[0]],
+        NMPlaybarGlassID:@[names[1]], NMPlaybarShadowID:@[names[1]],
+        @"interface.player_softening":@[names[2],names[3]],
+        @"interface.verified_visual_adapter":names
+    };
+    Check(byEffect.count==NMVisualFeatureBits().count,@"Every effect has an explicit review expectation");
+    NSMutableArray *single=[NSMutableArray array], *stable=[NSMutableArray array];
+    NSMutableDictionary *records=[NSMutableDictionary dictionary];
+    for (NSString *name in names) {
+        NSString *role=NMVisualRoleForClassName(name);
+        NSDictionary *one=ReviewSample(name,1);
+        [single addObjectsFromArray:@[one,one]];
+        [stable addObjectsFromArray:@[one,ReviewSample(name,3),ReviewSample(name,2),one]];
+        records[NMVisualRecordKey(name,role)]=@{@"class":name,@"role":role,@"approved":@YES};
+    }
+    for (NSString *effect in byEffect) {
+        NSSet *expected=[NSSet setWithArray:byEffect[effect]];
+        NSDictionary *groups=NMVisualReviewGroupsForFeature(single,@{},effect);
+        Check([ReviewClasses(groups,@"collecting") isEqual:expected] && ![groups[@"pending"] count],
+              @"Two copies of one observation never become actionable");
+        groups=NMVisualReviewGroupsForFeature(stable,@{},effect);
+        Check([ReviewClasses(groups,@"pending") isEqual:expected] && ![groups[@"collecting"] count],
+              @"Only supported stable surfaces can be offered");
+        for (NSDictionary *row in groups[@"pending"])
+            Check([row[@"observations"] isEqual:@3],@"Snapshot order cannot inflate or replace the strongest evidence");
+        groups=NMVisualReviewGroupsForFeature(single,records,effect);
+        Check([ReviewClasses(groups,@"approved") isEqual:expected] && ![groups[@"pending"] count] &&
+              ![groups[@"collecting"] count],@"Approved candidate can never appear twice");
+        for (NSDictionary *row in groups[@"approved"])
+            Check([row[@"observations"] isEqual:@1],@"Saved record shows one real observation without synthesizing stability");
+        groups=NMVisualReviewGroupsForFeature(@[],records,effect);
+        Check([ReviewClasses(groups,@"approved") isEqual:expected],@"Scope also applies to inactive approvals");
+    }
+    for (NSString *effect in @[@"",@"interface.glass_surface",@"invalid",@"interface.runtime_observer"]) {
+        NSDictionary *groups=NMVisualReviewGroupsForFeature(stable,records,effect);
+        Check(![groups[@"approved"] count] && ![groups[@"pending"] count] && ![groups[@"collecting"] count],
+              @"Unknown or inactive feature IDs do not broaden scope");
+        groups=NMVisualReviewGroupsForFeature(single,@{},effect);
+        Check(![groups[@"collecting"] count],@"Unknown ID must not leak incomplete evidence");
+    }
+    NSArray *invalid=@[
+        NSNull.null, @42, @{}, ReviewSample(@"UITableView",2), ReviewSample(@"StableCell",1),
+        ReviewSample(@"TabIndicator",5), ReviewSample(@"FixturePlayback",0),
+        @{@"class":@"SearchBar",@"role":@"search",@"uiView":@YES,@"stableCandidate":@YES,@"observations":@1},
+        @{@"class":@"SearchBar",@"role":@"search",@"uiView":@YES,@"stableCandidate":@NO,@"observations":@2},
+        @{@"class":@"SearchBar",@"role":@"search",@"uiView":@YES,@"stableCandidate":@NO,@"observations":@"1"},
+        @{@"class":@"SearchBar",@"role":@"search",@"uiView":@YES,@"stableCandidate":@YES,@"observations":@2.5},
+        @{@"class":@"SearchBar",@"role":@"search",@"uiView":@YES,@"stableCandidate":@NO,@"observations":@(-1)},
+        @{@"class":@"FixturePlayBar",@"role":@"tab",@"uiView":@YES,@"stableCandidate":@NO,@"observations":@1},
+        @{@"class":@"FooTabBar",@"role":@"tab",@"uiView":@NO,@"stableCandidate":@NO,@"observations":@1}
+    ];
+    NSDictionary *groups=NMVisualReviewGroups(invalid,(id)NSNull.null);
+    Check(![groups[@"approved"] count] && ![groups[@"pending"] count] && ![groups[@"collecting"] count],
+          @"Malformed observations must not even appear as collecting");
+    Check([NMVisualReviewGroups(stable,records) isEqual:NMVisualReviewGroupsForFeature(stable,records,nil)],
+          @"The original unfiltered entry point is preserved");
+    NSLog(@"Component review passed: 6 effect scopes, deduplication and malformed observations");
+}
+
+static void CheckObservationLimit(void) {
+    NSMutableArray *order=[NSMutableArray array];
+    NSMutableDictionary *counts=[NSMutableDictionary dictionary];
+    Check(!NMVisualRecordObservation(counts,order,@"NoSpaceTabBar",0),@"Zero capacity is fail closed");
+    for (NSUInteger n=0;n<120;n++) {
+        NSString *name=[NSString stringWithFormat:@"Sample%luTabBar",(unsigned long)n];
+        Check(NMVisualRecordObservation(counts,order,name,120),@"First observation should fit");
+        Check([order[n] isEqual:name] && [counts[name] isEqual:@1],@"First-seen order and count match");
+    }
+    for (NSUInteger n=120;n<1000;n++) {
+        NSString *name=[NSString stringWithFormat:@"Sample%luTabBar",(unsigned long)n];
+        Check(!NMVisualRecordObservation(counts,order,name,120),@"Extra classes must not create unlisted counts");
+    }
+    Check(counts.count==120 && order.count==120,@"Both indexes have the same bound");
+    for (NSString *name in [order copy]) {
+        Check(NMVisualRecordObservation(counts,order,name,120) && [counts[name] isEqual:@2],
+              @"A known class can reach stability at capacity");
+    }
+    Check(order.count==120 && counts.count==120,@"Existing keys consume no new capacity");
+}
+
 static void CheckVisualIndices(void) {
     NSHashTable *active=NMVisualWeakIndex(), *idle=NMVisualWeakIndex();
     NSMutableString *a=[@"equal" mutableCopy], *b=[@"equal" mutableCopy];
@@ -239,6 +335,8 @@ int main(void) {
         Check(!NMFeatureRequiresComponentApproval(@"interface.navigation_diagnostics"),@"diagnostics is not an effect");
         CheckVisualScope();
         CheckVerificationIndex();
+        CheckScopedReview();
+        CheckObservationLimit();
         CheckVisualIndices();
         CheckVisualTransitions();
         CheckOwnershipLoss();

@@ -89,22 +89,36 @@ NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifier, BOOL enabled,
     return [NSString stringWithFormat:@"%@ · %@",prefix,detail];
 }
 
-NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroups(
-    NSArray<NSDictionary *> *candidates, NSDictionary *records) {
+static BOOL NMReviewIncludesRole(NSString *role, NSString *identifier) {
+    if (!role) return NO;
+    if (!identifier) return YES;
+    return (NMVisualScope(role) & NMVisualFeatureBits()[identifier].unsignedIntegerValue)!=0;
+}
+
+NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroupsForFeature(
+    NSArray<NSDictionary *> *candidates, NSDictionary *records, NSString *identifier) {
+    if (![records isKindOfClass:NSDictionary.class]) records=@{};
     NSDictionary *approved=NMVisualApprovedRoles(records);
-    NSMutableDictionary *seen=[NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *,NSNumber *> *seen=[NSMutableDictionary dictionary];
     for (NSDictionary *item in candidates) {
         if (![item isKindOfClass:NSDictionary.class]) continue;
         NSString *name=item[@"class"];
         NSString *role=NMVisualRoleForClassName(name);
-        if (!role || ![role isEqual:item[@"role"]] ||
-            ![item[@"stableCandidate"] isEqual:@YES] || ![item[@"uiView"] isEqual:@YES]) continue;
+        if (!NMReviewIncludesRole(role,identifier) || ![role isEqual:item[@"role"]] ||
+            ![item[@"uiView"] isEqual:@YES]) continue;
         NSNumber *count=item[@"observations"];
-        if (![count isKindOfClass:NSNumber.class] || count.integerValue<2) continue;
-        seen[name]=count;
+        if (![count isKindOfClass:NSNumber.class] || count.integerValue<1 ||
+            ![count isEqualToNumber:@(count.integerValue)]) continue;
+        BOOL stable=count.integerValue>=2;
+        if (![item[@"stableCandidate"] isEqual:@(stable)]) continue;
+        // Repeated entries are snapshots, not additional instances.
+        if (count.unsignedIntegerValue>seen[name].unsignedIntegerValue) seen[name]=count;
     }
+
     NSMutableArray *saved=[NSMutableArray array], *pending=[NSMutableArray array];
+    NSMutableArray *collecting=[NSMutableArray array];
     for (NSString *name in [approved.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        if (!NMReviewIncludesRole(approved[name],identifier)) continue;
         [saved addObject:@{@"class":name,@"role":approved[name],@"observations":seen[name] ?: @0,
                            @"approved":@YES,@"rejected":@NO}];
     }
@@ -114,8 +128,14 @@ NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroups(
         NSDictionary *entry=records[NMVisualRecordKey(name,role)];
         BOOL rejected=[entry isKindOfClass:NSDictionary.class] && [entry[@"class"] isEqual:name] &&
                       [entry[@"role"] isEqual:role] && [entry[@"approved"] isEqual:@NO];
-        [pending addObject:@{@"class":name,@"role":role,@"observations":seen[name],
-                             @"approved":@NO,@"rejected":@(rejected)}];
+        NSMutableArray *destination=seen[name].unsignedIntegerValue>=2 ? pending : collecting;
+        [destination addObject:@{@"class":name,@"role":role,@"observations":seen[name],
+                                 @"approved":@NO,@"rejected":@(rejected)}];
     }
-    return @{@"approved":[saved copy],@"pending":[pending copy]};
+    return @{@"approved":[saved copy],@"pending":[pending copy],@"collecting":[collecting copy]};
+}
+
+NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroups(
+    NSArray<NSDictionary *> *candidates, NSDictionary *records) {
+    return NMVisualReviewGroupsForFeature(candidates,records,nil);
 }

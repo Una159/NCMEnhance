@@ -24,6 +24,7 @@ NAME = "NMVisualTests"
 SCREENS = (
     "home-light.png", "interface-light.png", "interface-dark.png", "interface-status.png",
     "interface-large.png", "diagnostics-light.png", "preview-options.png", "review-results.png",
+    "components-scoped.png", "components.png",
 )
 
 
@@ -91,6 +92,11 @@ def production_sources():
         "Sources/Settings/NMVisualPreviewViewController.m",
         "Sources/Core/NMFeatureRegistry.m",
         "Sources/Core/NMVisualReview.m",
+        "Sources/Core/NMInterfaceComponentContract.m",
+        "Sources/Core/NMInterfaceVerificationStore.m",
+        "Sources/Features/NMInterfaceHierarchyObserver.m",
+        "Sources/Features/NMSettingsEntry.m",
+        "Sources/Settings/NMInterfaceVerificationViewController.m",
         "Sources/Settings/NMVisualReviewViewController.m",
     }
     if not required.issubset(paths) or len(paths) != len(set(paths)):
@@ -203,6 +209,21 @@ def validate_result(result):
         "accessibility size preserves switch layout and scrolling",
         "search dismissed before one matching navigation",
         "plugin navigation preserves all switches and approvals",
+        "prepare a fresh component observation round",
+        "present plugin via the normal settings entry",
+        "open preview in isolated settings sheet",
+        "select tab glass with no saved approval",
+        "scoped verification opens with observation still off",
+        "settings subtree excluded from sampling and material placement",
+        "collect distinct instances without table false positives",
+        "single tab sample stays read only in filtered view",
+        "stable component requires explicit confirmation sheet",
+        "review sheet cannot silently approve or start preview",
+        "open full component list including unrelated roles",
+        "full review groups and explicit observation reset",
+        "reset prompt is non-destructive until confirmed",
+        "stale observation generation and stale saved decisions rejected",
+        "saved component remains revocable after reset and opt out",
     }
     if not result.get("checks") or not required.issubset(stages) or len(set(stages)) != len(stages):
         raise RuntimeError(f"Incomplete or repeated UIKit stages, missing: {sorted(required - set(stages))}")

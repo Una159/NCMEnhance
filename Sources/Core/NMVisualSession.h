@@ -1,8 +1,8 @@
 #pragma once
 #import "NMVisualPolicy.h"
 
-// Use exactly the adapter's existing role rules. The observation list is
-// broader (e.g. "table" contains "tab") and cannot authorize a visual effect.
+// Observation, verification and the adapter share this exact classifier.
+// A role is a hint, never a grant. "table" alone is not evidence for a tab bar.
 static inline NSString *NMVisualRoleForClassName(NSString *name) {
     if (![name isKindOfClass:NSString.class]) return nil;
     NSString *value=name.lowercaseString;
@@ -13,6 +13,21 @@ static inline NSString *NMVisualRoleForClassName(NSString *name) {
     if ([value containsString:@"player"]) return @"player";
     if ([value containsString:@"playback"]) return @"playback";
     return nil;
+}
+
+// Only the first sighting of a class consumes a slot. At capacity the same
+// class must still be able to reach two instances and become reviewable.
+// The caller serializes writes and handles pointer identity and role checks.
+static inline BOOL NMVisualRecordObservation(NSMutableDictionary<NSString *,NSNumber *> *counts,
+                                             NSMutableArray<NSString *> *order,
+                                             NSString *name, NSUInteger limit) {
+    NSNumber *previous=counts[name];
+    if (!previous) {
+        if (counts.count>=limit) return NO;
+        [order addObject:name];
+    }
+    counts[name]=@(previous.unsignedIntegerValue+1);
+    return YES;
 }
 
 static inline NSString *NMVisualRecordKey(NSString *name, NSString *role) {

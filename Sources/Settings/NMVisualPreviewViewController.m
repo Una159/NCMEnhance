@@ -177,7 +177,7 @@
         (selectable ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone);
     cell.accessibilityTraits=selectable ? UIAccessibilityTraitButton :
         (selected ? UIAccessibilityTraitSelected : UIAccessibilityTraitNotEnabled);
-    cell.accessibilityHint=selectable ? (approved ? @"确认后开始预览" : @"查看组件验证步骤") : nil;
+    cell.accessibilityHint=selectable ? (approved ? @"确认后开始预览" : @"查看此效果的适用组件") : nil;
     return cell;
 }
 
@@ -198,22 +198,12 @@
     if (!NMInterfaceVisualPreviewStop([self.preview[@"generation"] unsignedIntegerValue])) [self readState];
 }
 
-- (void)showVerificationInstructions {
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"需先确认组件"
-        message:@"在「界面功能」开启「主界面组件观察」，访问目标页面，再到「主界面组件验证」核对稳定候选。预览不会替你确认。"
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    __weak typeof(self) weakSelf=self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"查看组件验证" style:UIAlertActionStyleDefault
-        handler:^(__unused UIAlertAction *action) {
-            typeof(self) strongSelf=weakSelf;
-            UINavigationController *nav=strongSelf.navigationController;
-            if (!nav || nav.topViewController!=strongSelf || nav.transitionCoordinator) return;
-            NMInterfaceVerificationViewController *controller=[[NMInterfaceVerificationViewController alloc]
-                initWithStyle:UITableViewStyleInsetGrouped];
-            [nav pushViewController:controller animated:YES];
-        }]];
-    [self presentViewController:alert animated:YES completion:nil];
+- (void)showVerificationForEffect:(NSString *)identifier {
+    UINavigationController *nav=self.navigationController;
+    if (!nav || nav.topViewController!=self || nav.transitionCoordinator || self.presentedViewController) return;
+    NMInterfaceVerificationViewController *controller=[[NMInterfaceVerificationViewController alloc]
+        initForEffectIdentifier:identifier];
+    [nav pushViewController:controller animated:YES];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
@@ -229,7 +219,7 @@
     NMFeatureDescriptor *feature=self.features[path.row];
     if (feature.availability!=NMFeatureAvailabilityReady) return;
     if (![self.metrics[feature.identifier][@"approvedClasses"] unsignedIntegerValue]) {
-        [self showVerificationInstructions];
+        [self showVerificationForEffect:feature.identifier];
         return;
     }
     NSUInteger generation=[self.review[@"generation"] unsignedIntegerValue];

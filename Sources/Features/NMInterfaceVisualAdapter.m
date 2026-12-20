@@ -400,6 +400,13 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         [standbyViews removeObject:view];
         return;
     }
+    // A plugin-owned sheet can contain exactly the same UIKit classes as
+    // approved surfaces. Never place them in standby or style them here.
+    if (NMInterfaceHierarchyIsSettingsView(view)) {
+        if (state) NMInterfaceVisualAdapterRestore(view);
+        else [standbyViews removeObject:view];
+        return;
+    }
     if (preview.running) NMExpirePreviewIfNeeded();
     NSUInteger epoch=layoutEpoch;
     policyChecks++;

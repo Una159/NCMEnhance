@@ -17,3 +17,7 @@ FOUNDATION_EXPORT NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifi
 // Only stable, role-compatible observations are offered for a new approval.
 FOUNDATION_EXPORT NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroups(
     NSArray<NSDictionary *> *candidates, NSDictionary *records);
+// A single instance appears in "collecting", never "pending". An unknown
+// effect identifier yields no results; only nil requests the unfiltered list.
+FOUNDATION_EXPORT NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroupsForFeature(
+    NSArray<NSDictionary *> *candidates, NSDictionary *records, NSString *identifier);
