@@ -17,7 +17,7 @@ static NMSettingsHomeItem *NMHomeItem(NSString *title,NSString *symbol,NSString 
     return item;
 }
 NSArray<NSString *> *NMSettingsHomeSectionTitles(void) {
-    return @[@"功能设置",@"高级功能",@"配置管理"];
+    return @[@"功能设置",@"诊断工具",@"配置管理"];
 }
 NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void) {
     static NSArray *sections; static dispatch_once_t once;
@@ -25,9 +25,9 @@ NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void) {
         sections=@[
           @[NMHomeItem(@"体验功能",@"sparkles",@"",NMSettingsHomeActionExperience),
             NMHomeItem(@"界面功能",@"rectangle.3.group",@"",NMSettingsHomeActionInterface)],
-          @[NMHomeItem(@"运行诊断",@"stethoscope",@"运行状态与诊断工具",NMSettingsHomeActionDiagnostics)],
-          @[NMHomeItem(@"导出插件配置",@"square.and.arrow.up",@"备份插件功能开关",NMSettingsHomeActionExport),
-            NMHomeItem(@"导入插件配置",@"square.and.arrow.down",@"从备份恢复功能开关",NMSettingsHomeActionImport),
+          @[NMHomeItem(@"运行诊断",@"stethoscope",@"查看耗时、组件状态与事件记录",NMSettingsHomeActionDiagnostics)],
+          @[NMHomeItem(@"导出插件配置",@"square.and.arrow.up",@"只备份功能开关，不含诊断日志",NMSettingsHomeActionExport),
+            NMHomeItem(@"导入插件配置",@"square.and.arrow.down",@"预览差异后再恢复",NMSettingsHomeActionImport),
             NMHomeItem(@"恢复默认开关",@"arrow.counterclockwise",@"将插件功能开关恢复初始状态",NMSettingsHomeActionReset),
             NMHomeItem(@"撤销上次配置更改",@"arrow.uturn.backward",@"撤销本次运行中最近一次批量开关更改",NMSettingsHomeActionUndo)]
         ];

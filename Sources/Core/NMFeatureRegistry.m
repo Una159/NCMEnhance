@@ -80,7 +80,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *appearance=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.adaptive_settings"
             title:@"自适应设置外观"
-            featureDescription:@"设置页跟随网易云与系统深浅色，并优化原生信息层级。"
+            featureDescription:@"使用更大的说明文字和分隔边距，跟随系统深浅色。"
             preferenceKey:NMPreferenceAdaptiveSettingsAppearance
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -89,7 +89,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *observer=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.runtime_observer"
             title:@"主界面组件观察"
-            featureDescription:@"只观察网易云已加载的导航、标签、搜索与播放组件，不修改布局；用于建立版本适配基线。"
+            featureDescription:@"识别已加载的界面组件，不改动布局。"
             preferenceKey:NMPreferenceInterfaceHierarchyObserver
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -98,7 +98,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *visual=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.verified_visual_adapter"
             title:@"主界面圆角优化"
-            featureDescription:@"只调整已确认组件的圆角，关闭后还原原有样式。"
+            featureDescription:@"调整已确认组件的圆角，关闭后还原。"
             preferenceKey:NMPreferenceInterfaceVerifiedVisualAdapter
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -107,7 +107,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *tabGlass=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMTabGlassID
             title:@"底栏玻璃"
-            featureDescription:@"玻璃仅用于已确认的底栏，不影响播放条或其他页面。"
+            featureDescription:@"在已确认的底栏按钮下方添加模糊背景。"
             preferenceKey:NMPreferenceInterfaceTabGlass
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -116,7 +116,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playbarGlass=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMPlaybarGlassID
             title:@"播放条玻璃"
-            featureDescription:@"玻璃仅用于已确认的迷你播放条，不影响底栏或完整播放页。"
+            featureDescription:@"为已确认的迷你播放条添加模糊背景。"
             preferenceKey:NMPreferenceInterfacePlaybarGlass
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -125,7 +125,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *tabShadow=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMTabShadowID
             title:@"底栏悬浮阴影"
-            featureDescription:@"仅为已确认的底栏添加阴影，不会开启玻璃。"
+            featureDescription:@"在已确认的底栏下方添加阴影。"
             preferenceKey:NMPreferenceInterfaceTabShadow
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -134,7 +134,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playbarShadow=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMPlaybarShadowID
             title:@"播放条悬浮阴影"
-            featureDescription:@"仅为已确认的迷你播放条添加阴影，不会开启玻璃。"
+            featureDescription:@"在已确认的迷你播放条下方添加阴影。"
             preferenceKey:NMPreferenceInterfacePlaybarShadow
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -143,7 +143,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playerSoftening=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.player_softening"
             title:@"播放页背景柔化"
-            featureDescription:@"仅柔化已确认的播放页背景，不影响迷你播放条。"
+            featureDescription:@"柔化已确认的播放页背景。"
             preferenceKey:NMPreferenceInterfacePlayerSoftening
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -152,7 +152,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *navigationDiagnostics=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.navigation_diagnostics"
             title:@"导航组件诊断"
-            featureDescription:@"记录网易云导航与标签容器的真实 Runtime 组件，仅观察，不修改宿主行为。"
+            featureDescription:@"记录导航与标签容器，不修改页面。"
             preferenceKey:NMPreferenceHostNavigationDiagnostics
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -161,7 +161,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playbackDiagnostics=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.playback_diagnostics"
             title:@"播放界面诊断"
-            featureDescription:@"观察播放条与播放器相关 Runtime 组件，为后续原生界面增强建立真机证据。"
+            featureDescription:@"记录播放条与播放器的组件信息。"
             preferenceKey:NMPreferencePlaybackSurfaceDiagnostics
             defaultEnabled:NO
             category:NMFeatureCategoryInterface

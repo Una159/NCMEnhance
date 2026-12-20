@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "../Sources/Settings/NMSettingsDataSource.h"
+#import "../Sources/Core/NMVisualPolicy.h"
 #include <stdlib.h>
 
 @implementation NMFeatureDescriptor
@@ -16,8 +17,10 @@
 @end
 static NSUInteger registryReads;
 static NSUInteger preferenceReads;
+static NSArray<NMFeatureDescriptor *> *testRegistry;
 NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
     registryReads++;
+    if (testRegistry) return testRegistry;
     static NSArray *features; static dispatch_once_t once;
     dispatch_once(&once,^{
         features=@[
@@ -42,6 +45,18 @@ static NSIndexPath *Path(NSUInteger section,NSUInteger row) {
     NSUInteger indexes[2]={section,row};
     return [NSIndexPath indexPathWithIndexes:indexes length:2];
 }
+static NSArray<NMSettingsItem *> *VisibleItems(NMSettingsDataSource *source) {
+    NSMutableArray *rows=[NSMutableArray array];
+    for (NMSettingsSection *section in source.sections) [rows addObjectsFromArray:section.items];
+    return rows;
+}
+
+static NSUInteger CountAction(NMSettingsDataSource *source,NMSettingsItemKind kind) {
+    NSUInteger count=0;
+    for (NMSettingsItem *row in VisibleItems(source)) if (row.kind==kind) count++;
+    return count;
+}
+
 static void CheckGlobalIndex(void) {
     NSUInteger before=registryReads;
     NMSettingsDataSource *global=[NMSettingsDataSource globalSearchDataSource];
@@ -87,15 +102,15 @@ static void CheckGlobalIndex(void) {
     Check([global updateQuery:@"关于" featureFilter:NMSettingsFeatureFilterAll],@"about section searchable");
     Check(global.sections.count==1 && [global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindAbout,@"about appears once");
     Check([global updateQuery:@"导出" featureFilter:NMSettingsFeatureFilterAll],@"search export actions");
-    Check([global sectionAtIndex:0].items.count==4,@"four exports in the catalog");
+    Check(global.sections.count==2 && VisibleItems(global).count==4,@"three diagnostic exports and one configuration export");
     Check(registryReads==before+1,@"typing does not rebuild the index");
     NMSettingsDataSource *second=[NMSettingsDataSource globalSearchDataSource];
     [second applySearchQuery:@"玻璃"];
-    Check([global.query isEqual:@"导出"] && [global sectionAtIndex:0].items.count==4,@"independent controller state");
+    Check([global.query isEqual:@"导出"] && VisibleItems(global).count==4,@"independent controller state");
     [global applyFeatureCategory:NMFeatureCategoryInterface];
     Check(!global.sections.count,@"returning to a category keeps the query but not global actions");
     [global applySearchQuery:@""];
-    Check(global.sections.count==2,@"single-category index restored");
+    Check(global.sections.count==3,@"single-category tools, appearance and about restored");
     Check([global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindVisualPreview,@"preview precedes saved interface switches");
 }
 
@@ -103,7 +118,7 @@ static void CheckCombinedFilter(void) {
     NSUInteger before=registryReads;
     NMSettingsDataSource *category=[[NMSettingsDataSource alloc] initWithFeatureCategory:NMFeatureCategoryDiagnostics];
     Check(registryReads==before+1,@"direct category construction");
-    Check(category.sections.count==2 && [[category sectionAtIndex:0].identifier isEqual:@"engineering"],
+    Check(category.sections.count==5 && [[category sectionAtIndex:0].identifier isEqual:@"engineering"],
           @"diagnostics with no switches opens on useful actions");
     for (NMSettingsSection *section in category.sections) Check(section.items.count>0,@"no placeholder footer");
     [category applyFeatureCategory:NMFeatureCategoryExperience];
@@ -133,6 +148,102 @@ static void CheckCombinedFilter(void) {
           [category sectionAtIndex:0].items.count==1,@"explicit reload keeps query and filter");
 }
 
+static NMFeatureDescriptor *Fixture(NSString *identifier, NSString *title) {
+    return [[NMFeatureDescriptor alloc] initWithIdentifier:identifier title:title
+        featureDescription:@"说明" preferenceKey:identifier defaultEnabled:NO
+        category:NMFeatureCategoryInterface availability:NMFeatureAvailabilityReady requiredClasses:@[]];
+}
+
+static void CheckVisualGroups(void) {
+    // Deliberately interleave the two surfaces and include an unknown row.
+    testRegistry=@[Fixture(@"interface.adaptive_settings",@"自适应设置外观"),
+                   Fixture(@"interface.runtime_observer",@"主界面组件观察"),
+                   Fixture(@"interface.verified_visual_adapter",@"主界面圆角优化"),
+                   Fixture(NMTabGlassID,@"底栏玻璃"),Fixture(NMPlaybarGlassID,@"播放条玻璃"),
+                   Fixture(NMTabShadowID,@"底栏悬浮阴影"),Fixture(NMPlaybarShadowID,@"播放条悬浮阴影"),
+                   Fixture(@"interface.player_softening",@"播放页背景柔化"),
+                   Fixture(@"interface.navigation_diagnostics",@"导航组件诊断"),
+                   Fixture(@"interface.playback_diagnostics",@"播放界面诊断"),
+                   Fixture(@"interface.future",@"未来选项")];
+    [enabledFeatures removeAllObjects];
+    NMSettingsDataSource *source=[[NMSettingsDataSource alloc] initWithFeatureCategory:NMFeatureCategoryInterface];
+    NSArray *original=source.sections;
+    NSArray *identifiers=[original valueForKey:@"identifier"];
+    Check([identifiers isEqual:@[@"interface",@"interface.tab",@"interface.playbar",@"interface.appearance",
+                                 @"interface.observation",@"about"]],@"stable visual group order");
+    Check([source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindVisualPreview &&
+          [source itemAtIndexPath:Path(0,1)].kind==NMSettingsItemKindInterfaceVerification,
+          @"preview and verification have a single front door");
+    Check(CountAction(source,NMSettingsItemKindFeature)==testRegistry.count,@"new settings must not disappear");
+    Check([[[source sectionAtIndex:1].items valueForKeyPath:@"feature.identifier"] isEqual:@[NMTabGlassID,NMTabShadowID]],
+          @"tab-only group");
+    Check([[[source sectionAtIndex:2].items valueForKeyPath:@"feature.identifier"] isEqual:@[NMPlaybarGlassID,NMPlaybarShadowID]],
+          @"playbar-only group");
+    NSDictionary *queries=@{@"底栏 玻璃":NMTabGlassID,@"迷你 播放条 阴影":NMPlaybarShadowID,
+                            @"界面 glass tab":NMTabGlassID,@"播放条 glass":NMPlaybarGlassID,
+                            @"界面功能 圆角":@"interface.verified_visual_adapter",
+                            @"外观 未来":@"interface.future"};
+    for (NSString *query in queries) {
+        [source applySearchQuery:query];
+        Check(VisibleItems(source).count==1 &&
+              [[source itemAtIndexPath:Path(0,0)].feature.identifier isEqual:queries[query]],
+              [NSString stringWithFormat:@"search scoped correctly: %@",query]);
+    }
+    [source applySearchQuery:@"界面"];
+    Check(CountAction(source,NMSettingsItemKindFeature)==testRegistry.count,@"category search alias survived regrouping");
+    [source applySearchQuery:@"验收记录"];
+    Check(CountAction(source,NMSettingsItemKindVisualPreview)==1,@"preview search retained");
+    [source applySearchQuery:@"主界面组件验证"];
+    Check(CountAction(source,NMSettingsItemKindInterfaceVerification)==1,@"local verification route");
+    NMSettingsDataSource *global=[NMSettingsDataSource globalSearchDataSource];
+    Check(CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"no duplicate global verification");
+    [global applySearchQuery:@"主界面组件验证"];
+    Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindInterfaceVerification)==1,
+          @"search returns exactly one destination");
+    [source applyFeatureCategory:NMFeatureCategoryDiagnostics];
+    Check(CountAction(source,NMSettingsItemKindInterfaceVerification)==1,@"old diagnostics entry remains functional");
+    [source applySearchQuery:@""];
+    [source applyFeatureCategory:NMFeatureCategoryInterface];
+
+    // Cover every saved combination, including a disappearing last row and
+    // a section becoming visible again without rebuilding the registry.
+    NSUInteger reads=registryReads;
+    for (NSUInteger mask=0;mask<16;mask++) {
+        @autoreleasepool {
+            NSArray *keys=@[NMTabGlassID,NMTabShadowID,NMPlaybarGlassID,NMPlaybarShadowID];
+            [enabledFeatures removeAllObjects];
+            for (NSUInteger i=0;i<keys.count;i++) if (mask & (1u<<i)) [enabledFeatures addObject:keys[i]];
+            for (NSNumber *filter in @[@(NMSettingsFeatureFilterEnabled),@(NMSettingsFeatureFilterDisabled)]) {
+                BOOL enabled=filter.unsignedIntegerValue==NMSettingsFeatureFilterEnabled;
+                preferenceReads=0;
+                [source updateQuery:@"" featureFilter:(NMSettingsFeatureFilter)filter.unsignedIntegerValue];
+                Check(preferenceReads==testRegistry.count,@"filter reads each feature exactly once");
+                NSMutableSet *seen=[NSMutableSet set];
+                for (NMSettingsSection *section in source.sections) {
+                    Check(section.items.count>0,@"no empty groups");
+                    for (NMSettingsItem *row in section.items) {
+                        Check(row.kind==NMSettingsItemKindFeature &&
+                              [enabledFeatures containsObject:row.feature.identifier]==enabled,
+                              @"action or wrong switch in filtered results");
+                        Check(![seen containsObject:row.feature.identifier],@"no duplicate results");
+                        [seen addObject:row.feature.identifier];
+                    }
+                }
+                Check(seen.count==(enabled ? enabledFeatures.count : testRegistry.count-enabledFeatures.count),
+                      @"all matching rows accounted for");
+            }
+        }
+    }
+    Check(registryReads==reads,@"filtering should not recreate the sections");
+    [source applyFeatureFilter:NMSettingsFeatureFilterAll];
+    Check([[source.sections valueForKey:@"identifier"] isEqual:identifiers],@"sections restored after filtering");
+    // A build with no interface switches must not lose diagnostics.
+    testRegistry=@[];
+    NMSettingsDataSource *noFeatures=[NMSettingsDataSource globalSearchDataSource];
+    Check(CountAction(noFeatures,NMSettingsItemKindInterfaceVerification)==1,@"fallback diagnostics verification");
+    testRegistry=nil;
+}
+
 int main(void) {
     @autoreleasepool {
         enabledFeatures=[NSMutableSet setWithObject:@"experience.ads"];
@@ -157,7 +268,7 @@ int main(void) {
         [source applySearchQuery:@""];
         Check(source.sections.count==1,@"filter retained after clearing search");
         [source applyEnabledOnly:NO];
-        Check(source.sections.count==2,@"clear search");
+        Check(source.sections.count==3,@"clear search");
         [source applyFeatureFilter:NMSettingsFeatureFilterDisabled];
         Check(source.sections.count==0,@"enabled feature excluded from disabled filter");
         [enabledFeatures removeObject:@"interface.glass"];
@@ -173,7 +284,7 @@ int main(void) {
         [source applyFeatureFilter:NMSettingsFeatureFilterObserved];
         Check(source.sections.count==0,@"ready feature excluded from observed");
         [source applyFeatureFilter:(NMSettingsFeatureFilter)999];
-        Check(source.featureFilter==NMSettingsFeatureFilterAll && source.sections.count==2,@"invalid filter restores all");
+        Check(source.featureFilter==NMSettingsFeatureFilterAll && source.sections.count==3,@"invalid filter restores all");
         Check([source itemAtIndexPath:Path(99,0)]==nil && [source itemAtIndexPath:Path(0,99)]==nil,@"bounds");
         Check([source itemAtIndexPath:[NSIndexPath indexPathWithIndex:0]]==nil,@"short path");
         [source applyFeatureCategory:NMFeatureCategoryExperience];
@@ -184,7 +295,7 @@ int main(void) {
         [source applyFeatureFilter:NMSettingsFeatureFilterAll];
         [source applyFeatureCategory:NMFeatureCategoryDiagnostics];
         [source applySearchQuery:@"工程诊断"];
-        Check(source.sections.count==1 && [source sectionAtIndex:0].items.count>1,@"section title search");
+        Check(source.sections.count==4 && VisibleItems(source).count==16,@"original diagnostics category still searches every group");
         [source applySearchQuery:@"导出 插件 配置"];
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindExportConfiguration,@"configuration export discoverable");
         [source applySearchQuery:@"撤销 配置"];
@@ -193,6 +304,7 @@ int main(void) {
         Check(source.sections.count==0,@"no results");
         CheckGlobalIndex();
         CheckCombinedFilter();
+        CheckVisualGroups();
         NSLog(@"Settings data source tests passed");
     }
     return 0;

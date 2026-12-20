@@ -21,7 +21,10 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "com.una159.ncmenhance.visualtests"
 NAME = "NMVisualTests"
-SCREENS = ("interface-light.png", "interface-dark.png", "preview-options.png", "review-results.png")
+SCREENS = (
+    "home-light.png", "interface-light.png", "interface-dark.png", "interface-status.png",
+    "interface-large.png", "diagnostics-light.png", "preview-options.png", "review-results.png",
+)
 
 
 def run(*args, timeout=120):
@@ -196,6 +199,10 @@ def validate_result(result):
         "open review list, verify six rows and pending state",
         "return to six choices and restart after clear",
         "return without stale navigation or preference writes",
+        "multiline status fits without a full reload",
+        "accessibility size preserves switch layout and scrolling",
+        "search dismissed before one matching navigation",
+        "plugin navigation preserves all switches and approvals",
     }
     if not result.get("checks") or not required.issubset(stages) or len(set(stages)) != len(stages):
         raise RuntimeError(f"Incomplete or repeated UIKit stages, missing: {sorted(required - set(stages))}")

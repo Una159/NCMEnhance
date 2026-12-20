@@ -9,6 +9,8 @@
 #import "../../Sources/Features/NMInterfaceHierarchyObserver.h"
 #import "../../Sources/Settings/NMEnhanceSettingsController.h"
 #import "../../Sources/Settings/NMVisualPreviewViewController.h"
+#import "../../Sources/Settings/NMInterfaceVerificationViewController.h"
+#import "../../Sources/Core/NMSettingsHome.h"
 
 #if !TARGET_OS_SIMULATOR
 #error This executable is exclusively for a disposable iOS Simulator.
@@ -133,6 +135,64 @@ static void VerifyRows(UITableViewController *controller, NSUInteger minRows) {
     }
 }
 
+static UITableViewCell *VisibleSwitch(UITableViewController *page, NSString *key) {
+    for (UITableViewCell *cell in page.tableView.visibleCells) {
+        if ([cell.accessoryView isKindOfClass:UISwitch.class] &&
+            [cell.accessoryView.accessibilityIdentifier isEqual:key]) return cell;
+    }
+    return nil;
+}
+
+static void VerifyDetailFits(UITableViewCell *cell) {
+    Check(cell!=nil,@"Expected a visible feature row");
+    [cell layoutIfNeeded];
+    UILabel *label=cell.detailTextLabel;
+    CGFloat width=CGRectGetWidth(label.bounds);
+    CGSize required=[label sizeThatFits:CGSizeMake(width,CGFLOAT_MAX)];
+    Check(width>0 && required.height>0 && CGRectGetHeight(label.bounds)+1>=required.height,
+          [NSString stringWithFormat:@"Truncated detail for %@: %.1f / %.1f",
+                    cell.textLabel.text,CGRectGetHeight(label.bounds),required.height]);
+}
+
+static NSUInteger InterfaceReloadCount(void) {
+    for (NSDictionary *page in [NMSettingsPageMetrics.shared snapshot]) {
+        if ([page[@"page"] isEqual:@"interface"]) return [page[@"reload"][@"count"] unsignedIntegerValue];
+    }
+    return 0;
+}
+
+static void Select(UITableViewController *page, NSInteger section, NSInteger row) {
+    NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:section];
+    [page.tableView.delegate tableView:page.tableView didSelectRowAtIndexPath:path];
+}
+
+static void Query(UITableViewController *page, NSString *term) {
+    UISearchController *search=page.navigationItem.searchController;
+    Check(search && search.active && search.searchResultsUpdater,@"Search not active");
+    search.searchBar.text=term;
+    [search.searchResultsUpdater updateSearchResultsForSearchController:search];
+}
+
+static void CheckSurfaceGroups(UITableViewController *page) {
+    UITableView *table=page.tableView;
+    Check(table.numberOfSections==6,@"Expected five interface groups and the existing about section");
+    NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"界面诊断",@"关于"];
+    NSArray *counts=@[@3,@2,@2,@3,@2,@1];
+    for (NSUInteger i=0;i<headers.count;i++) {
+        Check([[table.dataSource tableView:table titleForHeaderInSection:i] isEqual:headers[i]],
+              @"Interface section order changed");
+        Check([table numberOfRowsInSection:i]==[counts[i] integerValue],@"Missing or duplicated interface rows");
+    }
+    for (NSUInteger i=0;i<4;i++) {
+        NSString *identifier=(@[NMTabGlassID,NMTabShadowID,NMPlaybarGlassID,NMPlaybarShadowID])[i];
+        NSIndexPath *path=[NSIndexPath indexPathForRow:i%2 inSection:1+i/2];
+        UITableViewCell *cell=[table cellForRowAtIndexPath:path];
+        Check([cell.accessoryView.accessibilityIdentifier isEqual:identifier],@"Mixed tab and playback settings");
+        Check(![cell.detailTextLabel.text containsString:@"已关闭"],@"Simple off status should not duplicate the switch");
+        VerifyDetailFits(cell);
+    }
+}
+
 static void Capture(UIWindow *window, NSString *name) {
     [window layoutIfNeeded];
     UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithBounds:window.bounds];
@@ -163,6 +223,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic,copy) NSDictionary *beforePreview;
 @property(nonatomic) NSUInteger stoppedGeneration;
 @property(nonatomic) NSUInteger taps;
+@property(nonatomic) NSUInteger reloadBaseline;
+@property(nonatomic) CGFloat normalFontSize;
 @property(nonatomic) BOOL started;
 @property(nonatomic) NSTimeInterval previewStarted;
 @property(nonatomic) NSTimeInterval deadlineObserved;
@@ -228,6 +290,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self planReviewFixtures];
     [self planSettings];
     [self planReviewUI];
+    [self planPluginNavigation];
     [self next];
 }
 
@@ -561,6 +624,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"open interface from the real table delegate" delay:0.4 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         VerifyRows(home,3);
+        Check(!home.tableView.tableHeaderView,@"Duplicate plugin title header");
+        Capture(app.window,@"home-light.png");
         NSIndexPath *path=[NSIndexPath indexPathForRow:1 inSection:0];
         Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"界面功能"],@"Missing interface category");
         [home.tableView.delegate tableView:home.tableView didSelectRowAtIndexPath:path];
@@ -571,18 +636,28 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         VerifyRows(panel,4);
         NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:0];
         Check([[panel.tableView cellForRowAtIndexPath:path].textLabel.text containsString:@"视觉预览"],@"Missing preview entry");
+        CheckSurfaceGroups(panel);
         Capture(app.window,@"interface-light.png");
-        UISwitch *toggle=nil;
-        for (UITableViewCell *cell in panel.tableView.visibleCells) {
-            if ([cell.accessoryView.accessibilityIdentifier isEqual:NMTabGlassID]) {
-                toggle=(UISwitch *)cell.accessoryView;
-                break;
-            }
-        }
+        UITableViewCell *cell=VisibleSwitch(panel,NMTabGlassID);
+        UISwitch *toggle=(UISwitch *)cell.accessoryView;
+        app.reloadBaseline=InterfaceReloadCount();
+        app.normalFontSize=cell.textLabel.font.pointSize;
         Check(toggle && !toggle.on,@"Expected an initially disabled tab switch");
         toggle.on=YES;
         [toggle sendActionsForControlEvents:UIControlEventValueChanged];
         Check(NMFeatureIsEnabled(NMFeatureWithIdentifier(NMTabGlassID)),@"UI event did not save the correct switch");
+    }];
+    [self add:@"multiline status fits without a full reload" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
+        VerifyRows(panel,5);
+        UITableViewCell *cell=VisibleSwitch(panel,NMTabGlassID);
+        VerifyDetailFits(cell);
+        UISwitch *toggle=(UISwitch *)cell.accessoryView;
+        Check(toggle.on && [cell.detailTextLabel.text containsString:@"已开启"] &&
+              [cell.detailTextLabel.text isEqual:toggle.accessibilityHint],@"Missing live status or wrong accessibility text");
+        Check(InterfaceReloadCount()==app.reloadBaseline,@"A single status update reloaded the table");
+        Check(![(UISwitch *)VisibleSwitch(panel,NMPlaybarGlassID).accessoryView isOn],@"Other surface toggled");
+        Capture(app.window,@"interface-status.png");
         toggle.on=NO;
         [toggle sendActionsForControlEvents:UIControlEventValueChanged];
         Check([app.beforePreview isEqual:Saved()],@"UI switch round trip changed another feature");
@@ -592,6 +667,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         Check(panel.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark,@"Dark appearance did not propagate");
         VerifyRows(panel,4);
+        CheckSurfaceGroups(panel);
+        Check(InterfaceReloadCount()==app.reloadBaseline,@"Color-only update rebuilt the settings table");
         Capture(app.window,@"interface-dark.png");
         NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:0];
         [panel.tableView.delegate tableView:panel.tableView didSelectRowAtIndexPath:path];
@@ -674,6 +751,118 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(app.navigation.viewControllers.count==1 && [app.beforePreview isEqual:Saved()],
               @"Leaving settings leaked a controller or changed switches");
         VerifyRows((UITableViewController *)app.navigation.topViewController,3);
+    }];
+}
+
+- (void)planPluginNavigation {
+    [self add:@"open grouped diagnostics and its original verification route" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+        Select(home,1,0);
+    }];
+    [self add:@"diagnostic actions remain reachable" delay:0.85 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
+        VerifyRows(panel,4);
+        Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections==5,
+              @"Expected four diagnostics groups plus about");
+        NSUInteger rows=0;
+        for (NSInteger i=0;i<4;i++) rows+=[panel.tableView numberOfRowsInSection:i];
+        Check(rows==16,@"Lost a diagnostic or configuration action");
+        Capture(app.window,@"diagnostics-light.png");
+        Select(panel,1,0);
+    }];
+    [self add:@"confirmation view from diagnostics" delay:0.75 check:^(NMVisualTestApp *app) {
+        Check(app.navigation.viewControllers.count==3 &&
+              [app.navigation.topViewController isKindOfClass:NMInterfaceVerificationViewController.class],
+              @"Diagnostics no longer opens verification");
+        [app.navigation popToRootViewControllerAnimated:NO];
+    }];
+    [self add:@"open interface again for large text" delay:0.25 check:^(NMVisualTestApp *app) {
+        Select((id)app.navigation.topViewController,0,1);
+    }];
+    [self add:@"increase text size for plugin page only" delay:0.75 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
+        CheckSurfaceGroups(panel);
+        if (@available(iOS 17.0,*)) {
+            panel.traitOverrides.preferredContentSizeCategory=UIContentSizeCategoryAccessibilityMedium;
+        } else {
+            [app.navigation setOverrideTraitCollection:
+                [UITraitCollection traitCollectionWithPreferredContentSizeCategory:UIContentSizeCategoryAccessibilityMedium]
+                forChildViewController:panel];
+        }
+    }];
+    [self add:@"accessibility size preserves switch layout and scrolling" delay:0.45 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
+        UITableView *table=panel.tableView;
+        Check([panel.traitCollection.preferredContentSizeCategory isEqual:UIContentSizeCategoryAccessibilityMedium],
+              @"Large text override not delivered");
+        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:1]
+                      atScrollPosition:UITableViewScrollPositionTop animated:NO];
+        VerifyRows(panel,2);
+        UITableViewCell *tab=VisibleSwitch(panel,NMTabGlassID);
+        Check(tab.textLabel.font.pointSize>app.normalFontSize,@"Content size did not affect the title");
+        VerifyDetailFits(tab);
+        Capture(app.window,@"interface-large.png");
+        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:4]
+                      atScrollPosition:UITableViewScrollPositionBottom animated:NO];
+        VerifyRows(panel,2);
+        VerifyDetailFits(VisibleSwitch(panel,@"interface.playback_diagnostics"));
+        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
+                      atScrollPosition:UITableViewScrollPositionTop animated:NO];
+        [table layoutIfNeeded];
+        Select(panel,0,1);
+    }];
+    [self add:@"shortcut uses same verification controller" delay:0.85 check:^(NMVisualTestApp *app) {
+        Check(app.navigation.viewControllers.count==3 &&
+              [app.navigation.topViewController isKindOfClass:NMInterfaceVerificationViewController.class],
+              @"Interface shortcut created a different route");
+        [app.navigation popToRootViewControllerAnimated:NO];
+    }];
+    [self add:@"start real home search" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
+        Check(app.navigation.viewControllers.count==1,@"Leaked stack after repeated entries");
+        home.navigationItem.searchController.active=YES;
+    }];
+    [self add:@"query one specific effect" delay:0.65 check:^(NMVisualTestApp *app) {
+        Query((id)app.navigation.topViewController,@"底栏 玻璃");
+    }];
+    [self add:@"surface-specific search does not match unrelated switches" delay:0.4 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
+        VerifyRows(home,1);
+        Check(home.tableView.numberOfSections==1 && [home.tableView numberOfRowsInSection:0]==1 &&
+              VisibleSwitch(home,NMTabGlassID),@"Tab glass search included playback or shadow effects");
+        Query(home,@"播放条 玻璃");
+        Query(home,@"unmatched_test_term");
+        Query(home,@"主界面组件验证");
+    }];
+    [self add:@"select a search result twice with a different pending query" delay:0.4 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
+        VerifyRows(home,1);
+        NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:0];
+        Check(home.tableView.numberOfSections==1 && [home.tableView numberOfRowsInSection:0]==1 &&
+              [[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"主界面组件验证"],
+              @"Duplicate verification result or stale search rows");
+        Query(home,@"视觉预览"); // still debouncing; the visible row is verification
+        Select(home,0,0);
+        Select(home,0,0);
+    }];
+    [self add:@"search dismissed before one matching navigation" delay:1.5 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *home=(id)app.navigation.viewControllers.firstObject;
+        Check(!home.navigationItem.searchController.active && !home.presentedViewController,@"Search still presented");
+        Check(app.navigation.viewControllers.count==2 &&
+              [app.navigation.topViewController isKindOfClass:NMInterfaceVerificationViewController.class],
+              @"Double push, missing action or pending query opened a different controller");
+        [app.navigation popToRootViewControllerAnimated:NO];
+    }];
+    [self add:@"plugin navigation preserves all switches and approvals" delay:0.4 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
+        UISearchController *search=home.navigationItem.searchController;
+        search.searchBar.text=@"";
+        [search.searchResultsUpdater updateSearchResultsForSearchController:search];
+        VerifyRows(home,3);
+        Check(app.navigation.viewControllers.count==1 && home.tableView.numberOfSections==3 &&
+              [app.beforePreview isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
+              @"Stale results or mutation after returning home");
     }];
 }
 @end

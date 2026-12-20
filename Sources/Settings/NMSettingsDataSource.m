@@ -1,5 +1,6 @@
 #import "NMSettingsDataSource.h"
 #import "../Core/NMSettingsSearch.h"
+#import "../Core/NMVisualPolicy.h"
 
 @interface NMSettingsItem ()
 @property(nonatomic,assign,readwrite) NMSettingsItemKind kind;
@@ -56,34 +57,88 @@
 - (instancetype)initWithCategory:(NMFeatureCategory)category global:(BOOL)global;
 @end
 
-// Action rows contain no live switch values. Share their immutable metadata,
-// but never share query, selected scope or a filtered list across controllers.
-static NMSettingsSection *NMEngineeringSection(void) {
-    static NMSettingsSection *section;
+// Keep navigation metadata independent from persisted switches. Both
+// categories can open verification, but the global index owns only one row.
+static NMSettingsItem *NMVerificationAction(void) {
+    static NMSettingsItem *item;
     static dispatch_once_t once;
     dispatch_once(&once,^{
-        NSArray *engineeringItems=@[
-            [NMSettingsItem actionItem:NMSettingsItemKindDiagnostics title:@"运行状态" detail:@"查看插件页面耗时、刷新次数、运行环境与功能状态"],
-            [NMSettingsItem actionItem:NMSettingsItemKindRuntimeInspector title:@"Runtime 能力" detail:@"查看设置控制器、Cell、Frame 等组件能力"],
-            [NMSettingsItem actionItem:NMSettingsItemKindSelfCheck title:@"工程自检" detail:@"检查宿主、功能注册、原生组件和运行环境"],
-            [NMSettingsItem actionItem:NMSettingsItemKindSettingsProbe title:@"设置宿主探测" detail:@"扫描网易云设置页真实视图层级和可见 Cell"],
-            [NMSettingsItem actionItem:NMSettingsItemKindLifecycle title:@"宿主生命周期" detail:@"查看设置控制器出现、消失与视图层级变化"],
-            [NMSettingsItem actionItem:NMSettingsItemKindBridgeEvidence title:@"Bridge Evidence" detail:@"查看原生 Cell、Model、Selector 与 ABI 验证证据"],
-            [NMSettingsItem actionItem:NMSettingsItemKindContractVerification title:@"原生入口验证" detail:@"检查当前 Runtime 契约是否达到安全插入条件"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportNativeVerification title:@"导出原生入口验证报告" detail:@"生成最小化真机验证报告用于版本适配"],
-            [NMSettingsItem actionItem:NMSettingsItemKindInterfaceVerification title:@"主界面组件验证" detail:@"查看稳定 Runtime 候选并记录真机批准状态"],
-            [NMSettingsItem actionItem:NMSettingsItemKindEventLog title:@"事件记录" detail:@"查看本次进程中的插件运行事件"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"生成结构化兼容性与 Bridge 快照"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"合并快照、Bridge Evidence、事件与运行日志"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportConfiguration title:@"导出插件配置" detail:@"备份插件功能开关，不包含账号与诊断日志"],
-            [NMSettingsItem actionItem:NMSettingsItemKindImportConfiguration title:@"导入插件配置" detail:@"从备份预览并恢复插件开关"],
-            [NMSettingsItem actionItem:NMSettingsItemKindResetConfiguration title:@"恢复默认开关" detail:@"恢复插件功能的初始开关状态"],
-            [NMSettingsItem actionItem:NMSettingsItemKindUndoConfiguration title:@"撤销上次配置更改" detail:@"撤销本次运行中最近一次批量开关更改"]
-        ];
-        section=[[NMSettingsSection alloc] initWithIdentifier:@"engineering" title:@"工程诊断"
-            footer:@"用于网易云版本适配、Runtime 契约验证与真机问题定位。" items:engineeringItems];
+        item=[NMSettingsItem actionItem:NMSettingsItemKindInterfaceVerification
+            title:@"主界面组件验证" detail:@"核对观察到的组件，确认或撤销授权"];
     });
-    return section;
+    return item;
+}
+
+static NMSettingsSection *NMGroup(NSString *identifier, NSString *title, NSArray<NMSettingsItem *> *items) {
+    return [[NMSettingsSection alloc] initWithIdentifier:identifier title:title footer:@"" items:items];
+}
+
+static NSArray<NMSettingsSection *> *NMEngineeringSections(BOOL includeVerification) {
+    static NSArray *local, *global;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NMSettingsSection *health=NMGroup(@"engineering",@"运行与自检",@[
+            [NMSettingsItem actionItem:NMSettingsItemKindDiagnostics title:@"运行状态" detail:@"页面耗时、刷新次数与各项功能状态"],
+            [NMSettingsItem actionItem:NMSettingsItemKindSelfCheck title:@"工程自检" detail:@"检查运行环境、功能注册和组件支持情况"],
+            [NMSettingsItem actionItem:NMSettingsItemKindEventLog title:@"事件记录" detail:@"查看本次运行中的插件事件"],
+            [NMSettingsItem actionItem:NMSettingsItemKindLifecycle title:@"宿主生命周期" detail:@"查看设置页的进出和层级变化"]
+        ]);
+        NSArray *components=@[
+            [NMSettingsItem actionItem:NMSettingsItemKindSettingsProbe title:@"设置宿主探测" detail:@"查看网易云设置页的可见行和视图层级"],
+            [NMSettingsItem actionItem:NMSettingsItemKindContractVerification title:@"原生入口验证" detail:@"检查设置入口是否具备插入条件"],
+            [NMSettingsItem actionItem:NMSettingsItemKindRuntimeInspector title:@"Runtime 能力" detail:@"检查设置控制器、Cell 和 Frame"],
+            [NMSettingsItem actionItem:NMSettingsItemKindBridgeEvidence title:@"原生组件证据" detail:@"Bridge Evidence · Model、Selector 与 ABI 验证结果"]
+        ];
+        NMSettingsSection *exports=NMGroup(@"engineering.reports",@"诊断报告",@[
+            [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"包含兼容性和原生组件快照"],
+            [NMSettingsItem actionItem:NMSettingsItemKindExportNativeVerification title:@"导出原生入口验证报告" detail:@"仅包含设置入口适配所需的验证信息"],
+            [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"包含诊断快照、组件证据、事件和运行日志"]
+        ]);
+        NMSettingsSection *configuration=NMGroup(@"engineering.configuration",@"配置管理",@[
+            [NMSettingsItem actionItem:NMSettingsItemKindExportConfiguration title:@"导出插件配置" detail:@"仅备份功能开关，不含账号与诊断日志"],
+            [NMSettingsItem actionItem:NMSettingsItemKindImportConfiguration title:@"导入插件配置" detail:@"从备份预览并恢复开关"],
+            [NMSettingsItem actionItem:NMSettingsItemKindResetConfiguration title:@"恢复默认开关" detail:@"将开关恢复为初始状态"],
+            [NMSettingsItem actionItem:NMSettingsItemKindUndoConfiguration title:@"撤销上次配置更改" detail:@"还原本次运行中最近一次批量更改"]
+        ]);
+        NSArray *withVerification=[@[NMVerificationAction()] arrayByAddingObjectsFromArray:components];
+        local=@[health,NMGroup(@"engineering.components",@"组件与入口",withVerification),exports,configuration];
+        global=@[health,NMGroup(@"engineering.components",@"组件与入口",components),exports,configuration];
+    });
+    return includeVerification ? local : global;
+}
+
+// The registry still determines feature identity, availability, order within
+// each group and defaults. A newly registered visual setting stays visible
+// even before it receives an explicit placement.
+static NSArray<NMSettingsSection *> *NMInterfaceSections(NSArray<NMSettingsItem *> *items) {
+    NMSettingsItem *preview=[NMSettingsItem actionItem:NMSettingsItemKindVisualPreview
+        title:@"60 秒视觉预览" detail:@"逐项试用并分享验收记录，不改动开关"];
+    NSMutableArray *tools=[NSMutableArray arrayWithObjects:preview,NMVerificationAction(),nil];
+    NSMutableArray *tab=[NSMutableArray array], *bar=[NSMutableArray array];
+    NSMutableArray *appearance=[NSMutableArray array], *observation=[NSMutableArray array];
+    for (NMSettingsItem *item in items) {
+        NSString *key=item.feature.identifier;
+        if ([key isEqual:@"interface.runtime_observer"]) [tools addObject:item];
+        else if ([key isEqual:NMTabGlassID] || [key isEqual:NMTabShadowID]) [tab addObject:item];
+        else if ([key isEqual:NMPlaybarGlassID] || [key isEqual:NMPlaybarShadowID]) [bar addObject:item];
+        else if ([key isEqual:@"interface.navigation_diagnostics"] ||
+                 [key isEqual:@"interface.playback_diagnostics"]) [observation addObject:item];
+        else [appearance addObject:item];
+    }
+    NSMutableArray *sections=[NSMutableArray arrayWithObject:NMGroup(@"interface",@"预览与验证",tools)];
+    if (tab.count) [sections addObject:NMGroup(@"interface.tab",@"底栏",tab)];
+    if (bar.count) [sections addObject:NMGroup(@"interface.playbar",@"迷你播放条",bar)];
+    if (appearance.count) [sections addObject:NMGroup(@"interface.appearance",@"外观",appearance)];
+    if (observation.count) [sections addObject:NMGroup(@"interface.observation",@"界面诊断",observation)];
+    return [sections copy];
+}
+
+static NSString *NMSearchScope(NMSettingsSection *section) {
+    // Older queries used the category title when it was the only header.
+    if ([section.identifier hasPrefix:@"interface"]) return @"界面 界面功能";
+    if ([section.identifier hasPrefix:@"engineering"]) return @"工程诊断 运行诊断";
+    if ([section.identifier isEqual:@"experience"]) return @"体验功能";
+    return @"";
 }
 
 static NMSettingsSection *NMStatisticsSection(void) {
@@ -105,7 +160,7 @@ static NMSettingsSection *NMAboutSection(void) {
         NMSettingsItem *about=[NMSettingsItem actionItem:NMSettingsItemKindAbout
             title:@"项目状态与开源信息" detail:@"版本、开发阶段、兼容性、Release Gate、License 与源码"];
         section=[[NMSettingsSection alloc] initWithIdentifier:@"about" title:@"关于"
-            footer:@"NCMEnhance 专注于网易云音乐客户端体验增强与兼容性工程。" items:@[about]];
+            footer:@"" items:@[about]];
     });
     return section;
 }
@@ -166,18 +221,18 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
         NMFeatureCategory category=(NMFeatureCategory)key.unsignedIntegerValue;
         if (!self.globalScope && category!=self.selectedCategory) continue;
         NSArray *items=groups[key];
-        if (category==NMFeatureCategoryInterface && items.count) {
-            NMSettingsItem *preview=[NMSettingsItem actionItem:NMSettingsItemKindVisualPreview
-                title:@"60 秒视觉预览" detail:@"逐项试用、核对和分享验收记录，不改动开关"];
-            items=[@[preview] arrayByAddingObjectsFromArray:items];
+        if (category==NMFeatureCategoryInterface) {
+            if (items.count) [sections addObjectsFromArray:NMInterfaceSections(items)];
+            continue;
         }
         if (items.count) {
-            [sections addObject:[[NMSettingsSection alloc] initWithIdentifier:NMCategorySectionIdentifier(category)
-                title:NMFeatureCategoryTitle(category)
-                footer:@"功能按宿主能力启用；不会修改会员、支付、账号或内容权限。" items:items]];
+            [sections addObject:NMGroup(NMCategorySectionIdentifier(category),NMFeatureCategoryTitle(category),items)];
         }
         if (category==NMFeatureCategoryExperience) [sections addObject:NMStatisticsSection()];
-        if (category==NMFeatureCategoryDiagnostics) [sections addObject:NMEngineeringSection()];
+        if (category==NMFeatureCategoryDiagnostics) {
+            BOOL indexedInInterface=self.globalScope && groups[@(NMFeatureCategoryInterface)].count>0;
+            [sections addObjectsFromArray:NMEngineeringSections(!indexedInInterface)];
+        }
     }
     [sections addObject:NMAboutSection()];
     self.allSections=sections;
@@ -239,11 +294,12 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
     if (terms.count || filter!=NMSettingsFeatureFilterAll) {
         NSMutableArray *matches=[NSMutableArray array];
         for (NMSettingsSection *section in self.allSections) {
+            NSString *scope=terms.count ? NMSearchScope(section) : @"";
             NSMutableArray *rows=[NSMutableArray array];
             for (NMSettingsItem *item in section.items) {
                 if (![self itemMatchesFeatureFilter:item]) continue;
                 if (terms.count && !NMSettingsSearchMatches(terms,
-                    @[section.title,item.title,item.detail,item.feature.identifier ?: @""])) continue;
+                    @[section.title,scope,item.title,item.detail,item.feature.identifier ?: @""])) continue;
                 [rows addObject:item];
             }
             if (!rows.count) continue;
