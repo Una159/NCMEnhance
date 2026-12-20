@@ -123,8 +123,11 @@ NSString *NMVisualReviewReport(NSDictionary *review, NSDictionary<NSString *,NSS
         NSDictionary *record=NMReviewRecord(review,identifier);
         if (!record) continue;
         NSString *title=titles[identifier] ?: identifier;
-        [rows addObject:[NSString stringWithFormat:@"%@：%@\n  %@ · %@ · %@",
-            title,NMVisualFindingTitle(NMCheckedFinding(record)),NMVisualElapsedText(record),
+        // Scope is useful context for a symptom, but a runtime class name is
+        // strictly local. Never append targetClass or verification metadata.
+        NSString *scope=[record[@"singleClass"] isEqual:@YES] ? @"单类预览" : @"整组预览";
+        [rows addObject:[NSString stringWithFormat:@"%@：%@\n  %@ · %@ · %@ · %@",
+            title,NMVisualFindingTitle(NMCheckedFinding(record)),scope,NMVisualElapsedText(record),
             NMVisualPreviewEndText(record),NMVisualEvidenceSummary(record)]];
     }
     if (!rows.count) return nil;

@@ -81,6 +81,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMContractVerificationViewController.m \
     Sources/Settings/NMInterfaceVerificationViewController.m \
     Sources/Settings/NMVisualPreviewViewController.m \
+    Sources/Settings/NMVisualTargetViewController.m \
     Sources/Settings/NMVisualReviewViewController.m \
     Sources/Settings/NMProjectStatusViewController.m \
     Sources/Settings/NMEnhanceSettingsController.m

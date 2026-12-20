@@ -1,5 +1,6 @@
 #import "NMInterfaceVerificationViewController.h"
 #import "../Core/NMFeatureRegistry.h"
+#import "../Core/NMFeatureStatus.h"
 #import "../Core/NMInterfaceComponentContract.h"
 #import "../Core/NMVisualSession.h"
 #import "../Features/NMInterfaceHierarchyObserver.h"
@@ -137,12 +138,6 @@ static NSString *const NMObservationID=@"interface.runtime_observer";
     return [lines componentsJoinedByString:@"\n"];
 }
 
-- (NSString *)roleTitle:(NSString *)role {
-    NSDictionary *titles=@{@"tab":@"底栏",@"playbar":@"迷你播放条",@"search":@"搜索",
-                           @"navigation":@"导航",@"player":@"播放页",@"playback":@"播放组件"};
-    return titles[role] ?: role;
-}
-
 - (UITableViewCell *)observerCell:(UITableView *)tableView {
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"NMComponentSwitch"];
     if (!cell) {
@@ -182,7 +177,7 @@ static NSString *const NMObservationID=@"interface.runtime_observer";
     BOOL approved=[row[@"approved"] boolValue];
     BOOL collecting=[[self keyForSection:path.section] isEqual:@"collecting"];
     NSString *state=approved ? @"已确认" : (collecting ? @"1/2" : ([row[@"rejected"] boolValue] ? @"已拒绝" : @"待确认"));
-    cell.textLabel.text=[NSString stringWithFormat:@"%@ · %@",[self roleTitle:row[@"role"]],state];
+    cell.textLabel.text=[NSString stringWithFormat:@"%@ · %@",NMVisualRoleTitle(row[@"role"]),state];
     NSNumber *count=row[@"observations"];
     NSString *observations=count.unsignedIntegerValue
         ? [NSString stringWithFormat:@"本次观察 %@ 个实例",count] : @"本次未观察到此组件";
@@ -211,7 +206,7 @@ static NSString *const NMObservationID=@"interface.runtime_observer";
     NSString *message=approved ? @"撤销后将还原这个组件的样式，不改变功能开关。"
         : @"仅在真机核对组件身份后确认。如果对应开关已开启，样式可能立即应用。";
     UIAlertController *sheet=[UIAlertController alertControllerWithTitle:row[@"class"]
-        message:[NSString stringWithFormat:@"%@\n\n%@",[self roleTitle:row[@"role"]],message]
+        message:[NSString stringWithFormat:@"%@\n\n%@",NMVisualRoleTitle(row[@"role"]),message]
         preferredStyle:UIAlertControllerStyleActionSheet];
     NSDictionary *expected=self.review[@"records"][NMVisualRecordKey(row[@"class"],row[@"role"])];
     NSUInteger generation=[self.review[@"generation"] unsignedIntegerValue];

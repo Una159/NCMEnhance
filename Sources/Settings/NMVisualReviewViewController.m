@@ -102,6 +102,7 @@
     BOOL actionable=record && ![self.review[@"running"] boolValue];
     cell.textLabel.numberOfLines=0;
     cell.detailTextLabel.numberOfLines=0;
+    cell.detailTextLabel.lineBreakMode=NSLineBreakByCharWrapping;
     cell.textLabel.adjustsFontForContentSizeCategory=YES;
     cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
     cell.textLabel.textColor=record ? UIColor.labelColor : UIColor.secondaryLabelColor;
@@ -113,6 +114,8 @@
         cell.textLabel.text=[NSString stringWithFormat:@"%@ · %@",self.titles[identifier],NMVisualFindingTitle(finding)];
         cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@ · %@",
             NMVisualElapsedText(record),NMVisualPreviewEndText(record),NMVisualEvidenceSummary(record)];
+        NSString *scope=record[@"targetClass"] ?: @"整组预览";
+        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@\n%@",scope,cell.detailTextLabel.text];
         if (![finding isEqual:NMVisualFindingPending] && ![finding isEqual:NMVisualFindingNormal])
             cell.textLabel.textColor=UIColor.systemRedColor;
     }
@@ -146,8 +149,8 @@
     NSString *guidance=[choices containsObject:NMVisualFindingNormal]
         ? @"请核对效果是否可见、原有按钮是否正常。只记录现象，不更改开关。"
         : @"本次未挂载、遇到冲突或被中断。可以记录异常；请重新预览后再确认正常。";
-    NSString *message=[NSString stringWithFormat:@"%@ · %@\n%@",NMVisualPreviewEndText(record),
-        NMVisualEvidenceSummary(record),guidance];
+    NSString *message=[NSString stringWithFormat:@"%@\n%@ · %@\n%@",record[@"targetClass"] ?: @"整组预览",
+        NMVisualPreviewEndText(record),NMVisualEvidenceSummary(record),guidance];
     UIAlertController *sheet=[UIAlertController alertControllerWithTitle:self.titles[identifier]
         message:message preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;

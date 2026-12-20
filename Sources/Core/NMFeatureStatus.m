@@ -28,33 +28,85 @@ NSString *NMFeatureStatusText(NSString *identifier, BOOL enabled, NSInteger avai
     return @"已开启 · 实际效果待验证";
 }
 
-NSDictionary<NSString *,NSDictionary *> *NMVisualLiveMetrics(
-    NSDictionary<NSString *,NSString *> *approvedRoles, NSArray<NSDictionary *> *observations) {
+NSString *NMVisualRoleTitle(NSString *role) {
+    static NSDictionary *titles;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        titles=@{@"tab":@"底栏",@"playbar":@"迷你播放条",@"search":@"搜索",
+                 @"navigation":@"导航",@"player":@"播放页",@"playback":@"播放组件"};
+    });
+    return role ? (titles[role] ?: role) : @"";
+}
+
+static NSDictionary *NMMetricsForEffect(NSDictionary<NSString *,NSString *> *roles,
+                                         NSArray<NSDictionary *> *samples, NMVisualEffects effect) {
+    NSUInteger approved=0, attached=0, blocked=0, mounted=0, paused=0;
+    for (NSString *role in roles.objectEnumerator) {
+        if (NMVisualScope(role) & effect) approved++;
+    }
+    for (NSDictionary *sample in samples) {
+        NSString *name=sample[@"class"];
+        NSString *role=name ? roles[name] : nil;
+        if (!(NMVisualScope(role) & effect)) continue;
+        attached++;
+        NMVisualEffects fit=NMVisualPlan(role,effect,YES,[sample[@"width"] doubleValue],
+                                         [sample[@"height"] doubleValue]);
+        if (!fit) blocked++;
+        // A planned or previously applied effect is not live evidence.
+        if ([sample[@"paused"] unsignedIntegerValue] & effect) paused++;
+        else if ([sample[@"installed"] unsignedIntegerValue] & effect) mounted++;
+    }
+    return @{@"approvedClasses":@(approved),@"attached":@(attached),
+             @"sizeBlocked":@(blocked),@"mounted":@(mounted),@"paused":@(paused)};
+}
+
+NSDictionary<NSString *,NSDictionary *> *NMVisualLiveMetricsForPreview(
+    NSDictionary<NSString *,NSString *> *approvedRoles, NSArray<NSDictionary *> *observations,
+    NSString *identifier, NSString *targetClass) {
     NSDictionary<NSString *,NSNumber *> *bits=NMVisualFeatureBits();
     NSMutableDictionary *result=[NSMutableDictionary dictionaryWithCapacity:bits.count];
-    for (NSString *identifier in bits) {
-        NMVisualEffects effect=(NMVisualEffects)bits[identifier].unsignedIntegerValue;
-        NSUInteger approved=0, attached=0, blocked=0, mounted=0, paused=0;
-        for (NSString *name in approvedRoles) {
-            if (NMVisualScope(approvedRoles[name]) & effect) approved++;
+    for (NSString *key in bits) {
+        NSDictionary *roles=approvedRoles;
+        if (targetClass && [key isEqual:identifier]) {
+            NSString *role=approvedRoles[targetClass];
+            roles=role ? @{targetClass:role} : @{};
         }
-        for (NSDictionary *sample in observations) {
-            NSString *name=sample[@"class"];
-            NSString *role=name ? approvedRoles[name] : nil;
-            if (!(NMVisualScope(role) & effect)) continue;
-            attached++;
-            NMVisualEffects fit=NMVisualPlan(role,effect,YES,[sample[@"width"] doubleValue],
-                                             [sample[@"height"] doubleValue]);
-            if (!fit) blocked++;
-            // Count only properties/materials still present on the view.
-            // A recorded application, or a pending plan, is not live evidence.
-            if ([sample[@"paused"] unsignedIntegerValue] & effect) paused++;
-            else if ([sample[@"installed"] unsignedIntegerValue] & effect) mounted++;
-        }
-        result[identifier]=@{@"approvedClasses":@(approved),@"attached":@(attached),
-                             @"sizeBlocked":@(blocked),@"mounted":@(mounted),@"paused":@(paused)};
+        result[key]=NMMetricsForEffect(roles,observations,(NMVisualEffects)bits[key].unsignedIntegerValue);
     }
     return [result copy];
+}
+
+NSDictionary<NSString *,NSDictionary *> *NMVisualLiveMetrics(
+    NSDictionary<NSString *,NSString *> *approvedRoles, NSArray<NSDictionary *> *observations) {
+    return NMVisualLiveMetricsForPreview(approvedRoles,observations,nil,nil);
+}
+
+NSArray<NSDictionary *> *NMVisualTargetRows(NSDictionary<NSString *,NSString *> *approvedRoles,
+                                           NSArray<NSDictionary *> *observations, NSString *identifier) {
+    if (![identifier isKindOfClass:NSString.class]) return @[];
+    NMVisualEffects effect=(NMVisualEffects)NMVisualFeatureBits()[identifier].unsignedIntegerValue;
+    if (!effect) return @[];
+
+    // Bucket the small weak-index snapshot once, never rescan a window or
+    // multiply work by the number of previously approved classes.
+    NSMutableDictionary *byClass=[NSMutableDictionary dictionary];
+    for (NSString *name in approvedRoles) {
+        NSString *role=NMVisualRoleForClassName(name);
+        if ([role isEqual:approvedRoles[name]] && (NMVisualScope(role) & effect))
+            byClass[name]=[NSMutableArray array];
+    }
+    for (NSDictionary *sample in observations) {
+        if (![sample isKindOfClass:NSDictionary.class]) continue;
+        NSString *name=sample[@"class"];
+        if ([name isKindOfClass:NSString.class]) [byClass[name] addObject:sample];
+    }
+    NSMutableArray *rows=[NSMutableArray arrayWithCapacity:byClass.count];
+    for (NSString *name in [byClass.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSString *role=approvedRoles[name];
+        NSDictionary *metrics=NMMetricsForEffect(@{name:role},byClass[name],effect);
+        [rows addObject:@{@"class":name,@"role":role,@"metrics":metrics}];
+    }
+    return [rows copy];
 }
 
 NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifier, BOOL enabled,
@@ -69,7 +121,7 @@ NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifier, BOOL enabled,
     if (previewing && !selected) return enabled ? @"开关已开 · 预览期间暂停" : fallback;
     NSUInteger mounted=[metrics[@"mounted"] unsignedIntegerValue];
     if (!enabled && !selected) return mounted ? @"已关闭 · 等待还原" : fallback;
-    NSString *prefix=selected ? @"临时预览" : @"已开启";
+    NSString *prefix=selected ? ([preview[@"singleClass"] boolValue] ? @"单类预览" : @"临时预览") : @"已开启";
     NSString *detail=nil;
     NSUInteger attached=[metrics[@"attached"] unsignedIntegerValue];
     NSUInteger paused=[metrics[@"paused"] unsignedIntegerValue];

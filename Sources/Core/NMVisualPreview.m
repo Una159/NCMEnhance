@@ -16,16 +16,77 @@ static BOOL NMPreviewIsSingleEffect(NMVisualEffects value) {
     return value && !(value & ~allowed) && !(value & (value-1));
 }
 
-NMVisualDecision NMVisualResolveWithPreview(NSString *role, NSString *previousRole,
-    BOOL attached, BOOL approved, NMVisualEffects saved, NMVisualEffects preview,
+NMVisualDecision NMVisualResolveForPreviewTarget(NSString *role, NSString *previousRole,
+    BOOL attached, BOOL approved, NMVisualEffects saved, NMVisualEffects preview, BOOL targeted,
     double width, double height) {
     if (!NMPreviewIsSingleEffect(preview))
         return NMVisualResolve(role,previousRole,attached,approved,saved,width,height);
+    NMVisualEffects allowed=targeted ? preview : NMVisualNone;
     NMVisualDecision decision=NMVisualResolve(role,previousRole,attached,approved,
-                                               saved | preview,width,height);
-    decision.effects &= preview;
+                                               saved | allowed,width,height);
+    decision.effects &= allowed;
     return decision;
 }
+
+NMVisualDecision NMVisualResolveWithPreview(NSString *role, NSString *previousRole,
+    BOOL attached, BOOL approved, NMVisualEffects saved, NMVisualEffects preview,
+    double width, double height) {
+    return NMVisualResolveForPreviewTarget(role,previousRole,attached,approved,saved,preview,YES,width,height);
+}
+
+// Compare exact entries, not only the final boolean. Revoking and approving
+// the same class while a confirmation is open must invalidate that sheet.
+// Unrelated roles do not affect the choices shown for this effect.
+static NSDictionary *NMEligibleRecords(NSString *identifier, NSDictionary *records) {
+    NMVisualEffects effect=(NMVisualEffects)NMVisualFeatureBits()[identifier].unsignedIntegerValue;
+    NSDictionary *roles=NMVisualApprovedRoles(records);
+    NSMutableDictionary *eligible=[NSMutableDictionary dictionary];
+    for (NSString *name in roles) {
+        NSString *role=roles[name];
+        if (!(NMVisualScope(role) & effect)) continue;
+        NSString *key=NMVisualRecordKey(name,role);
+        eligible[key]=[records[key] copy];
+    }
+    return [eligible copy];
+}
+
+@implementation NMVisualPreviewSelection {
+    NSDictionary *_approvals;
+    NSNumber *_revision;
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                            review:(NSDictionary *)review
+               verificationRecords:(NSDictionary *)records
+                      observations:(NSArray<NSDictionary *> *)observations {
+    self=[super init];
+    if (!self || ![identifier isKindOfClass:NSString.class] || !NMVisualFeatureBits()[identifier] ||
+        ![review isKindOfClass:NSDictionary.class] || ![review[@"running"] isEqual:@NO] ||
+        ![review[@"revision"] isKindOfClass:NSNumber.class] ||
+        ![review[@"generation"] isKindOfClass:NSNumber.class] ||
+        ![review[@"records"] isKindOfClass:NSDictionary.class]) return nil;
+    _identifier=[identifier copy];
+    _generation=[review[@"generation"] unsignedIntegerValue];
+    _revision=review[@"revision"];
+    _retest=review[@"records"][identifier]!=nil;
+    _approvals=NMEligibleRecords(identifier,records);
+    _targets=NMVisualTargetRows(NMVisualApprovedRoles(_approvals),observations,identifier);
+    return _targets.count ? self : nil;
+}
+
+- (BOOL)offersClass:(NSString *)targetClass {
+    if (!targetClass) return self.targets.count>1;
+    NSString *role=NMVisualRoleForClassName(targetClass);
+    return role && _approvals[NMVisualRecordKey(targetClass,role)]!=nil;
+}
+
+- (BOOL)isCurrentForReview:(NSDictionary *)review verificationRecords:(NSDictionary *)records {
+    return self.targets.count && [review isKindOfClass:NSDictionary.class] &&
+           [review[@"running"] isEqual:@NO] && [_revision isEqual:review[@"revision"]] &&
+           [review[@"generation"] isEqual:@(self.generation)] &&
+           [_approvals isEqual:NMEligibleRecords(self.identifier,records)];
+}
+@end
 
 static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     switch (reason) {
@@ -43,6 +104,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 @property(nonatomic,readwrite) BOOL running;
 @property(nonatomic,readwrite) NMVisualEffects activeEffect;
 @property(nonatomic,copy) NSString *identifier;
+@property(nonatomic,copy,readwrite) NSString *targetClass;
 @property(nonatomic,copy) NSString *endReason;
 @property(nonatomic) NSTimeInterval started;
 @property(nonatomic) NSTimeInterval elapsed;
@@ -57,15 +119,27 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
      expectedGeneration:(NSUInteger)generation
     verificationRecords:(NSDictionary *)records
                  uptime:(NSTimeInterval)now {
+    return [self beginIdentifier:identifier targetClass:nil expectedGeneration:generation
+             verificationRecords:records uptime:now];
+}
+
+- (BOOL)beginIdentifier:(NSString *)identifier
+            targetClass:(NSString *)targetClass
+     expectedGeneration:(NSUInteger)generation
+    verificationRecords:(NSDictionary *)records
+                 uptime:(NSTimeInterval)now {
     if (self.running || self.generation!=generation || !isfinite(now) || now<0 ||
         ![identifier isKindOfClass:NSString.class] || !identifier.length) return NO;
     NMVisualEffects effect=(NMVisualEffects)[NMVisualFeatureBits()[identifier] unsignedIntegerValue];
     if (!NMPreviewIsSingleEffect(effect)) return NO;
 
     // A stale action sheet or an unrelated approval cannot grant access.
+    if (targetClass && ![targetClass isKindOfClass:NSString.class]) return NO;
+    NSDictionary *roles=NMVisualApprovedRoles(records);
     BOOL approved=NO;
-    for (NSString *role in NMVisualApprovedRoles(records).allValues) {
-        if (NMVisualScope(role) & effect) { approved=YES; break; }
+    for (NSString *name in roles) {
+        if (targetClass && ![targetClass isEqual:name]) continue;
+        if (NMVisualScope(roles[name]) & effect) { approved=YES; break; }
     }
     if (!approved) return NO;
     // Only a successfully admitted retest supersedes a previous finding.
@@ -78,6 +152,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     self.reviewRevision++;
     self.generation++;
     self.identifier=identifier;
+    self.targetClass=targetClass;
     self.activeEffect=effect;
     self.started=now;
     self.elapsed=0;
@@ -86,6 +161,10 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     self.interrupted=NO;
     self.running=YES;
     return YES;
+}
+
+- (BOOL)includesClass:(NSString *)name {
+    return self.running && (!self.targetClass || [self.targetClass isEqual:name]);
 }
 
 - (BOOL)mustExpireAtUptime:(NSTimeInterval)now {
@@ -105,6 +184,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     self.running=NO;
     NSMutableDictionary *entry=[[self snapshotAtUptime:now] mutableCopy];
     entry[@"finding"]=NMVisualFindingPending;
+    if (self.targetClass) entry[@"targetClass"]=self.targetClass;
     NSMutableDictionary *records=[NSMutableDictionary dictionaryWithDictionary:self.records ?: @{}];
     records[self.identifier]=[entry copy];
     self.records=records;
@@ -113,8 +193,10 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 }
 
 - (NSDictionary *)reviewSnapshot {
-    return @{@"revision":@(self.reviewRevision),@"generation":@(self.generation),
-             @"running":@(self.running),@"records":self.records ?: @{}};
+    NSMutableDictionary *review=[@{@"revision":@(self.reviewRevision),@"generation":@(self.generation),
+                                    @"running":@(self.running),@"records":self.records ?: @{}} mutableCopy];
+    if (self.running && self.targetClass) review[@"targetClass"]=self.targetClass;
+    return [review copy];
 }
 
 - (BOOL)recordFinding:(NSString *)finding
@@ -142,6 +224,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     if (self.running || revision!=self.reviewRevision || !self.records.count) return NO;
     self.records=nil;
     self.identifier=nil;
+    self.targetClass=nil;
     self.endReason=nil;
     self.elapsed=0;
     self.started=0;
@@ -161,7 +244,13 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 - (void)observeRole:(NSString *)role
            decision:(NMVisualDecision)decision
           installed:(NMVisualEffects)installed {
-    if (!self.running || self.didMount || decision.disposition!=NMVisualTrack ||
+    [self observeClass:nil role:role decision:decision installed:installed];
+}
+
+- (void)observeClass:(NSString *)name role:(NSString *)role
+            decision:(NMVisualDecision)decision installed:(NMVisualEffects)installed {
+    if (![self includesClass:name] || self.didMount || decision.disposition!=NMVisualTrack ||
+        (self.targetClass && ![role isEqual:NMVisualRoleForClassName(name)]) ||
         !(NMVisualScope(role) & self.activeEffect)) return;
     // Retain the strongest evidence from this test, even after navigating
     // back to settings has detached the target. Never count a previous test.
@@ -173,7 +262,11 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
 }
 
 - (void)recordInterruptionForEffects:(NMVisualEffects)effects {
-    if (self.running && (self.activeEffect & effects)) self.interrupted=YES;
+    [self recordInterruptionForClass:nil effects:effects];
+}
+
+- (void)recordInterruptionForClass:(NSString *)name effects:(NMVisualEffects)effects {
+    if ([self includesClass:name] && (self.activeEffect & effects)) self.interrupted=YES;
 }
 
 - (NSDictionary *)snapshotAtUptime:(NSTimeInterval)now {
@@ -183,6 +276,7 @@ static NSString *NMPreviewReasonKey(NMVisualPreviewEnd reason) {
     NSArray *labels=@[@"waiting",@"sizeBlocked",@"notMounted",@"mounted"];
     return @{@"identifier":self.identifier, @"generation":@(self.generation),
              @"active":@(self.running), @"durationSeconds":@(NMVisualPreviewDuration),
+             @"singleClass":@(self.targetClass!=nil),
              @"elapsedSeconds":@(floor(elapsed)),
              @"remainingSeconds":@(self.running ? ceil(NMVisualPreviewDuration-elapsed) : 0),
              @"interrupted":@(self.interrupted),

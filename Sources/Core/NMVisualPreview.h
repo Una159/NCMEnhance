@@ -11,6 +11,24 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
     NMVisualPreviewEndVerification,
 };
 
+// Immutable choice presented to the user. Membership is bound to the
+// confirmation records and review revision; geometry may legitimately change
+// between opening the picker and returning to a music page.
+@interface NMVisualPreviewSelection : NSObject
+@property(nonatomic,copy,readonly) NSString *identifier;
+@property(nonatomic,copy,readonly) NSArray<NSDictionary *> *targets;
+@property(nonatomic,readonly) NSUInteger generation;
+@property(nonatomic,readonly) BOOL retest;
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                            review:(NSDictionary *)review
+               verificationRecords:(NSDictionary *)records
+                      observations:(NSArray<NSDictionary *> *)observations;
+- (BOOL)isCurrentForReview:(NSDictionary *)review verificationRecords:(NSDictionary *)records;
+// A nil class denotes the separate, explicit group action. A single target
+// cannot accidentally expand into a group.
+- (BOOL)offersClass:(NSString *)targetClass;
+@end
+
 // Main-thread owner supplies monotonic times. This model never sees defaults,
 // UIKit objects, user content, or an undo/backup store. A single live
 // session and at most one completed record per effect exist in memory.
@@ -19,11 +37,19 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 @property(nonatomic,readonly) BOOL running;
 @property(nonatomic,readonly) NMVisualEffects activeEffect;
 @property(nonatomic,readonly) BOOL didMount;
+// Local UI only. Do not add this value to the general diagnostic projection.
+@property(nonatomic,copy,readonly) NSString *targetClass;
 
 - (BOOL)beginIdentifier:(NSString *)identifier
      expectedGeneration:(NSUInteger)generation
     verificationRecords:(NSDictionary *)records
                  uptime:(NSTimeInterval)now;
+- (BOOL)beginIdentifier:(NSString *)identifier
+            targetClass:(NSString *)targetClass
+     expectedGeneration:(NSUInteger)generation
+    verificationRecords:(NSDictionary *)records
+                 uptime:(NSTimeInterval)now;
+- (BOOL)includesClass:(NSString *)name;
 - (BOOL)mustExpireAtUptime:(NSTimeInterval)now;
 - (BOOL)endGeneration:(NSUInteger)generation
                reason:(NMVisualPreviewEnd)reason
@@ -31,8 +57,11 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 - (void)observeRole:(NSString *)role
            decision:(NMVisualDecision)decision
           installed:(NMVisualEffects)installed;
+- (void)observeClass:(NSString *)name role:(NSString *)role
+            decision:(NMVisualDecision)decision installed:(NMVisualEffects)installed;
 // A material may have mounted earlier and then been removed by the page.
 - (void)recordInterruptionForEffects:(NMVisualEffects)effects;
+- (void)recordInterruptionForClass:(NSString *)name effects:(NMVisualEffects)effects;
 - (NSDictionary *)snapshotAtUptime:(NSTimeInterval)now;
 
 // Completed tests never grant permission or enable switches. The generation
@@ -52,6 +81,12 @@ typedef NS_ENUM(NSUInteger, NMVisualPreviewEnd) {
 FOUNDATION_EXPORT NMVisualDecision NMVisualResolveWithPreview(
     NSString *role, NSString *previousRole, BOOL attached, BOOL approved,
     NMVisualEffects saved, NMVisualEffects preview, double width, double height);
+
+// Other classes keep restoration state, but cannot apply either the test
+// effect or their saved effects until the isolated preview ends.
+FOUNDATION_EXPORT NMVisualDecision NMVisualResolveForPreviewTarget(
+    NSString *role, NSString *previousRole, BOOL attached, BOOL approved,
+    NMVisualEffects saved, NMVisualEffects preview, BOOL targeted, double width, double height);
 
 // Diagnostic projection only. It is not a preference source, a restore plan
 // or evidence of a mounted effect. Always export the original saved values.

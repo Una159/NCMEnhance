@@ -25,6 +25,7 @@ SCREENS = (
     "home-light.png", "interface-light.png", "interface-dark.png", "interface-status.png",
     "interface-large.png", "diagnostics-light.png", "preview-options.png", "review-results.png",
     "components-scoped.png", "components.png",
+    "targets-light.png", "targets-dark.png", "target-preview.png",
 )
 
 
@@ -90,6 +91,7 @@ def production_sources():
         "Sources/Features/NMInterfaceVisualAdapter.m",
         "Sources/Settings/NMEnhanceSettingsController.m",
         "Sources/Settings/NMVisualPreviewViewController.m",
+        "Sources/Settings/NMVisualTargetViewController.m",
         "Sources/Core/NMFeatureRegistry.m",
         "Sources/Core/NMVisualReview.m",
         "Sources/Core/NMInterfaceComponentContract.m",
@@ -224,6 +226,24 @@ def validate_result(result):
         "reset prompt is non-destructive until confirmed",
         "stale observation generation and stale saved decisions rejected",
         "saved component remains revocable after reset and opt out",
+        "prepare two independently approved tab classes",
+        "offer a component picker for multiple confirmed classes",
+        "picker lists only eligible classes plus an explicit group",
+        "single target confirmation names only the chosen class",
+        "dark target picker and explicit group selection",
+        "group preview requires its own confirmation",
+        "stale picker after reapproval cannot act on the same row",
+        "start one class over a saved multi-effect baseline",
+        "same role siblings masked and same class instances included",
+        "scoped stop restores all saved classes and redacts share text",
+        "local review identifies the specific class that was exercised",
+        "detached target cannot borrow an attached sibling as evidence",
+        "group action intentionally reopens both eligible classes",
+        "approval withdrawal ends a group without reactivating siblings",
+        "one remaining class takes direct confirmation route",
+        "single approval alert and stale target handling",
+        "background restores an exact-class trial",
+        "finish target isolation without preference or ownership residue",
     }
     if not result.get("checks") or not required.issubset(stages) or len(set(stages)) != len(stages):
         raise RuntimeError(f"Incomplete or repeated UIKit stages, missing: {sorted(required - set(stages))}")

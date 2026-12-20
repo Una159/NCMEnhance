@@ -14,6 +14,12 @@ FOUNDATION_EXPORT NSDictionary *NMInterfaceVisualAdapterSnapshot(void);
 // clear; stop using the live preview generation.
 FOUNDATION_EXPORT NSNotificationName const NMVisualPreviewDidChangeNotification;
 FOUNDATION_EXPORT BOOL NMInterfaceVisualPreviewStart(NSString *identifier, NSUInteger generation);
+@class NMVisualPreviewSelection;
+// Recheck the exact choice the user saw. No fallback from one stale class
+// to the other approved classes of the same role.
+FOUNDATION_EXPORT NMVisualPreviewSelection *NMInterfaceVisualPreviewChoices(NSString *identifier);
+FOUNDATION_EXPORT BOOL NMInterfaceVisualPreviewChoicesCurrent(NMVisualPreviewSelection *selection);
+FOUNDATION_EXPORT BOOL NMInterfaceVisualPreviewStartChoice(NMVisualPreviewSelection *selection, NSString *targetClass);
 FOUNDATION_EXPORT BOOL NMInterfaceVisualPreviewStop(NSUInteger generation);
 FOUNDATION_EXPORT NSDictionary *NMInterfaceVisualPreviewSnapshot(void);
 

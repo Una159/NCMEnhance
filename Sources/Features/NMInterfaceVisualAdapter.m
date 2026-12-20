@@ -19,6 +19,7 @@
 @property(nonatomic,assign) Class checkedClass;
 @property(nonatomic,assign) CGRect checkedBounds;
 @property(nonatomic,assign) NSUInteger checkedEpoch;
+@property(nonatomic,assign) NSUInteger previewGeneration;
 @property(nonatomic,assign) NMVisualEffects paused;
 @property(nonatomic,assign) CGFloat appliedCornerRadius;
 @property(nonatomic,assign) float shadowOpacity;
@@ -71,9 +72,11 @@ static BOOL NMFinishPreview(NSUInteger generation, NMVisualPreviewEnd reason) {
     NMVisualEffects effect=preview.activeEffect;
     for (UIView *view in trackedViews.allObjects) {
         NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
-        if (!(state.active & effect) || state.updating || !view.window) continue;
+        if (state.previewGeneration!=generation || !(state.active & effect) || state.updating || !view.window) continue;
+        NSString *name=NSStringFromClass(view.class);
+        if (![preview includesClass:name]) continue;
         if (!(NMInstalledEffects(view,state) & effect)) {
-            [preview recordInterruptionForEffects:effect];
+            [preview recordInterruptionForClass:name effects:effect];
             break;
         }
     }
@@ -109,15 +112,19 @@ static void NMArmPreviewTimeout(NSUInteger generation, NSTimeInterval delay) {
     [NSRunLoop.mainRunLoop addTimer:previewTimeout forMode:NSRunLoopCommonModes];
 }
 
-BOOL NMInterfaceVisualPreviewStart(NSString *identifier, NSUInteger generation) {
+static BOOL NMStartPreview(NSString *identifier, NSUInteger generation,
+                           NMVisualPreviewSelection *selection, NSString *targetClass) {
     if (!NSThread.isMainThread || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)
         return NO;
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
     if (!feature || feature.availability!=NMFeatureAvailabilityReady) return NO;
     NMExpirePreviewIfNeeded();
+    NSDictionary *records=NMInterfaceVerificationSnapshot();
     if (!preview) preview=[NMVisualPreviewSession new];
-    if (![preview beginIdentifier:identifier expectedGeneration:generation
-              verificationRecords:NMInterfaceVerificationSnapshot() uptime:NMPreviewNow()]) return NO;
+    if (selection && (![selection offersClass:targetClass] ||
+        ![selection isCurrentForReview:preview.reviewSnapshot verificationRecords:records])) return NO;
+    if (![preview beginIdentifier:identifier targetClass:targetClass expectedGeneration:generation
+              verificationRecords:records uptime:NMPreviewNow()]) return NO;
     NSUInteger token=preview.generation;
     previewBackgroundObserver=[NSNotificationCenter.defaultCenter
         addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil
@@ -128,6 +135,21 @@ BOOL NMInterfaceVisualPreviewStart(NSString *identifier, NSUInteger generation) 
     NMScheduleVisualRefresh();
     NMPostPreviewChange();
     return YES;
+}
+
+BOOL NMInterfaceVisualPreviewStart(NSString *identifier, NSUInteger generation) {
+    return NMStartPreview(identifier,generation,nil,nil);
+}
+
+BOOL NMInterfaceVisualPreviewStartChoice(NMVisualPreviewSelection *selection, NSString *targetClass) {
+    if (!selection || !NSThread.isMainThread) return NO;
+    return NMStartPreview(selection.identifier,selection.generation,selection,targetClass);
+}
+
+BOOL NMInterfaceVisualPreviewChoicesCurrent(NMVisualPreviewSelection *selection) {
+    if (!selection || !NSThread.isMainThread) return NO;
+    return [selection isCurrentForReview:NMInterfaceVisualReviewSnapshot()
+                    verificationRecords:NMInterfaceVerificationSnapshot()];
 }
 
 BOOL NMInterfaceVisualPreviewStop(NSUInteger generation) {
@@ -412,13 +434,17 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     policyChecks++;
     NMVisualEffects saved=NMRequestedEffects(role);
     NMVisualEffects temporary=preview.activeEffect;
-    NMVisualEffects requested=saved | (temporary & NMVisualScope(role));
+    BOOL targeted=temporary && (NMVisualScope(role) & temporary) && [preview includesClass:name];
+    // A masked sibling still needs its saved bits for reversible tracking,
+    // but has no preview bit of its own, even if both have the same role.
+    NMVisualEffects requested=saved | (targeted ? temporary : NMVisualNone);
     // Even when all saved flags are off, the preview requires a fresh match.
     BOOL approved=role && (!requested || NMInterfaceVerificationIsApproved(name,role));
     CGRect bounds=requested ? view.bounds : CGRectZero;
     CGSize size=bounds.size;
-    NMVisualDecision decision=NMVisualResolveWithPreview(role,state.role,attached,approved,
-                                                         saved,temporary,size.width,size.height);
+    NMVisualDecision decision=NMVisualResolveForPreviewTarget(role,state.role,attached,approved,
+                                                               saved,temporary,targeted,size.width,size.height);
+    NSUInteger trial=targeted ? preview.generation : 0;
     if (decision.disposition!=NMVisualTrack) {
         if (state) NMInterfaceVisualAdapterRestore(view);
         if (decision.disposition==NMVisualStandby) {
@@ -451,9 +477,13 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     } else {
         NMUpdateEffects(view,state,ownership.applicable);
     }
-    if (temporary && (NMVisualScope(role) & temporary)) {
-        if (state.paused & temporary) [preview recordInterruptionForEffects:state.paused];
-        else if (!preview.didMount) [preview observeRole:role decision:decision installed:state.active];
+    state.previewGeneration=trial;
+    // An insertion can synchronously end the preview. Only attribute
+    // ownership and evidence to the trial which actually planned this view.
+    if (trial && preview.generation==trial && preview.running) {
+        if (state.paused & temporary) [preview recordInterruptionForClass:name effects:state.paused];
+        else if (!preview.didMount)
+            [preview observeClass:name role:role decision:decision installed:state.active];
     }
     if (CGRectEqualToRect(view.bounds,bounds))
         NMRememberLayoutCheck(state,epoch,checkedClass,bounds);
@@ -544,22 +574,39 @@ static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *
 }
 
 static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInterfaceVisualState *state) {
-    if (!view.window || state.updating || objc_getAssociatedObject(view,NMVisualStateKey)!=state) return;
+    if (!view.window || state.updating || objc_getAssociatedObject(view,NMVisualStateKey)!=state ||
+        NMInterfaceHierarchyIsSettingsView(view)) return;
     CGSize size=view.bounds.size;
     [samples addObject:@{@"class":NSStringFromClass(view.class),
                          @"width":@(size.width), @"height":@(size.height),
                          @"installed":@(NMInstalledEffects(view,state)), @"paused":@(state.paused)}];
 }
 
-NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
-    if (!NSThread.isMainThread) return @{@"liveAvailable":@NO};
-    NSDictionary *previewState=NMInterfaceVisualPreviewSnapshot();
+static NSArray<NSDictionary *> *NMCurrentVisualSamples(void) {
     NSMutableArray *samples=[NSMutableArray array];
     for (UIView *view in trackedViews.allObjects)
         NMCaptureVisualSample(samples,view,objc_getAssociatedObject(view,NMVisualStateKey));
     for (UIView *view in standbyViews.allObjects)
         NMCaptureVisualSample(samples,view,nil);
-    NSDictionary *live=NMVisualLiveMetrics(NMApprovedRoles(),samples);
+    return [samples copy];
+}
+
+NMVisualPreviewSelection *NMInterfaceVisualPreviewChoices(NSString *identifier) {
+    if (!NSThread.isMainThread || ![identifier isKindOfClass:NSString.class] ||
+        !NMVisualFeatureBits()[identifier]) return nil;
+    NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+    if (!feature || feature.availability!=NMFeatureAvailabilityReady) return nil;
+    NSDictionary *review=NMInterfaceVisualReviewSnapshot();
+    if ([review[@"running"] boolValue]) return nil;
+    return [[NMVisualPreviewSelection alloc] initWithIdentifier:identifier review:review
+        verificationRecords:NMInterfaceVerificationSnapshot() observations:NMCurrentVisualSamples()];
+}
+
+NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
+    if (!NSThread.isMainThread) return @{@"liveAvailable":@NO};
+    NSDictionary *previewState=NMInterfaceVisualPreviewSnapshot();
+    NSDictionary *live=NMVisualLiveMetricsForPreview(NMApprovedRoles(),NMCurrentVisualSamples(),
+        previewState[@"identifier"],preview.running ? preview.targetClass : nil);
     BOOL tabGlass=NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO);
     BOOL playbarGlass=NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO);
     BOOL tabShadow=NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO);

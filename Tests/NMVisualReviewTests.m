@@ -204,11 +204,38 @@ static void TestReport(void) {
     Check([NMVisualReviewReport(forged,@{},bad) containsString:@"待核对"],@"conflict cannot masquerade as a pass");
 }
 
+static void TestScopedReport(void) {
+    NMVisualPreviewSession *session=[NMVisualPreviewSession new];
+    Check([session beginIdentifier:NMTabGlassID targetClass:@"FixtureTabBar" expectedGeneration:0
+        verificationRecords:Approvals() uptime:10],@"Targeted review start");
+    [session observeClass:@"FixtureTabBar" role:@"tab"
+                 decision:(NMVisualDecision){NMVisualTrack,NMVisualTabGlass} installed:NMVisualTabGlass];
+    Check([session endGeneration:1 reason:NMVisualPreviewEndManual uptime:13],@"Targeted review end");
+    Check(Mark(session,NMTabGlassID,NMVisualFindingNormal),@"Matching target can be reviewed explicitly");
+    NSDictionary *local=Entry(session,NMTabGlassID);
+    Check([local[@"targetClass"] isEqual:@"FixtureTabBar"] && [local[@"singleClass"] isEqual:@YES],
+          @"Only local records identify the exact component");
+    NSString *report=NMVisualReviewReport(session.reviewSnapshot,@{NMTabGlassID:@"底栏玻璃"},@{});
+    Check([report containsString:@"单类预览"] && [report containsString:@"底栏玻璃：显示与操作正常"] &&
+          ![report containsString:@"Fixture"] && ![report containsString:@"PRIVATE"],
+          @"Share scope without a raw class name or evidence text");
+    NMVisualPreviewSelection *retest=[[NMVisualPreviewSelection alloc] initWithIdentifier:NMTabGlassID
+        review:session.reviewSnapshot verificationRecords:Approvals() observations:@[]];
+    Check(retest.retest,@"Warn that switching scope will replace the last result for the same effect");
+    Check(Mark(session,NMTabGlassID,@"lag") &&
+          ![retest isCurrentForReview:session.reviewSnapshot verificationRecords:Approvals()],
+          @"New finding invalidates an old start sheet even without approval changes");
+    Check([session clearReviewsAtRevision:Revision(session)] && !session.targetClass &&
+          ![session.reviewSnapshot.description containsString:@"Fixture"],
+          @"Clear drops both local target names and review records");
+}
+
 int main(void) {
     @autoreleasepool {
         TestMatrix();
         TestStaleSheets();
         TestReport();
+        TestScopedReport();
         NSLog(@"Visual review tests passed: %lu checks",(unsigned long)checks);
     }
     return 0;

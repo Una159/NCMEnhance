@@ -164,6 +164,15 @@ static void CheckPreviewMatrix(void) {
                     Check(current.effects==NMVisualPlan(role,temporary,YES,w,h),@"only target effect, existing geometry checks");
                     if (original.disposition==NMVisualTrack)
                         Check(current.disposition==NMVisualTrack,@"preserve eligibility for paused saved effects");
+                    NMVisualDecision sibling=NMVisualResolveForPreviewTarget(role,nil,YES,YES,saved,temporary,NO,w,h);
+                    Check(!sibling.effects && sibling.disposition==original.disposition,
+                          @"A non-target sibling stays reversible but cannot show even an identical saved effect");
+                    NMVisualDecision selected=NMVisualResolveForPreviewTarget(role,nil,YES,YES,saved,temporary,YES,w,h);
+                    Check(selected.disposition==current.disposition && selected.effects==current.effects,
+                          @"Chosen class preserves the legacy size, scope and membership checks");
+                    NMVisualDecision after=NMVisualResolveForPreviewTarget(role,nil,YES,YES,saved,NMVisualNone,NO,w,h);
+                    Check(after.disposition==original.disposition && after.effects==original.effects,
+                          @"No sticky class filter after the preview ends");
                     NMVisualDecision denied=NMVisualResolveWithPreview(role,nil,YES,NO,saved,temporary,w,h);
                     Check(!denied.effects && denied.disposition==NMVisualForget,@"preview never supplies approval");
                     Check(NMVisualResolveWithPreview(role,nil,NO,YES,saved,temporary,w,h).disposition==NMVisualForget,@"detach");
@@ -231,9 +240,136 @@ static void CheckDiagnosticProjection(void) {
           @"all-off baseline is separate from a live single-effect request");
 }
 
+static void CheckChoiceIdentity(void) {
+    NMVisualPreviewSession *session=[NMVisualPreviewSession new];
+    NSDictionary *empty=session.reviewSnapshot;
+    NSMutableDictionary *records=[Approvals() mutableCopy];
+    NMVisualPreviewSelection *single=[[NMVisualPreviewSelection alloc] initWithIdentifier:NMTabGlassID
+        review:empty verificationRecords:records observations:@[]];
+    Check(single.targets.count==1 && [single offersClass:@"FixtureTabBar"] && ![single offersClass:nil],
+          @"Single approval is pinned, with no group fallback");
+    for (id name in @[@"",NSNull.null,@1,@"FixturePlayBar",@"FixturePlayer",@"fixturetabbar",@"OtherTabBar"]) {
+        Check(![single offersClass:name],@"Only the exact matching approval is offered");
+        Check(![session beginIdentifier:NMTabGlassID targetClass:name expectedGeneration:0
+            verificationRecords:records uptime:1],@"Invalid target cannot broaden into a group");
+    }
+    Check(!session.running && !session.generation,@"Rejected choices leave the session untouched");
+
+    [records addEntriesFromDictionary:Record(@"ElsewherePlayBar",@"playbar",YES)];
+    Check([single isCurrentForReview:empty verificationRecords:records],@"Unrelated approvals do not block tab tests");
+    [records addEntriesFromDictionary:Record(@"OtherTabBar",@"tab",YES)];
+    [records addEntriesFromDictionary:Record(@"DeclinedTabBar",@"tab",NO)];
+    [records addEntriesFromDictionary:Record(@"WrongPlayBar",@"tab",YES)];
+    Check(![single isCurrentForReview:empty verificationRecords:records],@"Changed membership invalidates old sheet");
+    NMVisualPreviewSelection *both=[[NMVisualPreviewSelection alloc] initWithIdentifier:NMTabGlassID
+        review:empty verificationRecords:records observations:@[]];
+    Check([both offersClass:nil] && [both offersClass:@"FixtureTabBar"] && [both offersClass:@"OtherTabBar"] &&
+          ![both offersClass:@"DeclinedTabBar"] && ![both offersClass:@"WrongPlayBar"],
+          @"A group is explicit and only exact approved names can be selected");
+    Check([both.targets[0][@"class"] isEqual:@"FixtureTabBar"] && [both.targets[1][@"class"] isEqual:@"OtherTabBar"],
+          @"Class order is stable even with detached views");
+    Check(![both isCurrentForReview:@{@"revision":@1,@"generation":@0,@"running":@NO} verificationRecords:records] &&
+          ![both isCurrentForReview:@{@"revision":@0,@"generation":@1,@"running":@NO} verificationRecords:records] &&
+          ![both isCurrentForReview:@{@"revision":@0,@"generation":@0,@"running":@YES} verificationRecords:records],
+          @"Review edits, another generation and running trials all invalidate confirmation");
+    NSMutableDictionary *same=[records[@"tab|OtherTabBar"] mutableCopy];
+    same[@"updatedAt"]=@400;
+    records[@"tab|OtherTabBar"]=same;
+    Check(![both isCurrentForReview:empty verificationRecords:records],@"Reapproval invalidates an older class list");
+    NMVisualPreviewSelection *later=[[NMVisualPreviewSelection alloc] initWithIdentifier:NMTabGlassID
+        review:empty verificationRecords:records observations:@[]];
+    same[@"updatedAt"]=@401;
+    Check(![later isCurrentForReview:empty verificationRecords:records],@"Mutable inputs cannot rewrite a frozen choice");
+    Check(![[NMVisualPreviewSelection alloc] initWithIdentifier:@"interface.runtime_observer" review:empty
+        verificationRecords:records observations:@[]],@"Nonvisual feature has no picker");
+    Check(![[NMVisualPreviewSelection alloc] initWithIdentifier:NMTabGlassID review:empty
+        verificationRecords:Record(@"FixturePlayBar",@"playbar",YES) observations:@[]],@"No empty or wrong-role picker");
+    Check(![[NMVisualPreviewSelection alloc] initWithIdentifier:NMTabGlassID review:@{}
+        verificationRecords:records observations:@[]],@"A missing review epoch is not generation zero");
+}
+
+static void CheckTargetMetrics(void) {
+    NSDictionary *roles=@{@"FixtureTabBar":@"tab",@"OtherTabBar":@"tab",@"LastTabBar":@"tab",
+                          @"FixturePlayBar":@"playbar",@"FixturePlayback":@"playback"};
+    NSArray *samples=@[
+        @{@"class":@"FixtureTabBar",@"width":@110,@"height":@84,@"installed":@0,@"paused":@0},
+        @{@"class":@"FixtureTabBar",@"width":@440,@"height":@84,@"installed":@(NMVisualTabGlass),@"paused":@0},
+        @{@"class":@"OtherTabBar",@"width":@400,@"height":@72,@"installed":@(NMVisualTabGlass),@"paused":@(NMVisualTabGlass)},
+        @{@"class":@"NotApprovedTabBar",@"width":@440,@"height":@80,@"installed":@(NMVisualTabGlass)},
+        @{@"class":@"FixturePlayBar",@"width":@320,@"height":@56,@"installed":@(NMVisualPlaybarGlass)}
+    ];
+    NSArray<NSDictionary *> *rows=NMVisualTargetRows(roles,samples,NMTabGlassID);
+    Check(rows.count==3 && [rows[0][@"class"] isEqual:@"FixtureTabBar"] && [rows[2][@"class"] isEqual:@"OtherTabBar"],
+          @"Chooser excludes unapproved and out-of-scope classes");
+    Check([rows[0][@"metrics"] isEqual:@{@"approvedClasses":@1,@"attached":@2,@"sizeBlocked":@1,@"mounted":@1,@"paused":@0}],
+          @"Same class covers all its instances, without including sibling classes");
+    Check([rows[1][@"metrics"][@"attached"] isEqual:@0] && [rows[2][@"metrics"][@"paused"] isEqual:@1] &&
+          [rows[2][@"metrics"][@"mounted"] isEqual:@0],@"Detached, paused and mounted are different states");
+    Check(NMVisualTargetRows(@{@"UITableView":@"tab",@"FixturePlayBar":@"tab"},samples,NMTabGlassID).count==0,
+          @"A corrupt role map cannot create a selectable row");
+    Check(!NMVisualTargetRows(roles,samples,@"unknown").count,@"Unknown effect never means all classes");
+    for (NSDictionary *row in rows) {
+        Check(row.count==3 && !row[@"view"] && !row[@"width"] && !row[@"height"] &&
+              [NSJSONSerialization isValidJSONObject:row],@"No view or raw geometry in chooser state");
+        NSDictionary *scoped=NMVisualLiveMetricsForPreview(roles,samples,NMTabGlassID,row[@"class"]);
+        Check([scoped[NMTabGlassID] isEqual:row[@"metrics"]],@"Preview applies exactly the chosen metric denominator");
+        Check([scoped[NMTabShadowID][@"approvedClasses"] isEqual:@3] &&
+              [scoped[NMPlaybarGlassID][@"mounted"] isEqual:@1],@"Unrelated saved feature scope unchanged");
+    }
+    NSDictionary *gone=NMVisualLiveMetricsForPreview(roles,samples,NMTabGlassID,@"RevokedTabBar");
+    Check([gone[NMTabGlassID][@"approvedClasses"] isEqual:@0] && [gone[NMTabGlassID][@"attached"] isEqual:@0],
+          @"Missing target cannot signal another class as connected");
+    NSDictionary *broad=NMVisualLiveMetrics(roles,samples);
+    Check([broad[NMTabGlassID][@"attached"] isEqual:@3] &&
+          [broad isEqual:NMVisualLiveMetricsForPreview(roles,samples,NMTabGlassID,nil)],@"Group counts preserved");
+}
+
+static void CheckExactClassEvidence(void) {
+    NMVisualPreviewSession *session=[NMVisualPreviewSession new];
+    NSMutableDictionary *records=[Approvals() mutableCopy];
+    [records addEntriesFromDictionary:Record(@"SiblingTabBar",@"tab",YES)];
+    NSMutableString *choice=[@"FixtureTabBar" mutableCopy];
+    Check([session beginIdentifier:NMTabGlassID targetClass:choice expectedGeneration:0
+        verificationRecords:records uptime:10],@"Chosen class starts");
+    [choice appendString:@"Changed"];
+    Check([session includesClass:@"FixtureTabBar"] && ![session includesClass:@"SiblingTabBar"] &&
+          ![session includesClass:nil],@"Exact scope is copied and does not follow a mutable argument");
+    NMVisualDecision mounted={NMVisualTrack,NMVisualTabGlass};
+    [session observeRole:@"tab" decision:mounted installed:NMVisualTabGlass];
+    [session observeClass:@"SiblingTabBar" role:@"tab" decision:mounted installed:NMVisualTabGlass];
+    [session recordInterruptionForEffects:NMVisualTabGlass];
+    [session recordInterruptionForClass:@"SiblingTabBar" effects:NMVisualTabGlass];
+    NSDictionary *waiting=[session snapshotAtUptime:11];
+    Check(!session.didMount && ![waiting[@"interrupted"] boolValue] &&
+          [waiting[@"evidence"] isEqual:@"waiting"],@"No unnamed or sibling evidence on a class-scoped preview");
+    [session observeClass:@"FixtureTabBar" role:@"tab" decision:mounted installed:NMVisualTabGlass];
+    [session recordInterruptionForClass:@"FixtureTabBar" effects:NMVisualTabGlass];
+    Check(session.didMount && [[session snapshotAtUptime:12][@"interrupted"] boolValue],@"Matching class supplies evidence");
+    Check([[session reviewSnapshot][@"targetClass"] isEqual:@"FixtureTabBar"] &&
+          [waiting[@"singleClass"] isEqual:@YES] && !waiting[@"targetClass"] &&
+          ![waiting.description containsString:@"Fixture"],@"Class name only in the local review");
+    Check([session endGeneration:1 reason:NMVisualPreviewEndManual uptime:17],@"Scoped preview finished");
+    NSDictionary *review=session.reviewSnapshot;
+    Check(![session includesClass:@"FixtureTabBar"] && !review[@"targetClass"] &&
+          [review[@"records"][NMTabGlassID][@"targetClass"] isEqual:@"FixtureTabBar"],
+          @"Only the finished local record keeps the previous target");
+    [records addEntriesFromDictionary:Record(@"FixtureTabBar",@"tab",NO)];
+    Check(![session beginIdentifier:NMTabGlassID targetClass:@"FixtureTabBar" expectedGeneration:1
+        verificationRecords:records uptime:20] && [session.reviewSnapshot isEqual:review],
+        @"Revoked class cannot borrow its sibling's approval or destroy the last result");
+    Check([session beginIdentifier:NMTabGlassID expectedGeneration:1 verificationRecords:records uptime:20] &&
+          [session includesClass:@"SiblingTabBar"] && !session.targetClass,@"Group retest clears exact targeting");
+    Check([session endGeneration:2 reason:NMVisualPreviewEndTimeout uptime:80] &&
+          !session.reviewSnapshot[@"records"][NMTabGlassID][@"targetClass"],@"No inherited target label");
+    NSLog(@"Exact component preview passed: choices, stale claims, telemetry and class isolation");
+}
+
 int main(void) {
     @autoreleasepool {
         CheckEntryGuards();
+        CheckChoiceIdentity();
+        CheckTargetMetrics();
+        CheckExactClassEvidence();
         CheckLifetime();
         CheckEvidence();
         CheckInterruptedPreview();

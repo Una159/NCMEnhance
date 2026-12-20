@@ -6,6 +6,8 @@
 #import "../../Sources/Features/NMSettingsEntry.h"
 #import "../../Sources/Core/NMVisualPolicy.h"
 #import "../../Sources/Core/NMVisualReview.h"
+#import "../../Sources/Core/NMVisualPreview.h"
+#import "../../Sources/Settings/NMVisualTargetViewController.h"
 #import "../../Sources/Settings/NMVisualReviewViewController.h"
 #import "../../Sources/Features/NMInterfaceVisualAdapter.h"
 #import "../../Sources/Features/NMInterfaceHierarchyObserver.h"
@@ -245,6 +247,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *stages;
 @property(nonatomic,strong) NSMutableArray<NSString *> *passed;
 @property(nonatomic,copy) NSDictionary *beforePreview;
+@property(nonatomic,strong) NMVisualPreviewSelection *choice;
+@property(nonatomic,copy) NSDictionary *trialSettings;
 @property(nonatomic) NSUInteger stoppedGeneration;
 @property(nonatomic) NSUInteger taps;
 @property(nonatomic) NSUInteger reloadBaseline;
@@ -320,6 +324,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self planReviewUI];
     [self planPluginNavigation];
     [self planComponentVerification];
+    [self planTargetedPreviews];
     [self next];
 }
 
@@ -1117,6 +1122,228 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"A pending trial, preference write or observation survived cleanup");
         PressItem(page.navigationItem.rightBarButtonItems.firstObject);
         Check(!page.navigationItem.rightBarButtonItems.lastObject.enabled,@"Clear must be disabled on an empty round");
+    }];
+}
+
+- (void)planTargetedPreviews {
+    [self add:@"prepare two independently approved tab classes" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check([Saved() isEqual:app.beforePreview],@"Incorrect baseline before isolated tests");
+        NMInterfaceVerificationRecord(@"NMFixtureTabBar",@"tab",YES,@"first confirmed tab");
+        NMVisualPreviewSelection *single=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(single.targets.count==1 && [single offersClass:@"NMFixtureTabBar"] && ![single offersClass:nil],
+              @"One eligible target must never silently widen");
+        NMInterfaceVerificationRecord(@"NMOtherTabBar",@"tab",YES,@"second confirmed tab");
+        Check(!NMInterfaceVisualPreviewChoicesCurrent(single) &&
+              !NMInterfaceVisualPreviewStartChoice(single,@"NMFixtureTabBar"),
+              @"Stale one-choice confirmation started after a second approval");
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(app.choice.targets.count==2 && [app.choice offersClass:nil] &&
+              !NMInterfaceVisualPreviewStartChoice(app.choice,@"NMReviewTabBar") &&
+              !NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixturePlayBar"),
+              @"Target picker offered a rejected or wrong-role class");
+        [app.navigation popToRootViewControllerAnimated:NO];
+        [app.window insertSubview:app.tab atIndex:0];
+        [app.window insertSubview:app.unapproved atIndex:0];
+        [app.window insertSubview:app.bar atIndex:0];
+        Check(NMInterfaceVisualPreviewChoicesCurrent(app.choice),@"Normal attachment invalidated the choice");
+        app.beforeReview=NMInterfaceVerificationSnapshot();
+        NMVisualPreviewViewController *preview=[[NMVisualPreviewViewController alloc]
+            initWithStyle:UITableViewStyleInsetGrouped];
+        [app.navigation pushViewController:preview animated:NO];
+    }];
+    [self add:@"offer a component picker for multiple confirmed classes" delay:0.35 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        VerifyRows(page,3);
+        NSInteger section=page.tableView.numberOfSections-1;
+        UITableViewCell *cell=[page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:section]];
+        Check([cell.detailTextLabel.text containsString:@"可选 2 类组件"],@"Missing class count on the preview list");
+        Select(page,section,1);
+    }];
+    [self add:@"picker lists only eligible classes plus an explicit group" delay:0.8 check:^(NMVisualTestApp *app) {
+        NMVisualTargetViewController *picker=(id)app.navigation.topViewController;
+        Check([picker isKindOfClass:NMVisualTargetViewController.class] && app.navigation.viewControllers.count==3,
+              @"Multi-target selection skipped the class picker");
+        VerifyRows(picker,3);
+        Check(picker.tableView.numberOfSections==2 && [picker.tableView numberOfRowsInSection:0]==2 &&
+              [picker.tableView numberOfRowsInSection:1]==1,@"Expected two separate classes and a group choice");
+        UITableViewCell *one=[picker.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+        UITableViewCell *two=[picker.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
+        Check([one.detailTextLabel.text isEqual:@"NMFixtureTabBar"] &&
+              [two.detailTextLabel.text isEqual:@"NMOtherTabBar"] &&
+              [one.textLabel.text containsString:@"已连接 1 个"] && [two.textLabel.text containsString:@"已连接 1 个"],
+              @"Class ordering, labels or live metrics incorrect");
+        Capture(app.window,@"targets-light.png");
+        Select(picker,0,0);
+    }];
+    [self add:@"single target confirmation names only the chosen class" delay:0.65 check:^(NMVisualTestApp *app) {
+        UIAlertController *sheet=(id)app.navigation.topViewController.presentedViewController;
+        Check([sheet isKindOfClass:UIAlertController.class] && sheet.actions.count==2 &&
+              [sheet.message containsString:@"NMFixtureTabBar"] && ![sheet.message containsString:@"NMOtherTabBar"] &&
+              ![NMInterfaceVisualReviewSnapshot()[@"running"] boolValue],@"Selection started early or named the wrong class");
+        [sheet dismissViewControllerAnimated:NO completion:nil];
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    }];
+    [self add:@"dark target picker and explicit group selection" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMVisualTargetViewController *picker=(id)app.navigation.topViewController;
+        PressItem(picker.navigationItem.rightBarButtonItem);
+        VerifyRows(picker,3);
+        Check(picker.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark,@"Target picker did not follow dark mode");
+        Capture(app.window,@"targets-dark.png");
+        Select(picker,1,0);
+    }];
+    [self add:@"group preview requires its own confirmation" delay:0.65 check:^(NMVisualTestApp *app) {
+        UIAlertController *sheet=(id)app.navigation.topViewController.presentedViewController;
+        Check([sheet isKindOfClass:UIAlertController.class] && [sheet.message containsString:@"全部 2 类"] &&
+              [Saved() isEqual:app.beforePreview] && [NMInterfaceVerificationSnapshot() isEqual:app.beforeReview] &&
+              ![NMInterfaceVisualReviewSnapshot()[@"running"] boolValue],
+              @"Group selection mutated the configuration before confirmation");
+        [sheet dismissViewControllerAnimated:NO completion:nil];
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+    }];
+    [self add:@"stale picker after reapproval cannot act on the same row" delay:0.35 check:^(NMVisualTestApp *app) {
+        NMVisualTargetViewController *picker=(id)app.navigation.topViewController;
+        NMInterfaceVerificationRecord(@"NMOtherTabBar",@"tab",NO,@"other editor revoked");
+        NMInterfaceVerificationRecord(@"NMOtherTabBar",@"tab",YES,@"another verified decision");
+        Select(picker,0,0);
+        Check(picker.navigationItem.prompt.length && !picker.presentedViewController &&
+              !NMInterfaceVisualPreviewStartChoice(app.choice,nil) &&
+              !NMInterfaceVisualPreviewStartChoice(app.choice,@"NMOtherTabBar"),
+              @"Old targets allowed a preview after revoke and reapprove");
+        app.beforeReview=NMInterfaceVerificationSnapshot();
+        Set(NMTabGlassID,YES);
+        Set(NMPlaybarGlassID,YES);
+        app.trialSettings=Saved();
+    }];
+    [self add:@"start one class over a saved multi-effect baseline" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab) && Material(app.unapproved) && Material(app.bar),
+              @"Expected all saved materials before isolation");
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixtureTabBar"),@"Valid scoped preview rejected");
+        Check(!NMInterfaceVisualPreviewChoices(NMTabGlassID) && !NMInterfaceVisualPreviewStartChoice(app.choice,nil),
+              @"A second chooser could replace a running trial");
+        [app.navigation popViewControllerAnimated:NO];
+    }];
+    [self add:@"same role siblings masked and same class instances included" delay:0.4 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab) && !Material(app.unapproved) && !Material(app.bar),
+              @"Saved sibling leaked through the per-class preview");
+        Check([Live(NMTabGlassID)[@"mounted"] isEqual:@1] && [Live(NMTabGlassID)[@"attached"] isEqual:@1] &&
+              [Live(NMTabShadowID)[@"approvedClasses"] isEqual:@2],@"Wrong preview metric scope");
+        NMFixtureTabBar *second=[[NMFixtureTabBar alloc] initWithFrame:CGRectMake(0,0,320,70)];
+        [app.window insertSubview:second atIndex:0];
+        Relayout(app.unapproved,12);
+        Check(Material(second) && !Material(app.unapproved) && [Live(NMTabGlassID)[@"mounted"] isEqual:@2] &&
+              [Live(NMTabGlassID)[@"attached"] isEqual:@2],@"Exact class filter is not an instance or role filter");
+        [second removeFromSuperview];
+        Check(!Material(second) && [Saved() isEqual:app.trialSettings] &&
+              [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],@"Detach or preview changed saved state");
+        NSDictionary *projected=NMInterfaceVisualAdapterSnapshot();
+        Check([projected[@"preview"][@"singleClass"] boolValue] &&
+              ![projected.description containsString:@"NMFixtureTabBar"] &&
+              [NMInterfaceVisualReviewSnapshot()[@"targetClass"] isEqual:@"NMFixtureTabBar"],
+              @"Target name leaked into aggregate metrics or disappeared from local status");
+        NMVisualPreviewViewController *preview=(id)app.navigation.topViewController;
+        VerifyRows(preview,3);
+        UITableViewCell *result=[preview.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+        Check([result.detailTextLabel.text containsString:@"NMFixtureTabBar"] &&
+              [result.detailTextLabel.text containsString:@"曾挂载"],@"In-progress preview does not identify the target");
+        Capture(app.window,@"target-preview.png");
+        PressItem(preview.navigationItem.rightBarButtonItem);
+    }];
+    [self add:@"scoped stop restores all saved classes and redacts share text" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab) && Material(app.unapproved) && Material(app.bar) &&
+              [Live(NMTabGlassID)[@"mounted"] isEqual:@2] && [Saved() isEqual:app.trialSettings],
+              @"Manual stop lost saved sibling or playback material");
+        NSDictionary *review=NMInterfaceVisualReviewSnapshot();
+        NSDictionary *record=review[@"records"][NMTabGlassID];
+        NSString *share=NMVisualReviewReport(review,@{},@{});
+        Check([record[@"targetClass"] isEqual:@"NMFixtureTabBar"] && [record[@"evidence"] isEqual:@"mounted"] &&
+              ![record[@"interrupted"] boolValue] && [share containsString:@"单类预览"] &&
+              ![share containsString:@"NMFixture"] && ![share containsString:@"NMOther"],
+              @"Local review or share scope inconsistent");
+        Check(!NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixtureTabBar"),@"Old picker started a retest");
+        Set(NMTabGlassID,NO);
+        Set(NMPlaybarGlassID,NO);
+        [app.tab removeFromSuperview];
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        Select(page,0,0);
+    }];
+    [self add:@"local review identifies the specific class that was exercised" delay:0.75 check:^(NMVisualTestApp *app) {
+        NMVisualReviewViewController *review=(id)app.navigation.topViewController;
+        Check([review isKindOfClass:NMVisualReviewViewController.class],@"Cannot open scoped review");
+        VerifyRows(review,3);
+        NSUInteger row=[NMVisualReviewIdentifiers() indexOfObject:NMTabGlassID];
+        UITableViewCell *cell=[review.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]];
+        Check([cell.detailTextLabel.text containsString:@"NMFixtureTabBar"],@"Local review lost its target identity");
+        [app.navigation popViewControllerAnimated:NO];
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(app.choice.retest && NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixtureTabBar"),
+              @"A detached but approved target cannot wait for its page");
+    }];
+    [self add:@"detached target cannot borrow an attached sibling as evidence" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.unapproved) && [Live(NMTabGlassID)[@"attached"] isEqual:@0] &&
+              [NMInterfaceVisualPreviewSnapshot()[@"evidence"] isEqual:@"waiting"],
+              @"Wrong class counted as mounted while waiting");
+        app.tab.frame=CGRectMake(16,110,90,50);
+        [app.window insertSubview:app.tab atIndex:0];
+        Check(!Material(app.tab) && [NMInterfaceVisualPreviewSnapshot()[@"evidence"] isEqual:@"sizeBlocked"],
+              @"Class choice bypassed size requirements");
+        app.tab.frame=CGRectMake(16,110,315,77);
+        NMInterfaceVisualAdapterRefresh(app.tab);
+        Check(Material(app.tab) && !Material(app.unapproved) &&
+              [NMInterfaceVisualPreviewSnapshot()[@"evidence"] isEqual:@"mounted"],@"Chosen class could not resume");
+        [Material(app.tab) removeFromSuperview];
+        Check(NMInterfaceVisualPreviewStop(Generation()),@"Selected trial could not stop");
+        NSDictionary *record=NMInterfaceVisualReviewSnapshot()[@"records"][NMTabGlassID];
+        Check([record[@"interrupted"] boolValue] && ![NMVisualFindingChoices(record) containsObject:NMVisualFindingNormal],
+              @"Target material loss just before stop must block a normal verdict");
+    }];
+    [self add:@"group action intentionally reopens both eligible classes" delay:0.18 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.tab) && !Material(app.bar) && !Material(app.unapproved),@"Residual effect between trials");
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check([app.choice offersClass:nil] && NMInterfaceVisualPreviewStartChoice(app.choice,nil),
+              @"Cannot explicitly request the original group preview");
+    }];
+    [self add:@"approval withdrawal ends a group without reactivating siblings" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab) && Material(app.unapproved) && !Material(app.bar) &&
+              [Live(NMTabGlassID)[@"mounted"] isEqual:@2] && !NMInterfaceVisualReviewSnapshot()[@"targetClass"],
+              @"Group kept a stale target filter or included an unrelated effect");
+        NMInterfaceVerificationRecord(@"NMOtherTabBar",@"tab",NO,@"revoke during grouped preview");
+        NSDictionary *result=NMInterfaceVisualPreviewSnapshot();
+        Check([result[@"endReason"] isEqual:@"verification"] && ![result[@"singleClass"] boolValue],
+              @"Approval withdrawal did not stop group preview");
+    }];
+    [self add:@"one remaining class takes direct confirmation route" delay:0.3 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.tab) && !Material(app.unapproved) && !Material(app.bar),@"Leak after revocation");
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        Select(page,page.tableView.numberOfSections-1,1);
+    }];
+    [self add:@"single approval alert and stale target handling" delay:0.7 check:^(NMVisualTestApp *app) {
+        NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        UIAlertController *alert=(id)page.presentedViewController;
+        Check([page isKindOfClass:NMVisualPreviewViewController.class] && [alert isKindOfClass:UIAlertController.class] &&
+              [alert.message containsString:@"NMFixtureTabBar"] && [alert.message containsString:@"替换"],
+              @"Direct confirmation skipped the target or retest warning");
+        [alert dismissViewControllerAnimated:NO completion:nil];
+        app.choice=NMInterfaceVisualPreviewChoices(NMTabGlassID);
+        Check(NMInterfaceVisualPreviewStartChoice(app.choice,@"NMFixtureTabBar"),@"Cannot run final scoped trial");
+    }];
+    [self add:@"background restores an exact-class trial" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(Material(app.tab) && !Material(app.unapproved),@"Unexpected exact-class baseline");
+        [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidEnterBackgroundNotification
+                                                          object:UIApplication.sharedApplication];
+    }];
+    [self add:@"finish target isolation without preference or ownership residue" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check([NMInterfaceVisualPreviewSnapshot()[@"endReason"] isEqual:@"background"] &&
+              !Material(app.tab) && !Material(app.bar) && !Material(app.unapproved) &&
+              [app.beforePreview isEqual:Saved()] && !NMInterfaceVisualPreviewChoicesCurrent(app.choice),
+              @"Targeted preview survived the background notification or wrote settings");
+        NMInterfaceVerificationRecord(@"NMFixtureTabBar",@"tab",NO,@"end target fixture");
+        [app.tab removeFromSuperview];
+        [app.unapproved removeFromSuperview];
+        [app.bar removeFromSuperview];
+        [app.navigation popToRootViewControllerAnimated:NO];
+        app.choice=nil;
+        app.trialSettings=nil;
     }];
 }
 @end

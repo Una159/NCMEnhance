@@ -10,6 +10,17 @@ FOUNDATION_EXPORT NSString *NMFeatureStatusText(NSString *identifier, BOOL enabl
 // contains no view references, geometry, or per-instance identifiers.
 FOUNDATION_EXPORT NSDictionary<NSString *,NSDictionary *> *NMVisualLiveMetrics(
     NSDictionary<NSString *,NSString *> *approvedRoles, NSArray<NSDictionary *> *observations);
+// Only the active effect is narrowed. Other rows keep reporting the complete
+// saved scope so paused settings can be restored and explained correctly.
+FOUNDATION_EXPORT NSDictionary<NSString *,NSDictionary *> *NMVisualLiveMetricsForPreview(
+    NSDictionary<NSString *,NSString *> *approvedRoles, NSArray<NSDictionary *> *observations,
+    NSString *identifier, NSString *targetClass);
+// Local chooser only: an approved class, its role and scalar metrics. Never
+// keep a view, raw geometry or an instance identifier in the navigation stack.
+FOUNDATION_EXPORT NSArray<NSDictionary *> *NMVisualTargetRows(
+    NSDictionary<NSString *,NSString *> *approvedRoles, NSArray<NSDictionary *> *observations,
+    NSString *identifier);
+FOUNDATION_EXPORT NSString *NMVisualRoleTitle(NSString *role);
 FOUNDATION_EXPORT NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifier, BOOL enabled,
                                                               NSInteger availability, NSDictionary *snapshot);
 

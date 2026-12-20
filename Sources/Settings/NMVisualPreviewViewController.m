@@ -1,5 +1,6 @@
 #import "NMVisualPreviewViewController.h"
 #import "NMVisualReviewViewController.h"
+#import "NMVisualTargetViewController.h"
 #import "../Core/NMVisualReview.h"
 #import "NMInterfaceVerificationViewController.h"
 #import "../Core/NMFeatureRegistry.h"
@@ -143,6 +144,7 @@
     if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuse];
     cell.textLabel.numberOfLines=0;
     cell.detailTextLabel.numberOfLines=0;
+    cell.detailTextLabel.lineBreakMode=NSLineBreakByCharWrapping;
     cell.textLabel.adjustsFontForContentSizeCategory=YES;
     cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
     cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
@@ -154,6 +156,8 @@
         NSDictionary *record=self.review[@"records"][self.preview[@"identifier"]];
         cell.detailTextLabel.text=record
             ? [NSString stringWithFormat:@"%@\n%@",NMVisualFindingTitle(record[@"finding"]),evidence] : evidence;
+        NSString *name=self.running ? self.review[@"targetClass"] : record[@"targetClass"];
+        if (name.length) cell.detailTextLabel.text=[NSString stringWithFormat:@"%@\n%@",name,cell.detailTextLabel.text];
         cell.selectionStyle=self.running ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
         cell.accessoryType=self.running ? UITableViewCellAccessoryNone : UITableViewCellAccessoryDisclosureIndicator;
         cell.accessibilityTraits=self.running ? UIAccessibilityTraitStaticText : UIAccessibilityTraitButton;
@@ -163,21 +167,27 @@
     NMFeatureDescriptor *feature=self.features[path.row];
     NSDictionary *metrics=self.metrics[feature.identifier];
     BOOL ready=feature.availability==NMFeatureAvailabilityReady;
-    BOOL approved=[metrics[@"approvedClasses"] unsignedIntegerValue]>0;
+    NSUInteger count=[metrics[@"approvedClasses"] unsignedIntegerValue];
+    BOOL approved=count>0;
     BOOL selected=self.running && [feature.identifier isEqual:self.preview[@"identifier"]];
     cell.textLabel.text=feature.title;
     cell.textLabel.textColor=(!self.running || selected) && ready ? UIColor.labelColor : UIColor.secondaryLabelColor;
     if (!ready) cell.detailTextLabel.text=@"当前版本不可预览";
     else if (!approved) cell.detailTextLabel.text=@"需先确认组件";
-    else if (selected) cell.detailTextLabel.text=@"正在单独预览";
-    else cell.detailTextLabel.text=NMFeatureIsEnabled(feature) ? @"已保存：开启" : @"已保存：关闭";
+    else if (selected) cell.detailTextLabel.text=self.review[@"targetClass"] ? @"正在单类预览" : @"正在整组预览";
+    else {
+        NSString *saved=NMFeatureIsEnabled(feature) ? @"已保存：开启" : @"已保存：关闭";
+        cell.detailTextLabel.text=count>1 && !self.running
+            ? [NSString stringWithFormat:@"%@ · 可选 %lu 类组件",saved,(unsigned long)count] : saved;
+    }
     BOOL selectable=ready && !self.running;
     cell.selectionStyle=selectable ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
     cell.accessoryType=selected ? UITableViewCellAccessoryCheckmark :
         (selectable ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone);
     cell.accessibilityTraits=selectable ? UIAccessibilityTraitButton :
         (selected ? UIAccessibilityTraitSelected : UIAccessibilityTraitNotEnabled);
-    cell.accessibilityHint=selectable ? (approved ? @"确认后开始预览" : @"查看此效果的适用组件") : nil;
+    cell.accessibilityHint=selectable ? (!approved ? @"查看此效果的适用组件" :
+        (count>1 ? @"选择一类组件或整组预览" : @"确认后开始预览")) : nil;
     return cell;
 }
 
@@ -218,30 +228,24 @@
     if (path.section!=(self.preview.count ? 1 : 0) || (NSUInteger)path.row>=self.features.count) return;
     NMFeatureDescriptor *feature=self.features[path.row];
     if (feature.availability!=NMFeatureAvailabilityReady) return;
-    if (![self.metrics[feature.identifier][@"approvedClasses"] unsignedIntegerValue]) {
+    NMVisualPreviewSelection *selection=NMInterfaceVisualPreviewChoices(feature.identifier);
+    if (!selection) {
         [self showVerificationForEffect:feature.identifier];
         return;
     }
-    NSUInteger generation=[self.review[@"generation"] unsignedIntegerValue];
-    NSUInteger revision=[self.review[@"revision"] unsignedIntegerValue];
-    BOOL retest=self.review[@"records"][feature.identifier]!=nil;
-    NSString *title=[NSString stringWithFormat:@"预览「%@」60 秒？",feature.title];
-    NSString *message=@"只显示这一项视觉效果，不改动开关。请返回原页面查看效果并测试原有按钮。到时或进入后台后恢复原设置。";
-    if (retest) message=[message stringByAppendingString:@"\n\n重新预览将替换此项上次的验收记录。"];
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:title
-        message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    if (selection.targets.count>1) {
+        NMVisualTargetViewController *picker=[[NMVisualTargetViewController alloc] initWithSelection:selection];
+        [self.navigationController pushViewController:picker animated:YES];
+        return;
+    }
     __weak typeof(self) weakSelf=self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"开始预览" style:UIAlertActionStyleDefault
-        handler:^(__unused UIAlertAction *action) {
-            typeof(self) strongSelf=weakSelf;
-            if (!strongSelf.viewIfLoaded.window || strongSelf.navigationController.topViewController!=strongSelf) return;
-            if ([NMInterfaceVisualReviewSnapshot()[@"revision"] unsignedIntegerValue]!=revision ||
-                !NMInterfaceVisualPreviewStart(feature.identifier,generation)) {
-                [strongSelf readState];
-                strongSelf.navigationItem.prompt=@"状态已变化，请重新选择";
+    [NMVisualTargetViewController confirmOnPage:self selection:selection
+        targetClass:selection.targets.firstObject[@"class"] completion:^(BOOL started) {
+            typeof(self) page=weakSelf;
+            if (!started) {
+                [page readState];
+                page.navigationItem.prompt=@"组件或记录已变化，请重新选择";
             }
-        }]];
-    [self presentViewController:alert animated:YES completion:nil];
+        }];
 }
 @end
