@@ -141,7 +141,7 @@ static void NMRemoveSharedFile(NSURL *url) {
 }
 - (void)visualPreviewChanged:(NSNotification *)note {
     self.visualSnapshot=nil;
-    if (self.viewIfLoaded.window && self.hasAppeared) [self refreshVisibleSettingsForIdentifier:nil];
+    if (self.viewIfLoaded.window) [self refreshVisibleSettingsForIdentifier:nil];
 }
 
 - (NSArray<UIMenuElement *> *)singleFeatureActions {
@@ -496,10 +496,14 @@ static void NMRemoveSharedFile(NSURL *url) {
         detail=detail.length ? [NSString stringWithFormat:@"%@\n%@",detail,status] : status;
     if (toggle.on!=enabled) toggle.on=enabled;
     toggle.enabled=feature.availability!=NMFeatureAvailabilityUnavailable || enabled;
-    toggle.accessibilityHint=detail;
-    if ([cell.detailTextLabel.text isEqual:detail]) return NO;
-    cell.detailTextLabel.text=detail;
-    return YES;
+    BOOL changed=![cell.detailTextLabel.text isEqual:detail];
+    if (changed) cell.detailTextLabel.text=detail;
+    // The standard subtitle cell may normalize the string for display.
+    // Both the grouped cell and its accessory should announce what is shown.
+    NSString *rendered=cell.detailTextLabel.text;
+    cell.accessibilityHint=rendered;
+    toggle.accessibilityHint=rendered;
+    return changed;
 }
 
 - (NSString *)committedQuery {
@@ -524,7 +528,8 @@ static void NMRemoveSharedFile(NSURL *url) {
         force=force || rowsChanged;
     }
     if (force) [self reloadSettingsTable];
-    else if (self.hasAppeared) [self refreshVisibleSettingsForIdentifier:identifier];
+    else if (self.hasAppeared || self.viewIfLoaded.window)
+        [self refreshVisibleSettingsForIdentifier:identifier];
 }
 - (void)featureSwitchChanged:(UISwitch *)sender {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier);
@@ -663,8 +668,11 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (void)refreshVisibleSettingsForIdentifier:(NSString *)identifier {
     BOOL home=!self.categoryPage && !self.showingGlobalSearch;
     BOOL changed=NO;
-    for (NSIndexPath *path in self.tableView.indexPathsForVisibleRows) {
-        UITableViewCell *cell=[self.tableView cellForRowAtIndexPath:path];
+    // During a push or height animation the row can be on screen before
+    // viewDidAppear. Iterate the actual cells and resolve their current rows.
+    for (UITableViewCell *cell in self.tableView.visibleCells) {
+        NSIndexPath *path=[self.tableView indexPathForCell:cell];
+        if (!path) continue;
         if (home) {
             NMSettingsHomeItem *row=NMSettingsHomeItemAt(path.section,path.row);
             if (!row || ![cell.reuseIdentifier isEqual:@"NMCategoryCell"]) continue;

@@ -275,6 +275,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
             [self.passed addObject:name];
             [self next];
         } @catch (NSException *exception) {
+            // This is a disposable test app containing only synthetic UI.
+            // Preserve the original assertion even if screenshotting fails.
+            @try { Capture(self.window,@"failed-stage.png"); }
+            @catch (NSException *captureError) { NSLog(@"Capture failed: %@",captureError.name); }
             [self complete:name error:exception.reason ?: exception.name];
         }
     });
@@ -653,8 +657,15 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         UITableViewCell *cell=VisibleSwitch(panel,NMTabGlassID);
         VerifyDetailFits(cell);
         UISwitch *toggle=(UISwitch *)cell.accessoryView;
-        Check(toggle.on && [cell.detailTextLabel.text containsString:@"已开启"] &&
-              [cell.detailTextLabel.text isEqual:toggle.accessibilityHint],@"Missing live status or wrong accessibility text");
+        NSString *detail=cell.detailTextLabel.text;
+        NSString *trace=[NSString stringWithFormat:
+            @"switch=%d, saved=%d, detail=%@, switchHint=%@, cellHint=%@, transition=%d",
+            toggle.isOn,NMFeatureIsEnabled(NMFeatureWithIdentifier(NMTabGlassID)),detail,
+            toggle.accessibilityHint,cell.accessibilityHint,panel.navigationController.transitionCoordinator!=nil];
+        Check(toggle.on,[@"Switch reverted: " stringByAppendingString:trace]);
+        Check([detail containsString:@"已开启"],[@"Stale visible row: " stringByAppendingString:trace]);
+        Check([detail isEqual:toggle.accessibilityHint], [@"Stale switch hint: " stringByAppendingString:trace]);
+        Check([detail isEqual:cell.accessibilityHint], [@"Stale row hint: " stringByAppendingString:trace]);
         Check(InterfaceReloadCount()==app.reloadBaseline,@"A single status update reloaded the table");
         Check(![(UISwitch *)VisibleSwitch(panel,NMPlaybarGlassID).accessoryView isOn],@"Other surface toggled");
         Capture(app.window,@"interface-status.png");

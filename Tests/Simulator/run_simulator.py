@@ -233,6 +233,12 @@ def wait_for_report(folder, output, model, runtime):
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     output.mkdir(parents=True, exist_ok=True)
     (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    if result.get("status") != "passed":
+        # Only synthetic test surfaces, never the host app or its container.
+        for name in (*SCREENS, "failed-stage.png"):
+            capture = folder / name
+            if capture.is_file():
+                shutil.copyfile(capture, output / name)
     validate_result(result)
     for name in SCREENS:
         image = folder / name

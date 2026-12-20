@@ -137,7 +137,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: NCMEnhance-UIKit-failure
-          path: ${{ runner.temp }}/NCMEnhance-UIKit/*.json
+          path: |
+            ${{ runner.temp }}/NCMEnhance-UIKit/*.json
+            ${{ runner.temp }}/NCMEnhance-UIKit/*.png
           if-no-files-found: warn
       - name: Upload simulator results and settings captures
         uses: actions/upload-artifact@v4
