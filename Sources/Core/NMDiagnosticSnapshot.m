@@ -277,6 +277,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             visual[@"refreshPending"],visual[@"standbyLimitHits"]];
         [text appendFormat:@"- visual stablePasses=%@ conflictPauses=%@\n",
             visual[@"stablePasses"] ?: @0,visual[@"conflictPauses"] ?: @0];
+        [text appendFormat:@"- visual policyChecks=%@ reusedLayouts=%@\n",
+            visual[@"policyChecks"] ?: @0,visual[@"reusedLayouts"] ?: @0];
     } else [text appendString:@"- visual: 未采集当前界面状态\n"];
     [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 

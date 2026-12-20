@@ -23,6 +23,8 @@ jobs:
               assert plistlib.loads((p/f).read_bytes())['Filter']['Bundles'] == ['com.netease.cloudmusic']
           assert (p/'Tweak.xm').is_file()
           PY
+      - name: Test simulator build and report validation
+        run: python3 -B -m unittest discover -s Tests/Simulator -p 'test_runner.py' -v
       - name: Test preference defaults
         run: |
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMPreferences.m \
@@ -127,8 +129,16 @@ jobs:
             artifacts/inject/NCMEnhance.plist
           if-no-files-found: error
       - name: Test UIKit in a disposable iPhone simulator
-        timeout-minutes: 10
+        id: simulator
+        timeout-minutes: 15
         run: python3 Tests/Simulator/run_simulator.py --output "$RUNNER_TEMP/NCMEnhance-UIKit"
+      - name: Preserve failed simulator diagnostics
+        if: failure() && steps.simulator.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NCMEnhance-UIKit-failure
+          path: ${{ runner.temp }}/NCMEnhance-UIKit/*.json
+          if-no-files-found: warn
       - name: Upload simulator results and settings captures
         uses: actions/upload-artifact@v4
         with:

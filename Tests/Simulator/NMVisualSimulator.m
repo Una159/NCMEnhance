@@ -154,6 +154,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic,strong) NMFixturePlayBar *bar;
 @property(nonatomic,strong) NMFixturePlayer *player;
 @property(nonatomic,copy) NSDictionary *beforeReview;
+@property(nonatomic,copy) NSDictionary *layoutBurst;
 @property(nonatomic,strong) NMOtherTabBar *unapproved;
 @property(nonatomic,strong) UIButton *button;
 @property(nonatomic,strong) UINavigationController *navigation;
@@ -190,6 +191,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         @"checks":@(checks),@"passed":[self.passed copy],@"stage":stage,@"error":failure ?: @"",
         @"systemVersion":UIDevice.currentDevice.systemVersion,
         @"timeoutCheckedAfterSeconds":@(self.deadlineObserved),
+        @"layoutBurst":self.layoutBurst ?: @{},
         @"scope":@"standalone UIKit fixtures, not the music app"});
     [self.stages removeAllObjects];
 }
@@ -287,11 +289,20 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(hit==app.button,@"Material intercepts the original tap target");
         [app.button sendActionsForControlEvents:UIControlEventTouchUpInside];
         Check(app.taps==1,@"Control handler not called exactly once");
-        NSUInteger before=[NMInterfaceVisualAdapterSnapshot()[@"stablePasses"] unsignedIntegerValue];
+        NSDictionary *initial=NMInterfaceVisualAdapterSnapshot();
+        NSUInteger before=[initial[@"stablePasses"] unsignedIntegerValue];
         Relayout(app.tab,256);
         Check(Material(app.tab)==material && app.tab.materialInsertions==1,@"Stable layout churned material");
-        NSUInteger after=[NMInterfaceVisualAdapterSnapshot()[@"stablePasses"] unsignedIntegerValue];
+        NSDictionary *finalState=NMInterfaceVisualAdapterSnapshot();
+        NSUInteger after=[finalState[@"stablePasses"] unsignedIntegerValue];
+        NSUInteger reused=[finalState[@"reusedLayouts"] unsignedIntegerValue]-
+            [initial[@"reusedLayouts"] unsignedIntegerValue];
+        NSUInteger full=[finalState[@"policyChecks"] unsignedIntegerValue]-
+            [initial[@"policyChecks"] unsignedIntegerValue];
+        app.layoutBurst=@{@"requested":@256,@"stable":@(after-before),@"reused":@(reused),
+                          @"policyChecks":@(full)};
         Check(after>=before+256,@"Unchanged layouts missed the stable path");
+        Check(reused>=255 && full<=1,@"Repeated layouts re-read policy within one main-queue turn");
         app.tab.frame=CGRectMake(16,110,119,80);
         Relayout(app.tab,1);
         Check(!Material(app.tab) && [Live(NMTabGlassID)[@"sizeBlocked"] isEqual:@1],@"Narrow tab must defer material");
@@ -302,6 +313,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
 
     [self add:@"external material removal and independent shadows" delay:0.05 check:^(NMVisualTestApp *app) {
+        NMInterfaceVisualAdapterApply(app.tab);
+        NMInterfaceVisualAdapterRefresh(app.tab);
         NSUInteger inserted=app.tab.materialInsertions;
         [Material(app.tab) removeFromSuperview];
         Relayout(app.tab,256);
@@ -350,10 +363,45 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 }
 
 - (void)planPreviews {
+    [self add:@"in-turn switch edits and verification revocation" delay:0.05 check:^(NMVisualTestApp *app) {
+        NMOtherTabBar *other=app.unapproved;
+        NMInterfaceVerificationRecord(NSStringFromClass(other.class),@"tab",YES,@"temporary test target");
+        NMInterfaceVisualAdapterApply(other);
+        UIVisualEffectView *material=Material(other);
+        Check(material && other.layer.shadowOpacity==0,@"Bad baseline for policy invalidation");
+        NMInterfaceVisualAdapterRefresh(other);
+        Set(NMTabShadowID,YES);
+        NMInterfaceVisualAdapterRefresh(other);
+        Check(other.layer.shadowOpacity==0.12f && Material(other)==material,@"Cached off ignored synchronous enable");
+        Set(NMTabShadowID,NO);
+        NMInterfaceVisualAdapterRefresh(other);
+        Check(other.layer.shadowOpacity==0 && Material(other)==material,@"Coalesced edit ignored synchronous disable");
+        NMInterfaceVerificationRecord(NSStringFromClass(other.class),@"tab",NO,@"synchronous revoke");
+        NMInterfaceVisualAdapterRefresh(other);
+        Check(!Material(other) && other.layer.shadowOpacity==0,@"Revoked view reused its previous authorization");
+        Check(Material(app.tab)!=nil,@"Revocation affected an unrelated class");
+    }];
+
+    [self add:@"layout reuse expires on the next main-queue turn" delay:0.08 check:^(NMVisualTestApp *app) {
+        // Force a known baseline, then do not issue a layout in between the
+        // refresh and the queued assertion in the next stage.
+        NMInterfaceVisualAdapterApply(app.tab);
+        NSUInteger before=[NMInterfaceVisualAdapterSnapshot()[@"reusedLayouts"] unsignedIntegerValue];
+        NMInterfaceVisualAdapterRefresh(app.tab);
+        Check([NMInterfaceVisualAdapterSnapshot()[@"reusedLayouts"] unsignedIntegerValue]==before+1,
+              @"A stable in-turn refresh should reuse the validation");
+    }];
+
     [self add:@"preview starts without writing saved switches" delay:0.05 check:^(NMVisualTestApp *app) {
         app.beforePreview=Saved();
+        NSUInteger before=[NMInterfaceVisualAdapterSnapshot()[@"policyChecks"] unsignedIntegerValue];
+        NMInterfaceVisualAdapterRefresh(app.tab);
+        Check([NMInterfaceVisualAdapterSnapshot()[@"policyChecks"] unsignedIntegerValue]==before+1,
+              @"Validation persisted across main-queue turns");
         Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Cannot start approved preview");
         app.stoppedGeneration=Generation();
+        NMInterfaceVisualAdapterRefresh(app.tab);
+        Check(!Material(app.tab),@"Prior layout suppressed preview isolation at start");
         Check(!NMInterfaceVisualPreviewStart(NMTabGlassID,Generation()),@"Overlapping previews accepted");
     }];
 
@@ -362,7 +410,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check([Live(NMPlaybarShadowID)[@"mounted"] isEqual:@0],@"Saved shadow should be masked");
         Check([app.beforePreview isEqual:Saved()],@"Preview changed saved preferences");
         Check([NMInterfaceVisualPreviewSnapshot()[@"evidence"] isEqual:@"mounted"],@"Missing live preview evidence");
+        NMInterfaceVisualAdapterRefresh(app.bar);
         Check(NMInterfaceVisualPreviewStop(app.stoppedGeneration),@"Manual stop failed");
+        NMInterfaceVisualAdapterRefresh(app.bar);
+        Check(!Material(app.bar) && app.bar.layer.shadowOpacity==0.12f,@"Stale layout after preview stop");
     }];
 
     [self add:@"restored state and stale stop token" delay:0.05 check:^(NMVisualTestApp *app) {

@@ -5,6 +5,7 @@ Run on a Mac with Xcode and an installed iOS runtime:
     python3 Tests/Simulator/run_simulator.py --output /tmp/NCMEnhance-UIKit
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
@@ -94,6 +95,62 @@ def production_sources():
     return paths
 
 
+HARNESS = "Tests/Simulator/NMVisualSimulator.m"
+
+
+def compile_objects(tmp, compiler, target_flags, sources):
+    """Warm the module cache once, then compile independent units in parallel.
+
+    Keep a stable order for linking and never use an old object after failure.
+    The source names may overlap across directories, so index object files.
+    """
+    if not sources or len(set(sources)) != len(sources) or HARNESS in sources:
+        raise RuntimeError("Expected unique production sources without the test harness")
+    objects = tmp / "objects"
+    objects.mkdir()
+    modules = tmp / "modules"
+    modules.mkdir()
+    units = [*sources, HARNESS]
+    paths = [objects / f"{i:03d}-{Path(name).stem}.o" for i, name in enumerate(units)]
+    flags = [*target_flags, "-fobjc-arc", "-fblocks", "-fmodules", f"-fmodules-cache-path={modules}"]
+    workers = min(3, os.cpu_count() or 1, len(sources))
+    start = time.monotonic()
+
+    def compile_one(i):
+        tick = time.monotonic()
+        try:
+            run(compiler, *flags, "-c", units[i], "-o", paths[i], timeout=150)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"Clang timed out compiling {units[i]} after {exc.timeout}s") from exc
+        except RuntimeError as exc:
+            raise RuntimeError(f"Clang failed compiling {units[i]}") from exc
+        if not paths[i].is_file() or not paths[i].stat().st_size:
+            raise RuntimeError(f"No object produced for {units[i]}")
+        return round(time.monotonic() - tick, 3)
+
+    # The harness imports UIKit and the settings headers. Let one compiler
+    # populate the Apple modules before other workers contend for their locks.
+    print(f"Compiling {HARNESS} first; {workers} production workers", flush=True)
+    timings = {HARNESS: compile_one(len(sources))}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        jobs = {pool.submit(compile_one, i): name for i, name in enumerate(sources)}
+        try:
+            for completed, job in enumerate(as_completed(jobs), 1):
+                timings[jobs[job]] = job.result()
+                if completed % 10 == 0 or completed == len(sources):
+                    elapsed = time.monotonic() - start
+                    print(f"Compiled {completed}/{len(sources)} main sources in {elapsed:.1f}s", flush=True)
+        except BaseException:
+            for job in jobs:
+                job.cancel()
+            raise
+    return paths, {
+        "workers": workers, "productionSources": len(sources), "objectCount": len(paths),
+        "compileSeconds": round(time.monotonic() - start, 3),
+        "secondsBySource": dict(sorted(timings.items())),
+    }
+
+
 def build_app(tmp):
     app = tmp / (NAME + ".app")
     app.mkdir()
@@ -109,17 +166,45 @@ def build_app(tmp):
             "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
         }, file)
     sdk = run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
+    compiler = run("xcrun", "--sdk", "iphonesimulator", "--find", "clang")
+    target_flags = ["-target", f"{platform.machine()}-apple-ios15.0-simulator", "-isysroot", sdk]
     sources = production_sources()
     print(f"Building standalone simulator app from {len(sources)} main-target .m files", flush=True)
-    run("xcrun", "--sdk", "iphonesimulator", "clang",
-        "-target", f"{platform.machine()}-apple-ios15.0-simulator",
-        "-isysroot", sdk, "-fobjc-arc", "-fblocks", "-fmodules",
+    paths, metrics = compile_objects(tmp, compiler, target_flags, sources)
+    tick = time.monotonic()
+    print(f"Linking {len(paths)} objects", flush=True)
+    run(compiler, *target_flags, "-fobjc-arc", "-fblocks",
         "-framework", "UIKit", "-framework", "QuartzCore", "-framework", "Foundation",
         "-framework", "CoreGraphics", "-framework", "UniformTypeIdentifiers",
-        "-framework", "CoreFoundation", *sources, "Tests/Simulator/NMVisualSimulator.m",
-        "-o", app / NAME, timeout=210)
+        "-framework", "CoreFoundation", *paths, "-o", app / NAME, timeout=120)
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
-    return app
+    metrics["linkAndSignSeconds"] = round(time.monotonic() - tick, 3)
+    return app, metrics
+
+
+def validate_result(result):
+    if result.get("status") != "passed" or result.get("stage") != "finished" or result.get("error"):
+        raise RuntimeError(f"UIKit assertion failed at {result.get('stage')}: {result.get('error')}")
+    stages = result.get("passed", [])
+    required = {
+        "touch delivery, clipping and 256 stable layouts",
+        "in-turn switch edits and verification revocation",
+        "layout reuse expires on the next main-queue turn",
+        "material removed immediately before stop without layout",
+        "real 60-second timer, without a preview controller",
+        "bounded review book and independent restoration",
+        "open review list, verify six rows and pending state",
+        "return to six choices and restart after clear",
+        "return without stale navigation or preference writes",
+    }
+    if not result.get("checks") or not required.issubset(stages) or len(set(stages)) != len(stages):
+        raise RuntimeError(f"Incomplete or repeated UIKit stages, missing: {sorted(required - set(stages))}")
+    if not 60 <= result.get("timeoutCheckedAfterSeconds", 0):
+        raise RuntimeError("Real preview deadline was not exercised")
+    burst = result.get("layoutBurst", {})
+    if (burst.get("requested") != 256 or burst.get("stable", 0) < 256 or
+            burst.get("reused", 0) < 255 or burst.get("policyChecks", 256) > 1):
+        raise RuntimeError(f"Missing or regressed repeated layout counts: {burst}")
 
 
 def wait_for_report(folder, output, model, runtime):
@@ -141,8 +226,7 @@ def wait_for_report(folder, output, model, runtime):
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     output.mkdir(parents=True, exist_ok=True)
     (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    if result.get("status") != "passed" or not result.get("checks"):
-        raise RuntimeError("UIKit assertions failed")
+    validate_result(result)
     for name in SCREENS:
         image = folder / name
         if not image.is_file() or not image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
@@ -155,25 +239,48 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    runtime, model = select_runtime()
-    print(f"Fixture: {model}, {runtime}", flush=True)
-    with tempfile.TemporaryDirectory(prefix="NMVisual-") as target:
-        new_name = f"NCM-Visual-{uuid.uuid4().hex[:10]}"
-        udid = str(uuid.UUID(sim("create", new_name, model, runtime))).upper()
-        try:
-            sim("boot", udid)
-            app = build_app(Path(target))
-            sim("bootstatus", udid, "-b", timeout=195)
-            sim("install", udid, app)
-            data = Path(sim("get_app_container", udid, BUNDLE, "data")) / "Documents"
-            print(sim("launch", udid, BUNDLE), flush=True)
-            wait_for_report(data, args.output, model, runtime)
-        finally:
-            for command in ("shutdown", "delete"):
-                try:
-                    sim(command, udid, timeout=40)
-                except (RuntimeError, subprocess.TimeoutExpired) as error:
-                    print(f"Temporary simulator cleanup: {error}", flush=True)
+    output = args.output
+    output.mkdir(parents=True, exist_ok=True)
+    phase = "select-runtime"
+    evidence = {"commit": os.environ.get("GITHUB_SHA", "local")}
+    started = time.monotonic()
+    try:
+        runtime, model = select_runtime()
+        evidence.update(model=model, runtime=runtime)
+        print(f"Fixture: {model}, {runtime}", flush=True)
+        with tempfile.TemporaryDirectory(prefix="NMVisual-") as target:
+            # CoreSimulator startup competes heavily with Clang on small
+            # runners. A compiler error must not create or boot any device.
+            phase = "build"
+            app, metrics = build_app(Path(target))
+            evidence.update(metrics)
+            phase = "create"
+            new_name = f"NCM-Visual-{uuid.uuid4().hex[:10]}"
+            udid = str(uuid.UUID(sim("create", new_name, model, runtime))).upper()
+            try:
+                phase = "boot"
+                boot = time.monotonic()
+                sim("boot", udid)
+                sim("bootstatus", udid, "-b", timeout=240)
+                evidence["bootSeconds"] = round(time.monotonic() - boot, 3)
+                phase = "install"
+                sim("install", udid, app)
+                data = Path(sim("get_app_container", udid, BUNDLE, "data")) / "Documents"
+                phase = "launch"
+                print(sim("launch", udid, BUNDLE), flush=True)
+                phase = "assertions"
+                wait_for_report(data, output, model, runtime)
+                phase = "finished"
+            finally:
+                for command in ("shutdown", "delete"):
+                    try:
+                        sim(command, udid, timeout=40)
+                    except (RuntimeError, subprocess.TimeoutExpired) as error:
+                        print(f"Temporary simulator cleanup: {error}", flush=True)
+    finally:
+        evidence.update(phase=phase, totalSeconds=round(time.monotonic() - started, 3))
+        (output / "build.json").write_text(json.dumps(evidence, indent=2) + "\n")
+        print(f"Simulator phase: {phase}, total: {evidence['totalSeconds']}s", flush=True)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,9 @@
 @property(nonatomic,assign) CGFloat cornerRadius;
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
 @property(nonatomic,assign) CGRect lastBounds;
+@property(nonatomic,assign) Class checkedClass;
+@property(nonatomic,assign) CGRect checkedBounds;
+@property(nonatomic,assign) NSUInteger checkedEpoch;
 @property(nonatomic,assign) NMVisualEffects paused;
 @property(nonatomic,assign) CGFloat appliedCornerRadius;
 @property(nonatomic,assign) float shadowOpacity;
@@ -35,6 +38,8 @@ static NSDictionary<NSString *,NSString *> *approvedRoles;
 static BOOL refreshScheduled, includeObservedSamples;
 static NSUInteger tabGlassCount, playbarGlassCount, tabShadowCount, playbarShadowCount;
 static NSUInteger cornerCount, softeningCount;
+static NSUInteger layoutEpoch=1, reusedLayouts, policyChecks;
+static BOOL expiryQueued;
 
 NSNotificationName const NMVisualPreviewDidChangeNotification=@"NCMEnhance.VisualPreviewDidChange";
 static NMVisualPreviewSession *preview;
@@ -344,8 +349,42 @@ void NMInterfaceVisualAdapterRestore(UIView *view) {
     objc_setAssociatedObject(view,NMVisualStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+// UIKit often lays out a bar several times synchronously. Remember a
+// successful validation only until the main queue can next run this block.
+// One expiration for all views; it never retains a view or its controller.
+static void NMRememberLayoutCheck(NMInterfaceVisualState *state, NSUInteger epoch,
+                                  Class checkedClass, CGRect bounds) {
+    if (epoch!=layoutEpoch) return;
+    state.checkedClass=checkedClass;
+    state.checkedBounds=bounds;
+    state.checkedEpoch=epoch;
+    if (expiryQueued) return;
+    expiryQueued=YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        layoutEpoch++;
+        expiryQueued=NO;
+    });
+}
+
+static BOOL NMMaterialRadiusMatches(UIView *view, NMInterfaceVisualState *state) {
+    return !state.overlay || fabs(state.overlay.layer.cornerRadius-view.layer.cornerRadius)<0.01;
+}
+
+// This shortcut cannot apply, reinstall or restore anything. The moment an
+// actual write might be necessary, take the full approval and preference path.
+// Always inspect live ownership: unchanged bounds do not imply intact glass.
+static BOOL NMCanReuseLayoutCheck(UIView *view, NMInterfaceVisualState *state) {
+    if (state.checkedEpoch!=layoutEpoch || !view.window ||
+        state.checkedClass!=view.class || !CGRectEqualToRect(state.checkedBounds,view.bounds))
+        return NO;
+    if (preview.running && [preview mustExpireAtUptime:NMPreviewNow()]) return NO;
+    return NMInstalledEffects(view,state)==state.active && NMMaterialRadiusMatches(view,state) &&
+           state.checkedEpoch==layoutEpoch;
+}
+
 static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) {
     if (state.updating) return;
+    if (state) state.checkedEpoch=0;
     BOOL attached=view.window!=nil;
     if (!attached) {
         if (state) NMInterfaceVisualAdapterRestore(view);
@@ -354,19 +393,23 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     }
     NSDictionary *roles=NMApprovedRoles();
     if (!roles.count && !state && !standbyViews.count) return;
-    NSString *name=NSStringFromClass(view.class);
+    Class checkedClass=view.class;
+    NSString *name=NSStringFromClass(checkedClass);
     NSString *role=roles[name];
     if (!role && !state) {
         [standbyViews removeObject:view];
         return;
     }
     if (preview.running) NMExpirePreviewIfNeeded();
+    NSUInteger epoch=layoutEpoch;
+    policyChecks++;
     NMVisualEffects saved=NMRequestedEffects(role);
     NMVisualEffects temporary=preview.activeEffect;
     NMVisualEffects requested=saved | (temporary & NMVisualScope(role));
     // Even when all saved flags are off, the preview requires a fresh match.
     BOOL approved=role && (!requested || NMInterfaceVerificationIsApproved(name,role));
-    CGSize size=requested ? view.bounds.size : CGSizeZero;
+    CGRect bounds=requested ? view.bounds : CGRectZero;
+    CGSize size=bounds.size;
     NMVisualDecision decision=NMVisualResolveWithPreview(role,state.role,attached,approved,
                                                          saved,temporary,size.width,size.height);
     if (decision.disposition!=NMVisualTrack) {
@@ -396,9 +439,7 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     NMPauseEffects(state,ownership.newlyPaused);
     state.paused=ownership.paused;
     BOOL sameGeometry=CGRectEqualToRect(view.bounds,state.lastBounds);
-    BOOL materialMatches=!state.overlay ||
-        fabs(state.overlay.layer.cornerRadius-view.layer.cornerRadius)<0.01;
-    if (state.active==ownership.applicable && sameGeometry && materialMatches) {
+    if (state.active==ownership.applicable && sameGeometry && NMMaterialRadiusMatches(view,state)) {
         stablePasses++;
     } else {
         NMUpdateEffects(view,state,ownership.applicable);
@@ -407,6 +448,8 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         if (state.paused & temporary) [preview recordInterruptionForEffects:state.paused];
         else if (!preview.didMount) [preview observeRole:role decision:decision installed:state.active];
     }
+    if (CGRectEqualToRect(view.bounds,bounds))
+        NMRememberLayoutCheck(state,epoch,checkedClass,bounds);
 }
 
 void NMInterfaceVisualAdapterApply(UIView *view) {
@@ -418,7 +461,13 @@ void NMInterfaceVisualAdapterRefresh(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
     NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
     // Idle views have no associated state. Layout remains a single lookup.
-    if (state) NMReconcileVisualState(view,state);
+    if (!state || state.updating) return;
+    if (NMCanReuseLayoutCheck(view,state)) {
+        stablePasses++;
+        reusedLayouts++;
+        return;
+    }
+    NMReconcileVisualState(view,state);
 }
 
 void NMInterfaceVisualAdapterSettingsChanged(void) {
@@ -430,6 +479,9 @@ void NMInterfaceVisualAdapterSettingsChanged(void) {
 }
 
 static void NMScheduleVisualRefresh(void) {
+    // Invalidate synchronously, before the coalescing guard: every settings
+    // edit, approval/revocation, preview start and stop is a new policy.
+    layoutEpoch++;
     approvedRoles=nil;
     if (refreshScheduled || (!trackedViews.count && !standbyViews.count && !includeObservedSamples)) return;
     refreshScheduled=YES;
@@ -509,6 +561,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
         @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
         @"stablePasses":@(stablePasses), @"conflictPauses":@(conflictPauses),
+        @"reusedLayouts":@(reusedLayouts), @"policyChecks":@(policyChecks),
         @"applied":@(appliedCount), @"restored":@(restoredCount), @"refreshed":@(refreshedCount),
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),
         @"policy":@"approved-role-isolated",
