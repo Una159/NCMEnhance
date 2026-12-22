@@ -116,8 +116,10 @@ static NSArray<NMSettingsSection *> *NMInterfaceSections(NSArray<NMSettingsItem 
     NSMutableArray *tools=[NSMutableArray arrayWithObjects:preview,NMVerificationAction(),nil];
     NSMutableArray *tab=[NSMutableArray array], *bar=[NSMutableArray array];
     NSMutableArray *appearance=[NSMutableArray array], *observation=[NSMutableArray array];
+    BOOL hasHomeGlass=NO;
     for (NMSettingsItem *item in items) {
         NSString *key=item.feature.identifier;
+        if ([key isEqual:NMTabGlassID]) hasHomeGlass=YES;
         if ([key isEqual:@"interface.runtime_observer"]) [tools addObject:item];
         else if ([key isEqual:NMTabGlassID] || [key isEqual:NMTabShadowID]) [tab addObject:item];
         else if ([key isEqual:NMPlaybarGlassID] || [key isEqual:NMPlaybarShadowID]) [bar addObject:item];
@@ -125,6 +127,8 @@ static NSArray<NMSettingsSection *> *NMInterfaceSections(NSArray<NMSettingsItem 
                  [key isEqual:@"interface.playback_diagnostics"]) [observation addObject:item];
         else [appearance addObject:item];
     }
+    if (hasHomeGlass) [appearance insertObject:[NMSettingsItem actionItem:NMSettingsItemKindHomeBarStyle
+        title:@"底栏外观" detail:@"预览并调节左右边距、上下留白和弧度"] atIndex:0];
     NSMutableArray *sections=[NSMutableArray arrayWithObject:NMGroup(@"interface",@"预览与验证",tools)];
     if (tab.count) [sections addObject:NMGroup(@"interface.tab",@"底栏",tab)];
     if (bar.count) [sections addObject:NMGroup(@"interface.playbar",@"迷你播放条",bar)];

@@ -12,6 +12,7 @@
 #import "../../Sources/Features/NMInterfaceVisualAdapter.h"
 #import "../../Sources/Features/NMInterfaceHierarchyObserver.h"
 #import "../../Sources/Settings/NMEnhanceSettingsController.h"
+#import "../../Sources/Settings/NMHomeBarStyleViewController.h"
 #import "../../Sources/Settings/NMVisualPreviewViewController.h"
 #import "../../Sources/Settings/NMInterfaceVerificationViewController.h"
 #import "../../Sources/Core/NMSettingsHome.h"
@@ -252,7 +253,7 @@ static void CheckSurfaceGroups(UITableViewController *page) {
     UITableView *table=page.tableView;
     Check(table.numberOfSections==6,@"Expected five interface groups and the existing about section");
     NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"界面诊断",@"关于"];
-    NSArray *counts=@[@3,@2,@2,@3,@2,@1];
+    NSArray *counts=@[@3,@2,@2,@4,@2,@1];
     for (NSUInteger i=0;i<headers.count;i++) {
         Check([[table.dataSource tableView:table titleForHeaderInSection:i] isEqual:headers[i]],
               @"Interface section order changed");
@@ -276,6 +277,45 @@ static void Capture(UIWindow *window, NSString *name) {
             [window.layer renderInContext:context.CGContext];
     }];
     Check(png.length>1024 && [png writeToURL:Document(name) atomically:YES],@"Cannot save settings capture");
+}
+
+static UIView *NamedChild(UIView *view, NSString *key) {
+    if ([view.accessibilityIdentifier isEqual:key]) return view;
+    for (UIView *child in view.subviews) {
+        UIView *found=NamedChild(child,key);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style) {
+    NSArray *keys=@[@"NCMEnhance.style.side",@"NCMEnhance.style.vertical",@"NCMEnhance.style.roundness"];
+    NSInteger values[]={style.sideInset,style.verticalInset,style.roundness};
+    for (NSUInteger i=0;i<keys.count;i++) {
+        NSIndexPath *path=[NSIndexPath indexPathForRow:i inSection:1];
+        UITableViewCell *cell=[page tableView:page.tableView cellForRowAtIndexPath:path];
+        UISlider *slider=(id)NamedChild(cell,keys[i]);
+        Check([slider isKindOfClass:UISlider.class] && slider.accessibilityLabel.length,
+              @"Bar appearance control missing or unlabeled");
+        slider.value=values[i];
+        [slider sendActionsForControlEvents:UIControlEventValueChanged];
+        Check(slider.accessibilityValue.length>0 && lroundf(slider.value)==values[i],
+              @"Wrong adjustment or missing accessibility value");
+    }
+    [page.view layoutIfNeeded];
+}
+
+static NMHomeBarStyle FixtureStyle(void) { return (NMHomeBarStyle){19,7,65}; }
+
+static void CheckStyleLayout(UIVisualEffectView *material, CGRect bounds, CGFloat safe, NMHomeBarStyle style) {
+    NMHomeBarLayout expected=NMHomeBarLayoutForBounds(bounds,safe,style);
+    CGRect frame=material.frame;
+    Check(material.effect && !material.userInteractionEnabled && !material.hidden &&
+          fabs(CGRectGetMinX(frame)-CGRectGetMinX(expected.frame))<0.51 &&
+          fabs(CGRectGetMinY(frame)-CGRectGetMinY(expected.frame))<0.51 &&
+          fabs(CGRectGetWidth(frame)-CGRectGetWidth(expected.frame))<0.51 &&
+          fabs(CGRectGetHeight(frame)-CGRectGetHeight(expected.frame))<0.51 &&
+          fabs(material.layer.cornerRadius-expected.radius)<0.1,@"Saved and displayed material geometry disagree");
 }
 
 @class NMVisualTestApp;
@@ -308,6 +348,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic) BOOL started;
 @property(nonatomic) NSTimeInterval previewStarted;
 @property(nonatomic) NSTimeInterval deadlineObserved;
+@property(nonatomic) BOOL glassOnly;
+@property(nonatomic,copy) NSDictionary *barEvidence;
+@property(nonatomic,strong) UIVisualEffectView *originalMaterial;
 @end
 
 @implementation NMVisualTestApp
@@ -334,6 +377,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         @"systemVersion":UIDevice.currentDevice.systemVersion,
         @"timeoutCheckedAfterSeconds":@(self.deadlineObserved),
         @"layoutBurst":self.layoutBurst ?: @{},
+        @"glassOnly":@(self.glassOnly), @"barEvidence":self.barEvidence ?: @{},
         @"scope":@"standalone UIKit fixtures, not the music app"});
     [self.stages removeAllObjects];
 }
@@ -369,6 +413,12 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     self.started=YES;
     self.stages=[NSMutableArray array];
     self.passed=[NSMutableArray array];
+    self.glassOnly=[NSProcessInfo.processInfo.arguments containsObject:@"--nm-native-glass"];
+    if (self.glassOnly) {
+        [self planBarAppearance];
+        [self next];
+        return;
+    }
     [self planSurfaces];
     [self planPreviews];
     [self planReviewFixtures];
@@ -379,6 +429,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self planTargetedPreviews];
     [self planScopedReviews];
     [self planNativeSurfaces];
+    [self planBarAppearance];
     [self next];
 }
 
@@ -1860,6 +1911,206 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(!NMHomeTabBarTicket() && !NMHomeTabBarAttachments().count && !NMInterfaceHierarchyLiveSamples().count,
               @"Detached bar left evidence");
         Set(NMTabGlassID,NO);
+        Set(@"experience.internal_ads",NO);
+    }];
+}
+
+- (void)planBarAppearance {
+    [self add:@"style geometry remains bounded with extreme insets" delay:0.3 check:^(NMVisualTestApp *app) {
+        if (app.glassOnly) {
+            Check(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion>=26,
+                  @"The native test needs iOS 26 or newer");
+            Check(!UIAccessibilityIsReduceTransparencyEnabled() && NSClassFromString(@"UIGlassEffect")!=nil,
+                  @"Native glass is unavailable on the selected test device");
+        }
+        Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()),@"Dirty style baseline");
+        Check(CGRectIsEmpty(NMHomeBarLayoutForBounds(CGRectZero,44,FixtureStyle()).frame),
+              @"Zero-sized surfaces should not receive a capsule");
+        NMHomeBarStyle extreme={24,10,100};
+        for (NSInteger height=36;height<=120;height+=7) {
+            for (NSInteger width=120;width<=460;width+=68) {
+                CGRect bounds=CGRectMake(2,3,width,height);
+                NMHomeBarLayout layout=NMHomeBarLayoutForBounds(bounds,34,extreme);
+                Check(CGRectContainsRect(bounds,layout.frame) && layout.frame.size.height>=36 &&
+                      layout.frame.size.width>=120 && layout.radius<=layout.frame.size.height/2,
+                      @"Slider limits clipped a narrow or compact tab bar");
+            }
+        }
+        Set(@"experience.internal_ads",YES);
+        app.trialSettings=Saved();
+        app.beforeReview=NMInterfaceVerificationSnapshot();
+        NMEnhanceSettingsController *home=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        app.navigation=[[UINavigationController alloc] initWithRootViewController:home];
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+        app.window.rootViewController=app.navigation;
+        [app.window makeKeyAndVisible];
+    }];
+    [self add:@"open interface for the home bar editor" delay:0.45 check:^(NMVisualTestApp *app) {
+        Select((id)app.navigation.topViewController,0,1);
+    }];
+    [self add:@"open bar appearance without granting a component" delay:0.8 check:^(NMVisualTestApp *app) {
+        NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
+        Check([panel isKindOfClass:NMEnhanceSettingsController.class],@"Missing interface category");
+        Select(panel,3,0);
+    }];
+    [self add:@"draft drives the real material without saving sliders" delay:0.8 check:^(NMVisualTestApp *app) {
+        NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
+        Check([page isKindOfClass:NMHomeBarStyleViewController.class] &&
+              page.tableView.numberOfSections==3 && !page.navigationItem.rightBarButtonItem.enabled,
+              @"Unexpected editor or dirty initial state");
+        ChangeStyle(page,FixtureStyle());
+        UIView *sample=NamedChild(page.view,@"NCMEnhance.style.sample");
+        UIVisualEffectView *material=(id)NamedChild(sample,@"NCMEnhance.style.material");
+        [sample layoutIfNeeded];
+        Check(sample.window && NMInterfaceHierarchyIsSettingsView(sample) &&
+              page.navigationItem.rightBarButtonItem.enabled,@"Editor sample leaked into the host");
+        CheckStyleLayout(material,CGRectMake(0,sample.bounds.size.height-76,sample.bounds.size.width,58),0,FixtureStyle());
+        Check(!app.glassOnly || NMIsLiquidGlass(material.effect),@"Editor silently fell back to blur");
+        Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()) &&
+              [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
+              @"Moving a slider wrote a preference or approval");
+        Select(page,2,0);
+        Check(!page.navigationItem.rightBarButtonItem.enabled,@"Reset did not restore the initial draft");
+    }];
+    [self add:@"light editor renders the default style" delay:0.3 check:^(NMVisualTestApp *app) {
+        Capture(app.window,@"bar-editor-light.png");
+        ChangeStyle((id)app.navigation.topViewController,FixtureStyle());
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    }];
+    [self add:@"dark editor preserves the draft until back" delay:0.5 check:^(NMVisualTestApp *app) {
+        NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
+        Check(page.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark &&
+              page.navigationItem.rightBarButtonItem.enabled,@"Appearance change discarded the pending edit");
+        Capture(app.window,@"bar-editor-dark.png");
+        [app.navigation popViewControllerAnimated:NO];
+    }];
+    [self add:@"leaving the bar editor discards the draft" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()),@"Back saved an edit");
+        Select((id)app.navigation.topViewController,3,0);
+    }];
+    [self add:@"saving appearance is independent of all switches" delay:0.8 check:^(NMVisualTestApp *app) {
+        NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
+        Check([page isKindOfClass:NMHomeBarStyleViewController.class] &&
+              !page.navigationItem.rightBarButtonItem.enabled,@"Reopened editor contains a stale draft");
+        ChangeStyle(page,FixtureStyle());
+        PressItem(page.navigationItem.rightBarButtonItem);
+        Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),FixtureStyle()) &&
+              [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
+              @"Saving the geometry also enabled an effect or changed a separate switch");
+    }];
+    [self add:@"prepare independent tab and playbar materials" delay:0.8 check:^(NMVisualTestApp *app) {
+        Check(app.navigation.viewControllers.count==2,@"Successful save did not return to the interface");
+        app.navigation=nil;
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+        app.window.rootViewController=[UIViewController new];
+        [app.window makeKeyAndVisible];
+        UIView *root=app.window.rootViewController.view;
+        root.backgroundColor=UIColor.systemGroupedBackgroundColor;
+        CAGradientLayer *gradient=[CAGradientLayer layer];
+        gradient.frame=root.bounds;
+        gradient.startPoint=CGPointMake(0.1,0);
+        gradient.endPoint=CGPointMake(0.8,1);
+        gradient.colors=@[(id)[UIColor colorWithRed:0.97 green:0.92 blue:0.91 alpha:1].CGColor,
+                          (id)[UIColor colorWithRed:0.96 green:0.49 blue:0.36 alpha:1].CGColor,
+                          (id)[UIColor colorWithRed:0.35 green:0.26 blue:0.73 alpha:1].CGColor];
+        [root.layer addSublayer:gradient];
+        UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(24,100,root.bounds.size.width-48,48)];
+        title.font=[UIFont systemFontOfSize:28 weight:UIFontWeightBold];
+        title.text=@"底栏与播放条";
+        [root addSubview:title];
+        UILabel *tag=[[UILabel alloc] initWithFrame:CGRectMake(24,149,root.bounds.size.width-48,30)];
+        tag.font=[UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+        tag.text=[NSString stringWithFormat:@"UIKit 模拟页面  ·  iOS %@",UIDevice.currentDevice.systemVersion];
+        [root addSubview:tag];
+        CGFloat width=root.bounds.size.width, height=root.bounds.size.height;
+        for (CGFloat x=4;x<width;x+=11) {
+            CGFloat length=MIN(height*0.6,70+fabs(sin(x*0.037)*cos(x*0.012))*height*0.56);
+            UIView *line=[[UIView alloc] initWithFrame:CGRectMake(x,height-length,6,length+10)];
+            line.backgroundColor=[UIColor.whiteColor colorWithAlphaComponent:0.25];
+            line.layer.cornerRadius=3;
+            [root addSubview:line];
+        }
+        CGFloat barHeight=58+root.safeAreaInsets.bottom;
+        app.homeBar=[[NMHomeTabbarView alloc] initWithFrame:CGRectMake(0,height-barHeight,width,barHeight)];
+        app.homeBar.backgroundColor=UIColor.systemBackgroundColor;
+        NSArray *icons=@[@"house.fill",@"safari",@"music.note.list",@"person.crop.circle"];
+        for (NSUInteger i=0;i<icons.count;i++) {
+            UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+            button.frame=CGRectMake(i*width/4,0,width/4,58);
+            [button setImage:[UIImage systemImageNamed:icons[i]] forState:UIControlStateNormal];
+            button.tintColor=i ? UIColor.labelColor : UIColor.systemRedColor;
+            [app.homeBar addSubview:button];
+            if (!i) app.button=button;
+        }
+        app.bar=[[NMFixturePlayBar alloc] initWithFrame:CGRectMake(19,height-barHeight-68,width-38,56)];
+        app.bar.layer.cornerRadius=28;
+        UIButton *play=[UIButton buttonWithType:UIButtonTypeSystem];
+        play.frame=CGRectMake(app.bar.bounds.size.width-60,0,52,56);
+        play.tintColor=UIColor.labelColor;
+        [play setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
+        [app.bar addSubview:play];
+        UILabel *track=[[UILabel alloc] initWithFrame:CGRectMake(22,0,width-140,56)];
+        track.text=@"♫    迷你播放条";
+        track.font=[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        [app.bar addSubview:track];
+        [root addSubview:app.bar];
+        [root addSubview:app.homeBar];
+        Check(!Material(app.bar) && !Material(app.homeBar),@"Appearance storage bypassed the switches");
+        NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",YES,@"simulated home bar");
+        NMInterfaceVerificationRecord(@"NMFixturePlayBar",@"playbar",YES,@"simulated playbar");
+        Set(NMTabGlassID,YES);
+        Set(NMPlaybarGlassID,YES);
+        NMInterfaceVisualAdapterApply(app.bar);
+        NMInterfaceVisualAdapterApply(app.homeBar);
+    }];
+    [self add:@"both mounted effects must agree with the selected runtime" delay:0.5 check:^(NMVisualTestApp *app) {
+        UIVisualEffectView *tab=Material(app.homeBar), *mini=Material(app.bar);
+        BOOL native=NSProcessInfo.processInfo.operatingSystemVersion.majorVersion>=26 &&
+                    !UIAccessibilityIsReduceTransparencyEnabled();
+        Class expected=native ? NSClassFromString(@"UIGlassEffect") : UIBlurEffect.class;
+        Check(expected && [tab.effect isKindOfClass:expected] && [mini.effect isKindOfClass:expected],
+              @"Actual effects differ from the required material");
+        Check(!app.glassOnly || native,@"Fallback cannot satisfy the native run");
+        CheckStyleLayout(tab,app.homeBar.bounds,app.homeBar.safeAreaInsets.bottom,FixtureStyle());
+        Check(CGRectEqualToRect(mini.frame,app.bar.bounds) && fabs(mini.layer.cornerRadius-28)<0.1,
+              @"Home geometry leaked onto the mini player");
+        Check([app.homeBar hitTest:app.button.center withEvent:nil]==app.button &&
+              [[app.bar hitTest:CGPointMake(app.bar.bounds.size.width-34,28) withEvent:nil] isKindOfClass:UIButton.class],
+              @"An overlay intercepted a native control");
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        Check([snapshot[@"nativeGlassMounted"] integerValue]==(native ? 2 : 0) &&
+              [snapshot[@"blurMounted"] integerValue]==(native ? 0 : 2),@"Counts do not match actual effects");
+        app.barEvidence=@{@"native":@(native),@"tabClass":NSStringFromClass(tab.effect.class),
+            @"playbarClass":NSStringFromClass(mini.effect.class),@"nativeGlassMounted":snapshot[@"nativeGlassMounted"],
+            @"blurMounted":snapshot[@"blurMounted"],@"reducedTransparency":@(UIAccessibilityIsReduceTransparencyEnabled())};
+        Capture(app.window,@"bar-materials.png");
+        app.originalMaterial=tab;
+        Check(NMHomeBarSaveStyle(NMHomeBarDefaultStyle(),FixtureStyle()),@"Restoring the default style failed");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"in-place style update preserves overlays and playback controls" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(Material(app.homeBar)==app.originalMaterial && app.homeBar.materialInsertions==1 &&
+              app.bar.materialInsertions==1,@"The style edit rebuilt a material");
+        CheckStyleLayout(app.originalMaterial,app.homeBar.bounds,app.homeBar.safeAreaInsets.bottom,NMHomeBarDefaultStyle());
+        [NSNotificationCenter.defaultCenter postNotificationName:UIAccessibilityReduceTransparencyStatusDidChangeNotification
+                                                         object:nil];
+    }];
+    [self add:@"transparency refresh reuses the same two surfaces" delay:0.3 check:^(NMVisualTestApp *app) {
+        Relayout(app.homeBar,32);
+        Check(Material(app.homeBar)==app.originalMaterial && app.homeBar.materialInsertions==1 &&
+              app.bar.materialInsertions==1 && Material(app.bar) &&
+              NMIsLiquidGlass(app.originalMaterial.effect)==[app.barEvidence[@"native"] boolValue] &&
+              [app.homeBar hitTest:app.button.center withEvent:nil]==app.button,@"Material refresh disrupted the host");
+        Set(NMTabGlassID,NO);
+        Set(NMPlaybarGlassID,NO);
+    }];
+    [self add:@"appearance cleanup restores the original host fill" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.homeBar) && !Material(app.bar) && [app.trialSettings isEqual:Saved()] &&
+              [app.homeBar.backgroundColor isEqual:UIColor.systemBackgroundColor] &&
+              NMHomeBarStyleEqual(NMHomeBarDefaultStyle(),NMHomeBarSavedStyle()),@"Appearance state was not restored");
+        [app.homeBar removeFromSuperview];
+        [app.bar removeFromSuperview];
+        app.originalMaterial=nil;
         Set(@"experience.internal_ads",NO);
     }];
 }

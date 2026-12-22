@@ -174,5 +174,126 @@ class RunnerTest(unittest.TestCase):
                 runner.validate_result(dict(result, passed=[stage for stage in stages if stage != missing]))
 
 
+    def test_native_runtime_selected_even_when_sdk_matches_legacy(self):
+        def fixture(version, available=True):
+            return dict(identifier="com.apple.CoreSimulator.SimRuntime.iOS-" + version.replace(".", "-"),
+                        version=version, isAvailable=available, supportedDeviceTypes=[
+                            dict(identifier="com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"),
+                            dict(identifier="com.apple.CoreSimulator.SimDeviceType.iPhone-16")])
+
+        def sim(command, kind, *args):
+            return json.dumps({kind: [fixture("18.5"), fixture("26.2"), fixture("27.0", False)]
+                               if kind == "runtimes" else {}})
+
+        with patch.object(runner, "sim", side_effect=sim), patch.object(runner, "run", return_value="18.5"):
+            self.assertEqual(runner.runtime_major(runner.select_runtime()[0]), 18)
+            runtime, model = runner.select_runtime(minimum=26)
+            self.assertEqual(runner.runtime_major(runtime), 26)
+            self.assertTrue(model.endswith("iPhone-16-Pro-Max"))
+            with self.assertRaises(RuntimeError):
+                runner.select_runtime(minimum=27)
+
+    def test_alternate_toolchains_are_stable_and_process_local(self):
+        for bundle in ["Xcode_26.2.app", "Xcode_26.10.app", "Xcode_16.4.app", "Xcode_27_beta.app"]:
+            (self.tmp / bundle / "Contents" / "Developer").mkdir(parents=True)
+        (self.tmp / "Xcode_26.2.0.app").symlink_to(self.tmp / "Xcode_26.2.app", target_is_directory=True)
+        paths = runner.glass_toolchains(self.tmp)
+        self.assertEqual([p.parent.parent.name for p in paths], ["Xcode_26.10.app", "Xcode_26.2.app"])
+        with patch.dict(runner.os.environ, {"DEVELOPER_DIR": "original"}):
+            with self.assertRaisesRegex(RuntimeError, "boot"):
+                with runner.simulator_tools(paths[0]):
+                    self.assertEqual(runner.os.environ["DEVELOPER_DIR"], str(paths[0]))
+                    raise RuntimeError("boot")
+            self.assertEqual(runner.os.environ["DEVELOPER_DIR"], "original")
+
+    @staticmethod
+    def native_result():
+        return dict(status="passed", error="", stage="finished", checks=100, passed=list(runner.GLASS_STAGES),
+                    glassOnly=True, runtime="com.apple.CoreSimulator.SimRuntime.iOS-26-2", systemVersion="26.2",
+                    barEvidence=dict(native=True, reducedTransparency=False, tabClass="UIGlassEffect",
+                                     playbarClass="UIGlassEffect", nativeGlassMounted=2, blurMounted=0))
+
+    def test_no_blur_or_short_run_can_be_reported_as_native(self):
+        result = self.native_result()
+        self.assertTrue(runner.validate_bar_evidence(result, True))
+        for key, value in (("native", False), ("nativeGlassMounted", 1), ("blurMounted", 1),
+                           ("reducedTransparency", True), ("tabClass", ""), ("playbarClass", None)):
+            changed = dict(result, barEvidence={**result["barEvidence"], key: value})
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                runner.validate_bar_evidence(changed, True)
+        for change in [dict(systemVersion="18.5"), dict(glassOnly=False), dict(status="failed")]:
+            with self.assertRaises(RuntimeError):
+                runner.validate_bar_evidence(dict(result, **change), True)
+        for stage in runner.GLASS_STAGES:
+            with self.assertRaises(RuntimeError):
+                runner.validate_bar_evidence(dict(result, passed=list(runner.GLASS_STAGES - {stage})), True)
+        legacy = dict(result, runtime="com.apple.CoreSimulator.SimRuntime.iOS-18-5", systemVersion="18.5",
+                      barEvidence=dict(native=False, reducedTransparency=False, tabClass="UIBlurEffect",
+                                       playbarClass="UIBlurEffect", nativeGlassMounted=0, blurMounted=2))
+        with self.assertRaises(RuntimeError):
+            runner.validate_bar_evidence(legacy, True)
+        self.assertFalse(runner.validate_bar_evidence(dict(legacy, glassOnly=False)))
+
+    def test_native_report_and_screens_do_not_replace_primary(self):
+        result = self.native_result()
+        raw = self.tmp / "app"
+        raw.mkdir()
+        (raw / "result.json").write_text(json.dumps(result))
+        (self.tmp / "result.json").write_text("primary")
+        for name in runner.GLASS_SCREENS:
+            (self.tmp / name).write_text("primary")
+            (raw / name).write_bytes(b"\x89PNG\r\n\x1a\nnative")
+        self.assertTrue(runner.wait_for_report(raw, self.tmp, "iPhone", result["runtime"], True))
+        self.assertEqual((self.tmp / "result.json").read_text(), "primary")
+        self.assertTrue(json.loads((self.tmp / "native-result.json").read_text())["glassOnly"])
+        for name in runner.GLASS_SCREENS:
+            self.assertEqual((self.tmp / name).read_text(), "primary")
+            self.assertTrue((self.tmp / ("native-" + name)).exists())
+
+    def test_secondary_run_reuses_build_and_cleans_both_devices(self):
+        primary = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
+        newer = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+        ids = ["AA123456-1111-4444-9999-A10123456789", "BB123456-1111-4444-9999-B10123456789"]
+        records = []
+
+        def simulate(command, *args, **kwargs):
+            records.append((command, *args))
+            if command == "create":
+                return ids[int(args[-1] == newer)]
+            return str(self.tmp)
+
+        with patch.object(sys, "argv", ["test", "--output", str(self.tmp), "--require-native"]), \
+             patch.object(runner, "select_runtime", return_value=(primary, "phone")), \
+             patch.object(runner, "build_app", return_value=(self.tmp / "app", {})) as build, \
+             patch.object(runner, "find_glass_runtime", return_value=("alternate", newer, "phone")), \
+             patch.object(runner, "wait_for_report", side_effect=[False, True]), \
+             patch.object(runner, "sim", side_effect=simulate):
+            runner.main()
+        build.assert_called_once()
+        self.assertEqual([entry[1] for entry in records if entry[0] == "delete"], ids)
+        launches = [entry for entry in records if entry[0] == "launch"]
+        self.assertEqual(launches, [("launch", ids[0], runner.BUNDLE),
+                                    ("launch", ids[1], runner.BUNDLE, "--nm-native-glass")])
+        evidence = json.loads((self.tmp / "build.json").read_text())
+        self.assertEqual(evidence["nativeVerification"], "secondary")
+        self.assertEqual(evidence["nativeRun"]["runtime"], newer)
+        self.assertEqual(evidence["runtime"], primary)
+
+    def test_skipped_native_is_explicit_and_strict_mode_fails(self):
+        for required in (False, True):
+            arguments = ["test", "--output", str(self.tmp)] + (["--require-native"] if required else [])
+            with patch.object(sys, "argv", arguments), \
+                 patch.object(runner, "select_runtime", return_value=("old", "phone")), \
+                 patch.object(runner, "build_app", return_value=(self.tmp / "app", {})), \
+                 patch.object(runner, "run_fixture", return_value=False), \
+                 patch.object(runner, "find_glass_runtime", return_value=None):
+                if required:
+                    with self.assertRaisesRegex(RuntimeError, "unverified"):
+                        runner.main()
+                else:
+                    runner.main()
+            self.assertEqual(json.loads((self.tmp / "build.json").read_text())["nativeVerification"], "unavailable")
+
+
 if __name__ == "__main__":
     unittest.main()

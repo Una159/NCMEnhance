@@ -73,3 +73,46 @@ BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
 void NMSetPreferenceBool(NSString *key, BOOL value) {
     if (key.length) [NSUserDefaults.standardUserDefaults setBool:value forKey:key];
 }
+
+static NSString *const NMHomeStyleKey=@"NCMEnhance.HomeBarAppearance.v1";
+
+NMHomeBarStyle NMHomeBarDefaultStyle(void) {
+    return (NMHomeBarStyle){11,3,100};
+}
+
+BOOL NMHomeBarStyleEqual(NMHomeBarStyle a, NMHomeBarStyle b) {
+    return a.sideInset==b.sideInset && a.verticalInset==b.verticalInset && a.roundness==b.roundness;
+}
+
+static BOOL NMHomeBarValidStyle(NMHomeBarStyle style) {
+    return style.sideInset>=0 && style.sideInset<=24 && style.verticalInset>=0 &&
+        style.verticalInset<=10 && style.roundness>=25 && style.roundness<=100;
+}
+
+NMHomeBarStyle NMHomeBarSavedStyle(void) {
+    NSDictionary *values=[NSUserDefaults.standardUserDefaults dictionaryForKey:NMHomeStyleKey];
+    // Treat an incomplete or malformed style as a unit. Never write defaults
+    // from a read, even when an older client left an incompatible value.
+    for (NSString *key in @[@"side",@"vertical",@"roundness"]) {
+        NSNumber *value=values[key];
+        if (![value isKindOfClass:NSNumber.class] || value.class==[@YES class] ||
+            !(value.doubleValue>=0 && value.doubleValue<=100) ||
+            value.doubleValue!=value.integerValue) return NMHomeBarDefaultStyle();
+    }
+    NMHomeBarStyle style={[values[@"side"] integerValue],[values[@"vertical"] integerValue],
+                          [values[@"roundness"] integerValue]};
+    return NMHomeBarValidStyle(style) ? style : NMHomeBarDefaultStyle();
+}
+
+BOOL NMHomeBarSaveStyle(NMHomeBarStyle draft, NMHomeBarStyle expected) {
+    if (!NSThread.isMainThread || !NMHomeBarValidStyle(draft) ||
+        !NMHomeBarStyleEqual(expected,NMHomeBarSavedStyle())) return NO;
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    if (NMHomeBarStyleEqual(draft,NMHomeBarDefaultStyle())) {
+        [defaults removeObjectForKey:NMHomeStyleKey];
+    } else {
+        [defaults setObject:@{@"side":@(draft.sideInset),@"vertical":@(draft.verticalInset),
+                              @"roundness":@(draft.roundness)} forKey:NMHomeStyleKey];
+    }
+    return NMHomeBarStyleEqual(NMHomeBarSavedStyle(),draft);
+}

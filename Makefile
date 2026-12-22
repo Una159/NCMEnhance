@@ -81,6 +81,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMBridgeEvidenceViewController.m \
     Sources/Settings/NMContractVerificationViewController.m \
     Sources/Settings/NMInterfaceVerificationViewController.m \
+    Sources/Settings/NMHomeBarStyleViewController.m \
     Sources/Settings/NMVisualPreviewViewController.m \
     Sources/Settings/NMVisualTargetViewController.m \
     Sources/Settings/NMVisualReviewViewController.m \
@@ -88,6 +89,6 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMEnhanceSettingsController.m
 
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall
-NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit CoreGraphics UniformTypeIdentifiers
+NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit CoreGraphics QuartzCore UniformTypeIdentifiers
 
 include $(THEOS_MAKE_PATH)/tweak.mk

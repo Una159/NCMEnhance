@@ -6,9 +6,45 @@ static void Check(BOOL condition, NSString *message) {
     if (!condition) { NSLog(@"FAIL %@", message); exit(1); }
 }
 
+static void CheckBarStyle(NSUserDefaults *defaults) {
+    NSString *key=@"NCMEnhance.HomeBarAppearance.v1";
+    id original=[defaults objectForKey:key];
+    id enabled=[defaults objectForKey:NMPreferenceInterfaceTabGlass];
+    NMHomeBarStyle base=NMHomeBarDefaultStyle(), top={24,10,100}, low={0,0,25};
+    @try {
+        [defaults removeObjectForKey:key];
+        Check(NMHomeBarStyleEqual(base,NMHomeBarSavedStyle()) && ![defaults objectForKey:key],
+              @"reading defaults persisted a style");
+        Check(NMHomeBarSaveStyle(top,base) && NMHomeBarStyleEqual(top,NMHomeBarSavedStyle()),
+              @"upper bounds failed to round-trip");
+        Check(!NMHomeBarSaveStyle(low,base) && NMHomeBarStyleEqual(top,NMHomeBarSavedStyle()),
+              @"stale style editor replaced a new value");
+        Check(NMHomeBarSaveStyle(low,top),@"lower bounds failed");
+        NMHomeBarStyle invalid[]={{25,0,25},{-1,3,99},{2,11,90},{1,-1,45},{0,0,24},{0,0,101}};
+        for (NSUInteger i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++)
+            Check(!NMHomeBarSaveStyle(invalid[i],low),@"unbounded inset or radius accepted");
+        Check(NMHomeBarSaveStyle(base,low) && ![defaults objectForKey:key],@"default reset retained style");
+        for (id bad in @[@"not a style",@{},@{@"side":@8,@"vertical":@1},
+            @{@"side":@YES,@"vertical":@3,@"roundness":@90},
+            @{@"side":@1.5,@"vertical":@4,@"roundness":@85},
+            @{@"side":@18,@"vertical":@"2",@"roundness":@70},
+            @{@"side":@8,@"vertical":@11,@"roundness":@60}]) {
+            [defaults setObject:bad forKey:key];
+            Check(NMHomeBarStyleEqual(base,NMHomeBarSavedStyle()) && [[defaults objectForKey:key] isEqual:bad],
+                  @"invalid style must fail as a whole without a write");
+        }
+        id after=[defaults objectForKey:NMPreferenceInterfaceTabGlass];
+        Check(enabled==after || [enabled isEqual:after],@"style editing changed the opt-in");
+    } @finally {
+        if (original) [defaults setObject:original forKey:key];
+        else [defaults removeObjectForKey:key];
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+        CheckBarStyle(defaults);
         NSString *generic=[@"NCMEnhance.test." stringByAppendingString:NSUUID.UUID.UUIDString];
         Check(NMPreferenceBool(generic,YES),@"unknown key uses requested true default");
         Check(!NMPreferenceBool(generic,NO),@"unknown key uses requested false default");

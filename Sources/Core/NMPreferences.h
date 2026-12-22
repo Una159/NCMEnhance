@@ -17,3 +17,15 @@ FOUNDATION_EXPORT NSString * const NMPreferenceHostNavigationDiagnostics;
 FOUNDATION_EXPORT NSString * const NMPreferencePlaybackSurfaceDiagnostics;
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue);
 void NMSetPreferenceBool(NSString *key, BOOL value);
+
+// Local appearance is deliberately separate from the switch-only backup.
+typedef struct {
+    NSInteger sideInset;
+    NSInteger verticalInset;
+    NSInteger roundness;
+} NMHomeBarStyle;
+
+FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarDefaultStyle(void);
+FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarSavedStyle(void);
+FOUNDATION_EXPORT BOOL NMHomeBarStyleEqual(NMHomeBarStyle lhs, NMHomeBarStyle rhs);
+FOUNDATION_EXPORT BOOL NMHomeBarSaveStyle(NMHomeBarStyle draft, NMHomeBarStyle expected);

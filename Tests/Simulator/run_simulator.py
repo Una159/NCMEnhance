@@ -5,6 +5,7 @@ Run on a Mac with Xcode and an installed iOS runtime:
     python3 Tests/Simulator/run_simulator.py --output /tmp/NCMEnhance-UIKit
 """
 import argparse
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
@@ -21,7 +22,24 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "com.una159.ncmenhance.visualtests"
 NAME = "NMVisualTests"
+GLASS_SCREENS = ("bar-editor-light.png", "bar-editor-dark.png", "bar-materials.png")
+GLASS_STAGES = {
+    "style geometry remains bounded with extreme insets",
+    "open interface for the home bar editor",
+    "open bar appearance without granting a component",
+    "draft drives the real material without saving sliders",
+    "light editor renders the default style",
+    "dark editor preserves the draft until back",
+    "leaving the bar editor discards the draft",
+    "saving appearance is independent of all switches",
+    "prepare independent tab and playbar materials",
+    "both mounted effects must agree with the selected runtime",
+    "in-place style update preserves overlays and playback controls",
+    "transparency refresh reuses the same two surfaces",
+    "appearance cleanup restores the original host fill",
+}
 SCREENS = (
+    *GLASS_SCREENS,
     "home-light.png", "interface-light.png", "interface-dark.png", "interface-status.png",
     "interface-large.png", "diagnostics-light.png", "preview-options.png", "review-results.png",
     "components-scoped.png", "components.png",
@@ -46,7 +64,7 @@ def sim(*args, timeout=120):
     return run("xcrun", "simctl", *args, timeout=timeout)
 
 
-def select_runtime():
+def select_runtime(minimum=15):
     entries = json.loads(sim("list", "runtimes", "-j"))["runtimes"]
     devices = json.loads(sim("list", "devices", "-j"))["devices"]
     sdk = run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version")
@@ -56,7 +74,7 @@ def select_runtime():
         if not item.get("isAvailable") or ".iOS-" not in identifier:
             continue
         version = tuple(int(part) for part in item["version"].split("."))
-        if version[0] < 15:
+        if version[0] < minimum:
             continue
         models = []
         for device in devices.get(identifier, []):
@@ -83,6 +101,54 @@ def select_runtime():
     return identifier, model
 
 
+def runtime_major(runtime):
+    match = re.search(r"\.iOS-(\d+)(?:-|$)", runtime)
+    return int(match.group(1)) if match else 0
+
+
+@contextmanager
+def simulator_tools(developer):
+    """Only this process and its simctl subprocesses use the alternate Xcode."""
+    original = os.environ.get("DEVELOPER_DIR")
+    try:
+        if developer is not None:
+            os.environ["DEVELOPER_DIR"] = str(developer)
+        yield
+    finally:
+        if original is None:
+            os.environ.pop("DEVELOPER_DIR", None)
+        else:
+            os.environ["DEVELOPER_DIR"] = original
+
+
+def glass_toolchains(applications=Path("/Applications")):
+    # Stable Xcode bundles only. Deduplicate the hosted image's symlinks.
+    bundles = {}
+    for path in applications.glob("Xcode*.app"):
+        match = re.fullmatch(r"Xcode[_-](\d+(?:\.\d+)*)\.app", path.name)
+        if not match:
+            continue
+        version = tuple(map(int, match.group(1).split(".")))
+        developer = (path / "Contents" / "Developer").resolve()
+        if version[0] >= 26 and developer.is_dir():
+            bundles[developer] = max(bundles.get(developer, ()), version)
+    return sorted(bundles, key=bundles.get, reverse=True)
+
+
+def find_glass_runtime():
+    # Prefer the matching newer simctl. The default developer directory can
+    # also see a compatible runtime on machines with a single Xcode.app.
+    for developer in [*glass_toolchains(), None]:
+        try:
+            with simulator_tools(developer):
+                runtime, model = select_runtime(minimum=26)
+            if runtime_major(runtime) >= 26:
+                return developer, runtime, model
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+            print(f"Simulator inventory ({developer or 'default'}): {error}", flush=True)
+    return None
+
+
 def production_sources():
     # Match only the Objective-C files compiled into the main target. Exclude
     # the host entry point, experimental target, and all third-party binaries.
@@ -103,6 +169,7 @@ def production_sources():
         "Sources/Features/NMSettingsInlineEntry.m",
         "Sources/Settings/NMInterfaceVerificationViewController.m",
         "Sources/Settings/NMVisualReviewViewController.m",
+        "Sources/Settings/NMHomeBarStyleViewController.m",
     }
     if not required.issubset(paths) or len(paths) != len(set(paths)):
         raise RuntimeError("Missing or duplicated main-target simulator sources")
@@ -201,6 +268,7 @@ def validate_result(result):
         raise RuntimeError(f"UIKit assertion failed at {result.get('stage')}: {result.get('error')}")
     stages = result.get("passed", [])
     required = {
+        *GLASS_STAGES,
         "touch delivery, clipping and 256 stable layouts",
         "in-turn switch edits and verification revocation",
         "layout reuse expires on the next main-queue turn",
@@ -294,7 +362,29 @@ def validate_result(result):
         raise RuntimeError(f"Missing or regressed repeated layout counts: {burst}")
 
 
-def wait_for_report(folder, output, model, runtime):
+def validate_bar_evidence(result, glass_only=False):
+    stages = result.get("passed", [])
+    if (result.get("status") != "passed" or result.get("stage") != "finished" or result.get("error")
+            or result.get("glassOnly") is not glass_only or not result.get("checks")
+            or not GLASS_STAGES.issubset(stages) or len(set(stages)) != len(stages)):
+        raise RuntimeError(f"Incomplete bar test at {result.get('stage')}: {result.get('error')}")
+    version = str(result.get("systemVersion", "")).split(".")[0]
+    major = runtime_major(result.get("runtime", ""))
+    evidence = result.get("barEvidence") or {}
+    reduced = evidence.get("reducedTransparency")
+    if version != str(major) or major < 15 or not isinstance(reduced, bool):
+        raise RuntimeError("Runtime and reported device version disagree or policy is missing")
+    native = major >= 26 and not reduced
+    if glass_only and not native:
+        raise RuntimeError("A blur fallback cannot pass native glass verification")
+    if (evidence.get("native") is not native or not evidence.get("tabClass")
+            or not evidence.get("playbarClass") or evidence.get("nativeGlassMounted") != (2 if native else 0)
+            or evidence.get("blurMounted") != (0 if native else 2)):
+        raise RuntimeError(f"Wrong live bar materials on iOS {version}: {evidence}")
+    return native
+
+
+def wait_for_report(folder, output, model, runtime, glass_only=False):
     start = time.monotonic()
     progress = folder / "progress.json"
     report = folder / "result.json"
@@ -305,75 +395,109 @@ def wait_for_report(folder, output, model, runtime):
             if current != last:
                 print(f"UIKit: {current}", flush=True)
                 last = current
-        if time.monotonic() - start > 145:
+        if time.monotonic() - start > (75 if glass_only else 160):
             raise RuntimeError(f"Simulator test timed out, last stage: {last or 'launch'}")
         time.sleep(0.5)
     result = json.loads(report.read_text())
     result.update(model=model, runtime=runtime, commit=os.environ.get("GITHUB_SHA", "local"))
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     output.mkdir(parents=True, exist_ok=True)
-    (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    if result.get("status") != "passed":
+    prefix = "native-" if glass_only else ""
+    screens = GLASS_SCREENS if glass_only else SCREENS
+    (output / (prefix + "result.json")).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    try:
+        if not glass_only:
+            validate_result(result)
+        native = validate_bar_evidence(result, glass_only)
+    except RuntimeError:
         # Only synthetic test surfaces, never the host app or its container.
-        for name in (*SCREENS, "failed-stage.png"):
+        for name in (*screens, "failed-stage.png"):
             capture = folder / name
             if capture.is_file():
-                shutil.copyfile(capture, output / name)
-    validate_result(result)
-    for name in SCREENS:
+                shutil.copyfile(capture, output / (prefix + name))
+        raise
+    for name in screens:
         image = folder / name
         if not image.is_file() or not image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError(f"Missing simulator capture: {name}")
-        shutil.copyfile(image, output / name)
+        shutil.copyfile(image, output / (prefix + name))
     print(f"UIKit simulator passed: {result['checks']} checks, {len(result['passed'])} stages")
+    return native
+
+
+def run_fixture(app, output, runtime, model, evidence, glass_only=False):
+    evidence.update(phase="create", runtime=runtime, model=model)
+    new_name = f"NCM-Visual-{uuid.uuid4().hex[:10]}"
+    udid = str(uuid.UUID(sim("create", new_name, model, runtime))).upper()
+    try:
+        evidence["phase"] = "boot"
+        boot = time.monotonic()
+        sim("boot", udid)
+        sim("bootstatus", udid, "-b", timeout=240)
+        evidence.update(bootSeconds=round(time.monotonic() - boot, 3), phase="install")
+        sim("install", udid, app)
+        data = Path(sim("get_app_container", udid, BUNDLE, "data")) / "Documents"
+        evidence["phase"] = "launch"
+        flags = ["--nm-native-glass"] if glass_only else []
+        print(sim("launch", udid, BUNDLE, *flags), flush=True)
+        evidence["phase"] = "assertions"
+        native = wait_for_report(data, output, model, runtime, glass_only)
+        evidence.update(phase="finished", material="glass" if native else "blur")
+        return native
+    finally:
+        for command in ("shutdown", "delete"):
+            try:
+                sim(command, udid, timeout=40)
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                print(f"Temporary simulator cleanup: {error}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--require-native", action="store_true",
+                        help="Fail if no installed runtime can exercise UIGlassEffect")
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
-    phase = "select-runtime"
-    evidence = {"commit": os.environ.get("GITHUB_SHA", "local")}
+    evidence = {"commit": os.environ.get("GITHUB_SHA", "local"), "phase": "select-runtime",
+                "nativeVerification": "not-run"}
     started = time.monotonic()
     try:
         runtime, model = select_runtime()
         evidence.update(model=model, runtime=runtime)
         print(f"Fixture: {model}, {runtime}", flush=True)
         with tempfile.TemporaryDirectory(prefix="NMVisual-") as target:
-            # CoreSimulator startup competes heavily with Clang on small
-            # runners. A compiler error must not create or boot any device.
-            phase = "build"
+            # Compile once with the same toolchain as the main build. Reuse
+            # that signed app to exercise dynamic availability on a newer OS.
+            evidence["phase"] = "build"
             app, metrics = build_app(Path(target))
             evidence.update(metrics)
-            phase = "create"
-            new_name = f"NCM-Visual-{uuid.uuid4().hex[:10]}"
-            udid = str(uuid.UUID(sim("create", new_name, model, runtime))).upper()
-            try:
-                phase = "boot"
-                boot = time.monotonic()
-                sim("boot", udid)
-                sim("bootstatus", udid, "-b", timeout=240)
-                evidence["bootSeconds"] = round(time.monotonic() - boot, 3)
-                phase = "install"
-                sim("install", udid, app)
-                data = Path(sim("get_app_container", udid, BUNDLE, "data")) / "Documents"
-                phase = "launch"
-                print(sim("launch", udid, BUNDLE), flush=True)
-                phase = "assertions"
-                wait_for_report(data, output, model, runtime)
-                phase = "finished"
-            finally:
-                for command in ("shutdown", "delete"):
-                    try:
-                        sim(command, udid, timeout=40)
-                    except (RuntimeError, subprocess.TimeoutExpired) as error:
-                        print(f"Temporary simulator cleanup: {error}", flush=True)
+            if run_fixture(app, output, runtime, model, evidence):
+                evidence["nativeVerification"] = "primary"
+            else:
+                evidence["phase"] = "select-native-runtime"
+                extra = find_glass_runtime()
+                if extra is None:
+                    evidence["nativeVerification"] = "unavailable"
+                    message = "Native Liquid Glass unverified. No iOS 26+ simulator runtime found."
+                    if args.require_native:
+                        raise RuntimeError(message)
+                    print(f"::warning::{message}", flush=True)
+                else:
+                    developer, extra_runtime, extra_model = extra
+                    evidence["phase"] = "native-glass"
+                    evidence["nativeRun"] = {"tools": str(developer or "default")}
+                    print(f"Glass: {extra_model}, {extra_runtime} with {developer or 'default'}", flush=True)
+                    with simulator_tools(developer):
+                        if not run_fixture(app, output, extra_runtime, extra_model, evidence["nativeRun"], True):
+                            raise RuntimeError("Native run did not demonstrate liquid glass")
+                    evidence["nativeVerification"] = "secondary"
+            evidence["phase"] = "finished"
     finally:
-        evidence.update(phase=phase, totalSeconds=round(time.monotonic() - started, 3))
+        evidence["totalSeconds"] = round(time.monotonic() - started, 3)
         (output / "build.json").write_text(json.dumps(evidence, indent=2) + "\n")
-        print(f"Simulator phase: {phase}, total: {evidence['totalSeconds']}s", flush=True)
+        print(f"Simulator phase: {evidence['phase']}, total: {evidence['totalSeconds']}s", flush=True)
 
 
 if __name__ == "__main__":

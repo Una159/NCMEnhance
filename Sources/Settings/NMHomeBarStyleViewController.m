@@ -1,0 +1,290 @@
+#import "NMHomeBarStyleViewController.h"
+#import "../Core/NMVisualPolicy.h"
+#import "../Features/NMInterfaceVisualAdapter.h"
+#import "../Features/NMInterfaceHierarchyObserver.h"
+#import <QuartzCore/QuartzCore.h>
+
+// A self-contained sample. Never attach a real music-app view, enumerate
+// the window, or count the editor as a live instance of the approved bar.
+@interface NMHomeBarSample : UIView
+@property(nonatomic) NMHomeBarStyle style;
+@property(nonatomic,strong) UIVisualEffectView *material;
+@property(nonatomic,strong) UIStackView *icons;
+@property(nonatomic,strong) CAGradientLayer *gradient;
+@property(nonatomic,strong) CAShapeLayer *wave;
+- (void)updateAppearance;
+@end
+
+@implementation NMHomeBarSample
+- (instancetype)initWithFrame:(CGRect)frame {
+    self=[super initWithFrame:frame];
+    if (!self) return nil;
+    self.isAccessibilityElement=YES;
+    self.accessibilityLabel=@"首页底栏外观示例";
+    self.accessibilityIdentifier=@"NCMEnhance.style.sample";
+    self.userInteractionEnabled=NO;
+    self.clipsToBounds=YES;
+    self.layer.cornerCurve=kCACornerCurveContinuous;
+    self.layer.cornerRadius=18;
+    _gradient=[CAGradientLayer layer];
+    _gradient.startPoint=CGPointMake(0,0.22);
+    _gradient.endPoint=CGPointMake(1,0.8);
+    [self.layer addSublayer:_gradient];
+    _wave=[CAShapeLayer layer];
+    _wave.strokeColor=[UIColor.whiteColor colorWithAlphaComponent:0.48].CGColor;
+    _wave.lineCap=kCALineCapRound;
+    _wave.lineWidth=3;
+    [self.layer addSublayer:_wave];
+    _material=[[UIVisualEffectView alloc] initWithEffect:NMCreateBarMaterial()];
+    _material.accessibilityIdentifier=@"NCMEnhance.style.material";
+    _material.userInteractionEnabled=NO;
+    _material.clipsToBounds=YES;
+    _material.layer.cornerCurve=kCACornerCurveContinuous;
+    [self addSubview:_material];
+    _icons=[UIStackView new];
+    _icons.distribution=UIStackViewDistributionFillEqually;
+    _icons.alignment=UIStackViewAlignmentCenter;
+    for (NSString *name in @[@"house.fill",@"safari",@"music.note.list",@"person.crop.circle"]) {
+        UIImageSymbolConfiguration *symbol=[UIImageSymbolConfiguration configurationWithPointSize:20
+                                                                                          weight:UIImageSymbolWeightMedium];
+        UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:name withConfiguration:symbol]];
+        icon.contentMode=UIViewContentModeCenter;
+        icon.tintColor=_icons.arrangedSubviews.count ? UIColor.labelColor : UIColor.systemRedColor;
+        [_icons addArrangedSubview:icon];
+    }
+    [self addSubview:_icons];
+    [self updateAppearance];
+    return self;
+}
+- (void)updateAppearance {
+    BOOL dark=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+    NSArray *colors=dark ? @[(id)[UIColor colorWithRed:0.46 green:0.13 blue:0.22 alpha:1].CGColor,
+                             (id)[UIColor colorWithRed:0.23 green:0.15 blue:0.46 alpha:1].CGColor,
+                             (id)[UIColor colorWithRed:0.05 green:0.34 blue:0.39 alpha:1].CGColor] :
+                           @[(id)[UIColor colorWithRed:1 green:0.57 blue:0.45 alpha:1].CGColor,
+                             (id)[UIColor colorWithRed:0.65 green:0.56 blue:0.98 alpha:1].CGColor,
+                             (id)[UIColor colorWithRed:0.27 green:0.78 blue:0.9 alpha:1].CGColor];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.gradient.colors=colors;
+    [CATransaction commit];
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous])
+        [self updateAppearance];
+}
+- (void)setStyle:(NMHomeBarStyle)style {
+    _style=style;
+    self.accessibilityValue=[NSString stringWithFormat:@"左右 %ld 点，上下 %ld 点，弧度 %ld%%",
+        (long)style.sideInset,(long)style.verticalInset,(long)style.roundness];
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width=CGRectGetWidth(self.bounds), height=CGRectGetHeight(self.bounds);
+    if (width<=0 || height<58) return;
+    if (!CGRectEqualToRect(self.gradient.frame,self.bounds)) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self.gradient.frame=self.bounds;
+        self.wave.frame=self.bounds;
+        UIBezierPath *path=[UIBezierPath bezierPath];
+        for (CGFloat x=4;x<width;x+=7) {
+            CGFloat extent=3+fabs(sin(x*0.13)*cos(x*0.028))*30;
+            [path moveToPoint:CGPointMake(x,height*0.36-extent)];
+            [path addLineToPoint:CGPointMake(x,height*0.36+extent)];
+        }
+        self.wave.path=path.CGPath;
+        [CATransaction commit];
+    }
+    CGRect bar=CGRectMake(0,height-76,width,58);
+    NMHomeBarLayout layout=NMHomeBarLayoutForBounds(bar,0,self.style);
+    self.material.frame=layout.frame;
+    self.material.layer.cornerRadius=layout.radius;
+    self.icons.frame=bar;
+}
+@end
+
+@interface NMHomeBarAdjustmentCell : UITableViewCell
+@property(nonatomic,strong) UISlider *slider;
+@property(nonatomic,strong) UILabel *valueLabel;
+- (instancetype)initWithTitle:(NSString *)title key:(NSString *)key low:(NSInteger)low high:(NSInteger)high;
+- (void)showNumber:(NSInteger)value percent:(BOOL)percent;
+@end
+
+@implementation NMHomeBarAdjustmentCell
+- (instancetype)initWithTitle:(NSString *)title key:(NSString *)key low:(NSInteger)low high:(NSInteger)high {
+    self=[super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    if (!self) return nil;
+    self.selectionStyle=UITableViewCellSelectionStyleNone;
+    self.isAccessibilityElement=NO;
+    UILabel *label=[UILabel new];
+    label.text=title;
+    label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    label.numberOfLines=0;
+    label.adjustsFontForContentSizeCategory=YES;
+    label.isAccessibilityElement=NO;
+    _valueLabel=[UILabel new];
+    _valueLabel.textColor=UIColor.secondaryLabelColor;
+    _valueLabel.font=[[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+        scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium]];
+    _valueLabel.adjustsFontForContentSizeCategory=YES;
+    _valueLabel.isAccessibilityElement=NO;
+    [_valueLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *heading=[[UIStackView alloc] initWithArrangedSubviews:@[label,_valueLabel]];
+    heading.spacing=8;
+    heading.alignment=UIStackViewAlignmentCenter;
+    _slider=[UISlider new];
+    _slider.accessibilityIdentifier=key;
+    _slider.accessibilityLabel=title;
+    _slider.minimumValue=low;
+    _slider.maximumValue=high;
+    _slider.continuous=YES;
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[heading,_slider]];
+    stack.axis=UILayoutConstraintAxisVertical;
+    stack.spacing=4;
+    stack.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.contentView addSubview:stack];
+    UILayoutGuide *guide=self.contentView.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],
+        [stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-8],
+        [_slider.heightAnchor constraintGreaterThanOrEqualToConstant:36]
+    ]];
+    return self;
+}
+- (void)showNumber:(NSInteger)value percent:(BOOL)percent {
+    if (!self.slider.tracking) self.slider.value=value;
+    self.valueLabel.text=[NSString stringWithFormat:(percent ? @"%ld%%" : @"%ld pt"),(long)value];
+    self.slider.accessibilityValue=[NSString stringWithFormat:(percent ? @"%ld%%" : @"%ld 点"),(long)value];
+}
+@end
+
+@interface NMHomeBarStyleViewController ()
+@property(nonatomic) NMHomeBarStyle original;
+@property(nonatomic) NMHomeBarStyle draft;
+@property(nonatomic,strong) NMHomeBarSample *sample;
+@property(nonatomic,strong) UITableViewCell *previewCell;
+@property(nonatomic,copy) NSArray<NMHomeBarAdjustmentCell *> *sliders;
+@end
+
+@implementation NMHomeBarStyleViewController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"底栏外观";
+    NMInterfaceHierarchyMarkSettingsRoot(self.view);
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"保存"
+        style:UIBarButtonItemStyleDone target:self action:@selector(saveStyle)];
+    self.tableView.estimatedRowHeight=84;
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.original=NMHomeBarSavedStyle();
+    self.draft=self.original;
+    self.sample=[[NMHomeBarSample alloc] initWithFrame:CGRectMake(0,0,320,158)];
+    self.previewCell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    self.previewCell.selectionStyle=UITableViewCellSelectionStyleNone;
+    self.previewCell.isAccessibilityElement=NO;
+    self.previewCell.backgroundColor=UIColor.clearColor;
+    self.sample.translatesAutoresizingMaskIntoConstraints=NO;
+    UIView *content=self.previewCell.contentView;
+    [content addSubview:self.sample];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.sample.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [self.sample.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [self.sample.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [self.sample.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [self.sample.heightAnchor constraintEqualToConstant:158]
+    ]];
+    self.sliders=@[
+        [[NMHomeBarAdjustmentCell alloc] initWithTitle:@"左右边距" key:@"NCMEnhance.style.side" low:0 high:24],
+        [[NMHomeBarAdjustmentCell alloc] initWithTitle:@"上下留白" key:@"NCMEnhance.style.vertical" low:0 high:10],
+        [[NMHomeBarAdjustmentCell alloc] initWithTitle:@"弧度" key:@"NCMEnhance.style.roundness" low:25 high:100]
+    ];
+    for (NMHomeBarAdjustmentCell *cell in self.sliders) {
+        [cell.slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
+    }
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(transparencyChanged:)
+        name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
+    [self displayDraft];
+}
+- (void)transparencyChanged:(NSNotification *)note {
+    self.sample.material.effect=NMCreateBarMaterial();
+    [self.tableView reloadData];
+}
+- (void)displayDraft {
+    NMHomeBarStyle style=self.draft;
+    self.sample.style=style;
+    [self.sliders[0] showNumber:style.sideInset percent:NO];
+    [self.sliders[1] showNumber:style.verticalInset percent:NO];
+    [self.sliders[2] showNumber:style.roundness percent:YES];
+    self.navigationItem.rightBarButtonItem.enabled=!NMHomeBarStyleEqual(self.original,style);
+}
+- (void)sliderChanged:(UISlider *)sender {
+    NMHomeBarStyle style=self.draft;
+    NSInteger value=lroundf(sender.value);
+    if (sender==self.sliders[0].slider) style.sideInset=value;
+    else if (sender==self.sliders[1].slider) style.verticalInset=value;
+    else if (sender==self.sliders[2].slider) style.roundness=value;
+    else return;
+    if (NMHomeBarStyleEqual(style,self.draft)) return;
+    self.draft=style;
+    [self displayDraft];
+}
+- (void)saveStyle {
+    if (!self.viewIfLoaded.window || self.navigationController.topViewController!=self ||
+        self.navigationController.transitionCoordinator || self.presentedViewController ||
+        NMHomeBarStyleEqual(self.draft,self.original)) return;
+    NSDictionary *preview=NMInterfaceVisualPreviewSnapshot();
+    if ([preview[@"active"] boolValue] && [preview[@"identifier"] isEqual:NMTabGlassID]) {
+        self.navigationItem.prompt=@"请先结束底栏玻璃的计时预览";
+        return;
+    }
+    if (!NMHomeBarSaveStyle(self.draft,self.original)) {
+        self.navigationItem.prompt=@"外观已变化，请返回后重新调整";
+        return;
+    }
+    self.original=self.draft;
+    NMInterfaceHomeBarStyleChanged();
+    [self.navigationController popViewControllerAnimated:YES];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section==1 ? self.sliders.count : 1;
+}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (section!=0) return nil;
+    if (NMIsLiquidGlass(self.sample.material.effect)) return @"实时示例 · 液态玻璃";
+    return UIAccessibilityIsReduceTransparencyEnabled() ? @"实时示例 · 降低透明度" : @"实时示例 · 系统模糊";
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section==0) return @"示例展示材质和形状。网易云原有按钮的位置与点击范围保持不变。";
+    if (section==1) return @"保存后仅用于已确认的首页底栏。请在「界面功能」中开启「底栏玻璃」。";
+    if (section==2) return @"返回即放弃未保存的调整。外观单独保存，不随开关备份导出。";
+    return nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    if (path.section==0) return self.previewCell;
+    if (path.section==1) return self.sliders[path.row];
+    UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.textLabel.text=@"还原默认外观";
+    cell.textLabel.textColor=self.view.tintColor;
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;
+    cell.textLabel.numberOfLines=0;
+    cell.accessibilityTraits=UIAccessibilityTraitButton;
+    cell.accessibilityHint=@"仅还原示例，点保存后生效";
+    return cell;
+}
+- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)path {
+    return path.section==2 ? path : nil;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    if (path.section!=2) return;
+    self.draft=NMHomeBarDefaultStyle();
+    [self displayDraft];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"示例已还原，点保存后生效");
+}
+@end

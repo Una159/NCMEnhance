@@ -13,6 +13,7 @@
 #import "NMBridgeEvidenceViewController.h"
 #import "NMContractVerificationViewController.h"
 #import "NMInterfaceVerificationViewController.h"
+#import "NMHomeBarStyleViewController.h"
 #import "NMVisualPreviewViewController.h"
 #import "NMProjectStatusViewController.h"
 #import "../Core/NMNativeSettingsVerificationReport.h"
@@ -462,6 +463,8 @@ static void NMRemoveSharedFile(NSURL *url) {
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         if (item.kind==NMSettingsItemKindVisualPreview)
             cell.imageView.image=[UIImage systemImageNamed:@"timer"];
+        else if (item.kind==NMSettingsItemKindHomeBarStyle)
+            cell.imageView.image=[UIImage systemImageNamed:@"slider.horizontal.3"];
         else if (item.kind==NMSettingsItemKindInterfaceVerification)
             cell.imageView.image=[UIImage systemImageNamed:@"checkmark.shield"];
     }
@@ -633,6 +636,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     switch (kind) {
         case NMSettingsItemKindFeature: return;
         case NMSettingsItemKindVisualPreview: page=NMVisualPreviewViewController.class; break;
+        case NMSettingsItemKindHomeBarStyle: page=NMHomeBarStyleViewController.class; break;
         case NMSettingsItemKindExperienceStatistics: page=NMExperienceStatisticsViewController.class; break;
         case NMSettingsItemKindDiagnostics: page=NMDiagnosticsViewController.class; break;
         case NMSettingsItemKindRuntimeInspector: page=NMRuntimeInspectorViewController.class; break;

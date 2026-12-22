@@ -1,4 +1,16 @@
 #import <UIKit/UIKit.h>
+#import "../Core/NMPreferences.h"
+
+// The editor renders a private sample with exactly the geometry and
+// material used on an approved home bar. No sample enters the live index.
+typedef struct {
+    CGRect frame;
+    CGFloat radius;
+} NMHomeBarLayout;
+FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutForBounds(CGRect bounds, CGFloat safeBottom, NMHomeBarStyle style);
+FOUNDATION_EXPORT UIVisualEffect *NMCreateBarMaterial(void);
+FOUNDATION_EXPORT BOOL NMIsLiquidGlass(UIVisualEffect *effect);
+FOUNDATION_EXPORT void NMInterfaceHomeBarStyleChanged(void);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterApply(UIView *view);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterRefresh(UIView *view);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterRestore(UIView *view);

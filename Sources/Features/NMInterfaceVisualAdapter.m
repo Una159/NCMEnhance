@@ -17,6 +17,7 @@
 @property(nonatomic,strong) UIColor *homeBackground;
 @property(nonatomic,assign) BOOL ownsHomeBackground;
 @property(nonatomic,assign) BOOL nativeGlass;
+@property(nonatomic,assign) NSUInteger materialRevision;
 @property(nonatomic,assign) BOOL homeFits;
 @property(nonatomic,assign) CGFloat cornerRadius;
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
@@ -46,6 +47,9 @@ static NSUInteger tabGlassCount, playbarGlassCount, tabShadowCount, playbarShado
 static NSUInteger cornerCount, softeningCount;
 static NSUInteger layoutEpoch=1, reusedLayouts, policyChecks;
 static BOOL expiryQueued;
+static NSUInteger materialRevision=1;
+static BOOL homeStyleLoaded;
+static NMHomeBarStyle homeStyle;
 
 NSNotificationName const NMVisualPreviewDidChangeNotification=@"NCMEnhance.VisualPreviewDidChange";
 static NMVisualPreviewSession *preview;
@@ -290,32 +294,70 @@ static BOOL NMOverlayFrameMatches(CGRect frame, CGRect bounds) {
 + (UIVisualEffect *)effectWithStyle:(NSInteger)style;
 @end
 
-static UIVisualEffect *NMBarMaterial(void) {
+BOOL NMIsLiquidGlass(UIVisualEffect *effect) {
+    static Class glass;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ glass=NSClassFromString(@"UIGlassEffect"); });
+    return glass && [effect isKindOfClass:glass];
+}
+
+UIVisualEffect *NMCreateBarMaterial(void) {
     if (@available(iOS 26.0, *)) {
         Class<NMGlassEffectFactory> factory=(Class<NMGlassEffectFactory>)NSClassFromString(@"UIGlassEffect");
         if (!UIAccessibilityIsReduceTransparencyEnabled() &&
             [factory respondsToSelector:NSSelectorFromString(@"effectWithStyle:")]) {
             UIVisualEffect *glass=[factory effectWithStyle:0];
-            if ([glass isKindOfClass:UIVisualEffect.class]) return glass;
+            if ([glass isKindOfClass:UIVisualEffect.class] && NMIsLiquidGlass(glass)) return glass;
         }
     }
     return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
 }
 
-// Inset only the material. Original labels, touch targets and the bottom
-// system gesture area stay in the host's coordinate system.
-static CGRect NMBarMaterialFrame(UIView *view) {
-    CGRect frame=view.bounds;
-    if (!NMIsHomeTabBar(view)) return frame;
-    CGFloat height=CGRectGetHeight(frame);
-    CGFloat bottom=MIN(MAX(0,view.safeAreaInsets.bottom),MAX(0,height-50));
-    CGFloat padding=MIN(3,MAX(0,(height-bottom-36)*0.5));
-    CGFloat side=MIN(12,CGRectGetWidth(frame)*0.025);
-    return UIEdgeInsetsInsetRect(frame,UIEdgeInsetsMake(padding,side,bottom+padding,side));
+static void NMWatchBarAccessibility(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+                materialRevision++;
+                NMScheduleVisualRefresh();
+            }];
+    });
 }
 
-static CGFloat NMBarMaterialRadius(UIView *view, CGRect frame) {
-    return NMIsHomeTabBar(view) ? CGRectGetHeight(frame)*0.5 : view.layer.cornerRadius;
+void NMInterfaceHomeBarStyleChanged(void) {
+    if (!NSThread.isMainThread) return;
+    homeStyleLoaded=NO;
+    // Refresh the owned overlay only. Do not approve a component, write
+    // any switch, or interrupt an unrelated timed preview.
+    NMScheduleVisualRefresh();
+}
+
+static NMHomeBarStyle NMCurrentHomeStyle(void) {
+    if (!homeStyleLoaded) {
+        homeStyle=NMHomeBarSavedStyle();
+        homeStyleLoaded=YES;
+    }
+    return homeStyle;
+}
+
+// Inset only the material. Original labels, touch targets and the bottom
+// system gesture area stay in the host's coordinate system.
+NMHomeBarLayout NMHomeBarLayoutForBounds(CGRect bounds, CGFloat safeBottom, NMHomeBarStyle style) {
+    CGFloat height=bounds.size.height, width=bounds.size.width;
+    if (!isfinite(width) || !isfinite(height) || !isfinite(bounds.origin.x) || !isfinite(bounds.origin.y) ||
+        width<=0 || height<=0) return (NMHomeBarLayout){CGRectZero,0};
+    CGFloat bottom=MIN(MAX(0,isfinite(safeBottom) ? safeBottom : 0),MAX(0,height-50));
+    CGFloat padding=MIN(MAX(0,MIN(style.verticalInset,10)),MAX(0,(height-bottom-36)*0.5));
+    CGFloat side=MIN(MAX(0,MIN(style.sideInset,24)),MIN(width*0.09,MAX(0,(width-120)*0.5)));
+    CGRect frame=UIEdgeInsetsInsetRect(bounds,UIEdgeInsetsMake(padding,side,bottom+padding,side));
+    CGFloat rounding=MAX(25,MIN(100,style.roundness))/100.0;
+    return (NMHomeBarLayout){frame,MIN(frame.size.width,frame.size.height)*0.5*rounding};
+}
+
+static NMHomeBarLayout NMBarLayout(UIView *view) {
+    if (NMIsHomeTabBar(view))
+        return NMHomeBarLayoutForBounds(view.bounds,view.safeAreaInsets.bottom,NMCurrentHomeStyle());
+    return (NMHomeBarLayout){view.bounds,view.layer.cornerRadius};
 }
 
 static NSUInteger NMBarMaterialIndex(UIView *view, CGRect frame) {
@@ -354,11 +396,14 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         changed=YES;
     }
     if (!material) return changed;
-    CGRect frame=NMBarMaterialFrame(view);
+    NMHomeBarLayout layout=NMBarLayout(view);
+    CGRect frame=layout.frame;
     if (!overlay) {
         BOOL soft=(material & NMVisualSoftening)!=0;
-        UIVisualEffect *effect=soft ? [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial] : NMBarMaterial();
-        state.nativeGlass=[effect isKindOfClass:NSClassFromString(@"UIGlassEffect")];
+        if (!soft) NMWatchBarAccessibility();
+        UIVisualEffect *effect=soft ? [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial] : NMCreateBarMaterial();
+        state.nativeGlass=NMIsLiquidGlass(effect);
+        state.materialRevision=materialRevision;
         overlay=[[UIVisualEffectView alloc] initWithEffect:effect];
         overlay.userInteractionEnabled=NO;
         overlay.accessibilityElementsHidden=YES;
@@ -375,10 +420,16 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         }
         [view insertSubview:overlay atIndex:NMBarMaterialIndex(view,frame)];
         changed=YES;
+    } else if ((material & NMVisualGlassMask) && state.materialRevision!=materialRevision) {
+        UIVisualEffect *effect=NMCreateBarMaterial();
+        state.materialRevision=materialRevision;
+        state.nativeGlass=NMIsLiquidGlass(effect);
+        overlay.effect=effect;
+        changed=YES;
     }
     if (!NMOverlayFrameMatches(overlay.frame,frame)) { overlay.frame=frame; changed=YES; }
     state.appliedOverlayFrame=frame;
-    CGFloat radius=NMBarMaterialRadius(view,frame);
+    CGFloat radius=layout.radius;
     if (fabs(overlay.layer.cornerRadius-radius)>0.01) {
         overlay.layer.cornerRadius=radius;
         changed=YES;
@@ -460,9 +511,10 @@ static void NMRememberLayoutCheck(NMInterfaceVisualState *state, NSUInteger epoc
 
 static BOOL NMMaterialGeometryMatches(UIView *view, NMInterfaceVisualState *state) {
     if (!state.overlay) return YES;
-    CGRect frame=NMBarMaterialFrame(view);
-    return NMOverlayFrameMatches(state.overlay.frame,frame) &&
-        fabs(state.overlay.layer.cornerRadius-NMBarMaterialRadius(view,frame))<0.01;
+    if ((state.active & NMVisualGlassMask) && state.materialRevision!=materialRevision) return NO;
+    NMHomeBarLayout layout=NMBarLayout(view);
+    return NMOverlayFrameMatches(state.overlay.frame,layout.frame) &&
+        fabs(state.overlay.layer.cornerRadius-layout.radius)<0.01;
 }
 
 // This shortcut cannot apply, reinstall or restore anything. The moment an
@@ -648,7 +700,7 @@ static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *
     BOOL displaced=overlay && CGRectEqualToRect(view.bounds,state.lastBounds) &&
         !NMOverlayFrameMatches(overlay.frame,state.appliedOverlayFrame);
     if (overlay.superview!=view || !overlay.effect || overlay.hidden || overlay.alpha<=0 ||
-        (state.nativeGlass && ![overlay.effect isKindOfClass:NSClassFromString(@"UIGlassEffect")]) ||
+        ((installed & NMVisualGlassMask) && state.nativeGlass!=NMIsLiquidGlass(overlay.effect)) ||
         overlay.userInteractionEnabled || displaced)
         installed &= ~(NMVisualGlassMask | NMVisualSoftening);
     return installed;

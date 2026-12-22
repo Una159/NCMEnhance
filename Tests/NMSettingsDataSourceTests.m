@@ -175,6 +175,8 @@ static void CheckVisualGroups(void) {
           [source itemAtIndexPath:Path(0,1)].kind==NMSettingsItemKindInterfaceVerification,
           @"preview and verification have a single front door");
     Check(CountAction(source,NMSettingsItemKindFeature)==testRegistry.count,@"new settings must not disappear");
+    Check([source itemAtIndexPath:Path(3,0)].kind==NMSettingsItemKindHomeBarStyle &&
+          CountAction(source,NMSettingsItemKindHomeBarStyle)==1,@"one bar appearance editor in the appearance group");
     Check([[[source sectionAtIndex:1].items valueForKeyPath:@"feature.identifier"] isEqual:@[NMTabGlassID,NMTabShadowID]],
           @"tab-only group");
     Check([[[source sectionAtIndex:2].items valueForKeyPath:@"feature.identifier"] isEqual:@[NMPlaybarGlassID,NMPlaybarShadowID]],
@@ -197,6 +199,9 @@ static void CheckVisualGroups(void) {
     Check(CountAction(source,NMSettingsItemKindInterfaceVerification)==1,@"local verification route");
     NMSettingsDataSource *global=[NMSettingsDataSource globalSearchDataSource];
     Check(CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"no duplicate global verification");
+    [global applySearchQuery:@"底栏 边距"];
+    Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindHomeBarStyle)==1,
+          @"bar style is searchable independently from the effect switch");
     [global applySearchQuery:@"主界面组件验证"];
     Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindInterfaceVerification)==1,
           @"search returns exactly one destination");
@@ -240,6 +245,7 @@ static void CheckVisualGroups(void) {
     // A build with no interface switches must not lose diagnostics.
     testRegistry=@[];
     NMSettingsDataSource *noFeatures=[NMSettingsDataSource globalSearchDataSource];
+    Check(!CountAction(noFeatures,NMSettingsItemKindHomeBarStyle),@"no editor when tab glass is missing");
     Check(CountAction(noFeatures,NMSettingsItemKindInterfaceVerification)==1,@"fallback diagnostics verification");
     testRegistry=nil;
 }
