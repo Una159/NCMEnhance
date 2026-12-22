@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "com.una159.ncmenhance.visualtests"
 NAME = "NMVisualTests"
 GLASS_SCREENS = ("bar-editor-light.png", "bar-editor-dark.png", "bar-materials.png")
-DISPLAY_MODES = ("standard", "clear", "blur")
+DISPLAY_MODES = ("standard", "clear", "blur", "compatible", "compatible-clear",
+                 "compatible-dark", "automatic", "automatic-dark")
 GLASS_STAGES = {
     "style geometry remains bounded with extreme insets",
     "open interface for the home bar editor",
@@ -39,6 +40,16 @@ GLASS_STAGES = {
     "clear glass retains the same hit areas",
     "force home blur while preserving playbar glass",
     "confirm home blur and playbar isolation",
+    "select compatible rendering for both bars",
+    "compatible rendering preserves both controls",
+    "select thinner home material only",
+    "compatible clear keeps the mini player unchanged",
+    "switch compatible bars to dark appearance",
+    "sample dark compatible bars",
+    "return both bars to automatic rendering",
+    "verify automatic selection on both bars",
+    "switch automatic bars to dark appearance",
+    "sample dark automatic bars",
     "return to default material and geometry",
     "in-place style update preserves overlays and playback controls",
     "transparency refresh reuses the same two surfaces",
@@ -263,7 +274,7 @@ def build_app(tmp):
     run(compiler, *target_flags, "-fobjc-arc", "-fblocks",
         "-framework", "UIKit", "-framework", "QuartzCore", "-framework", "Foundation",
         "-framework", "CoreGraphics", "-framework", "UniformTypeIdentifiers",
-        "-framework", "CoreFoundation", *paths, "-o", app / NAME, timeout=120)
+        "-framework", "CoreFoundation", "-framework", "Metal", *paths, "-o", app / NAME, timeout=120)
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
     metrics["linkAndSignSeconds"] = round(time.monotonic() - tick, 3)
     return app, metrics
@@ -411,9 +422,73 @@ def capture_display(folder, output, udid, captured):
         if not fresh.is_file() or not fresh.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError(f"Missing live simulator capture for {mode}")
         shutil.copyfile(fresh, image)
+        # Atomically return the exact archived pixels to the still-running
+        # disposable fixture. It knows where its live material frames are.
+        pending = folder / f"{mode}.pending"
+        shutil.copyfile(fresh, pending)
+        pending.replace(folder / f"{mode}.captured")
     captured.add(mode)
-    (folder / f"{mode}.captured").write_text("ok")
     print(f"Captured live simulator display: {mode}", flush=True)
+
+
+def display_contrast(samples):
+    """Measure the warm-to-cool change across the fixture gradient.
+
+    A flat white/black fill and a uniform tint all score zero. Keep the
+    actual triplets as well: contrast alone cannot establish refraction.
+    """
+    if not isinstance(samples, dict) or set(samples) != set(DISPLAY_MODES):
+        return {}
+    result = {}
+    for mode, bars in samples.items():
+        if not isinstance(bars, dict) or set(bars) != {"tab", "playbar"}:
+            return {}
+        result[mode] = {}
+        for name, points in bars.items():
+            if (not isinstance(points, list) or len(points) != 3 or
+                    any(not isinstance(point, list) or len(point) != 3 or
+                        any(type(c) is not int or not 0 <= c <= 255 for c in point) for point in points)):
+                return {}
+            left, _, right = points
+            result[mode][name] = (left[0] - left[2]) - (right[0] - right[2])
+    return result
+
+
+def validate_display(result):
+    values = result.get("displayContrast")
+    if not values:
+        raise RuntimeError("Invalid or incomplete live pixel samples")
+    auto = result.get("automaticEvidence") or {}
+    if (type(auto.get("native")) is not bool or type(auto.get("metal")) is not bool
+            or not auto.get("materials") or not auto.get("tabClass") or not auto.get("playbarClass")
+            or auto["native"] != (auto["materials"] == "native=2")
+            or (not auto["metal"] and auto["materials"] != "no-metal=2")):
+        raise RuntimeError(f"Unexpected automatic rendering evidence: {auto}")
+    # The forced glass controls can be opaque even with two UIGlassEffect
+    # instances. Keep this visible in the report and require an effective
+    # automatic path, both compatibility styles and the explicit blur control.
+    for mode in DISPLAY_MODES:
+        for name in ("tab", "playbar"):
+            if values[mode][name] >= 5:
+                continue
+            if mode in ("standard", "clear") or (mode == "blur" and name == "playbar"):
+                print(f"::warning::Forced native {mode} {name} shows no gradient", flush=True)
+                continue
+            raise RuntimeError(f"Flat or reversed gradient in {mode} {name}: {values[mode]}")
+    samples = result["displaySamples"]
+
+    def distance(first, second, name):
+        return max(abs(a - b) for p, q in zip(samples[first][name], samples[second][name])
+                   for a, b in zip(p, q))
+
+    if distance("compatible", "compatible-clear", "tab") < 4:
+        raise RuntimeError("Compatible clear looks identical to standard")
+    if distance("compatible", "compatible-clear", "playbar") > 4:
+        raise RuntimeError("Home-only material change affected playbar pixels")
+    for light, dark in (("compatible-clear", "compatible-dark"), ("automatic", "automatic-dark")):
+        for name in ("tab", "playbar"):
+            if distance(light, dark, name) < 4:
+                raise RuntimeError(f"Dark appearance did not update {light} {name}")
 
 
 def wait_for_report(folder, output, model, runtime, glass_only=False, display_udid=None):
@@ -436,6 +511,8 @@ def wait_for_report(folder, output, model, runtime, glass_only=False, display_ud
     result = json.loads(report.read_text())
     result.update(model=model, runtime=runtime, commit=os.environ.get("GITHUB_SHA", "local"))
     result["displayCaptures"] = [mode for mode in DISPLAY_MODES if mode in captured]
+    if display_udid:
+        result["displayContrast"] = display_contrast(result.get("displaySamples"))
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     output.mkdir(parents=True, exist_ok=True)
     prefix = "native-" if glass_only else ""
@@ -447,6 +524,8 @@ def wait_for_report(folder, output, model, runtime, glass_only=False, display_ud
         native = validate_bar_evidence(result, glass_only)
         if display_udid and captured != set(DISPLAY_MODES):
             raise RuntimeError("Missing live material comparisons")
+        if display_udid:
+            validate_display(result)
     except RuntimeError:
         # Only synthetic test surfaces, never the host app or its container.
         for name in (*screens, "failed-stage.png"):

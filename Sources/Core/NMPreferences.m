@@ -77,33 +77,36 @@ void NMSetPreferenceBool(NSString *key, BOOL value) {
 static NSString *const NMHomeStyleKey=@"NCMEnhance.HomeBarAppearance.v1";
 
 NMHomeBarStyle NMHomeBarDefaultStyle(void) {
-    return (NMHomeBarStyle){11,3,100,NMBarMaterialStandard};
+    return (NMHomeBarStyle){11,3,100,NMBarMaterialStandard,NMBarRendererAutomatic};
 }
 
 BOOL NMHomeBarStyleEqual(NMHomeBarStyle a, NMHomeBarStyle b) {
     return a.sideInset==b.sideInset && a.verticalInset==b.verticalInset && a.roundness==b.roundness &&
-        a.mode==b.mode;
+        a.mode==b.mode && a.renderer==b.renderer;
 }
 
 static BOOL NMHomeBarValidStyle(NMHomeBarStyle style) {
     return style.sideInset>=0 && style.sideInset<=24 && style.verticalInset>=0 &&
         style.verticalInset<=10 && style.roundness>=25 && style.roundness<=100 &&
-        style.mode>=NMBarMaterialStandard && style.mode<=NMBarMaterialBlur;
+        style.mode>=NMBarMaterialStandard && style.mode<=NMBarMaterialBlur &&
+        style.renderer>=NMBarRendererAutomatic && style.renderer<=NMBarRendererCompatible;
 }
 
 NMHomeBarStyle NMHomeBarSavedStyle(void) {
     NSDictionary *values=[NSUserDefaults.standardUserDefaults dictionaryForKey:NMHomeStyleKey];
     // Treat an incomplete or malformed style as a unit. Never write defaults
     // from a read, even when an older client left an incompatible value.
-    for (NSString *key in @[@"side",@"vertical",@"roundness",@"mode"]) {
+    for (NSString *key in @[@"side",@"vertical",@"roundness",@"mode",@"renderer"]) {
         NSNumber *value=values[key];
-        if (!value && [key isEqual:@"mode"]) continue; // Existing geometry-only styles.
+        // Both fields were added after the first geometry presets.
+        if (!value && ([key isEqual:@"mode"] || [key isEqual:@"renderer"])) continue;
         if (![value isKindOfClass:NSNumber.class] || value.class==[@YES class] ||
             !(value.doubleValue>=0 && value.doubleValue<=100) ||
             value.doubleValue!=value.integerValue) return NMHomeBarDefaultStyle();
     }
     NMHomeBarStyle style={[values[@"side"] integerValue],[values[@"vertical"] integerValue],
-                          [values[@"roundness"] integerValue],[values[@"mode"] integerValue]};
+                          [values[@"roundness"] integerValue],[values[@"mode"] integerValue],
+                          [values[@"renderer"] integerValue]};
     return NMHomeBarValidStyle(style) ? style : NMHomeBarDefaultStyle();
 }
 
@@ -115,7 +118,8 @@ BOOL NMHomeBarSaveStyle(NMHomeBarStyle draft, NMHomeBarStyle expected) {
         [defaults removeObjectForKey:NMHomeStyleKey];
     } else {
         [defaults setObject:@{@"side":@(draft.sideInset),@"vertical":@(draft.verticalInset),
-                              @"roundness":@(draft.roundness),@"mode":@(draft.mode)} forKey:NMHomeStyleKey];
+                              @"roundness":@(draft.roundness),@"mode":@(draft.mode),
+                              @"renderer":@(draft.renderer)} forKey:NMHomeStyleKey];
     }
     return NMHomeBarStyleEqual(NMHomeBarSavedStyle(),draft);
 }

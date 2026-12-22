@@ -7,6 +7,7 @@
 #import "NMInterfaceHierarchyObserver.h"
 #import "../Core/NMInterfaceVerificationStore.h"
 #import <objc/runtime.h>
+#import <Metal/Metal.h>
 
 @interface NMInterfaceVisualState : NSObject
 @property(nonatomic,copy) NSString *role;
@@ -19,6 +20,8 @@
 @property(nonatomic,assign) BOOL nativeGlass;
 @property(nonatomic,assign) NSUInteger materialRevision;
 @property(nonatomic,assign) NMBarMaterialMode materialMode;
+@property(nonatomic,assign) NMBarRenderer renderer;
+@property(nonatomic,copy) NSString *materialReason;
 @property(nonatomic,assign) BOOL homeFits;
 @property(nonatomic,assign) CGFloat cornerRadius;
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
@@ -302,16 +305,49 @@ BOOL NMIsLiquidGlass(UIVisualEffect *effect) {
     return glass && [effect isKindOfClass:glass];
 }
 
-UIVisualEffect *NMCreateBarMaterial(NMBarMaterialMode mode) {
+// Only called when actually constructing automatic glass on a supported
+// OS. Avoid allocating a device during launch or on repeated layout.
+static NSString *NMAutomaticBarFallback(void) {
+    static NSString *fallback;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        id optOut=[NSBundle.mainBundle objectForInfoDictionaryKey:@"UIDesignRequiresCompatibility"];
+        if ([optOut respondsToSelector:@selector(boolValue)] && [optOut boolValue])
+            fallback=@"host-compatibility";
+        else if (!MTLCreateSystemDefaultDevice())
+            fallback=@"no-metal";
+    });
+    return fallback;
+}
+
+static NSString *NMBarFallbackReason(NMBarMaterialMode mode, NMBarRenderer renderer) {
+    if (UIAccessibilityIsReduceTransparencyEnabled()) return @"reduced-transparency";
+    if (mode==NMBarMaterialBlur) return @"requested-blur";
+    if (renderer==NMBarRendererCompatible) return @"manual-compatibility";
+    if (@available(iOS 26.0, *)) {
+        if (renderer==NMBarRendererAutomatic) return NMAutomaticBarFallback();
+        return nil;
+    }
+    return @"legacy-ios";
+}
+
+UIVisualEffect *NMCreateBarMaterial(NMBarMaterialMode mode, NMBarRenderer renderer, NSString **reason) {
+    NSString *fallback=NMBarFallbackReason(mode,renderer);
     if (@available(iOS 26.0, *)) {
         Class<NMGlassEffectFactory> factory=(Class<NMGlassEffectFactory>)NSClassFromString(@"UIGlassEffect");
-        if (mode!=NMBarMaterialBlur && !UIAccessibilityIsReduceTransparencyEnabled() &&
-            [factory respondsToSelector:NSSelectorFromString(@"effectWithStyle:")]) {
+        if (!fallback && [factory respondsToSelector:NSSelectorFromString(@"effectWithStyle:")]) {
             UIVisualEffect *glass=[factory effectWithStyle:mode==NMBarMaterialClear ? 1 : 0];
-            if ([glass isKindOfClass:UIVisualEffect.class] && NMIsLiquidGlass(glass)) return glass;
+            if ([glass isKindOfClass:UIVisualEffect.class] && NMIsLiquidGlass(glass)) {
+                if (reason) *reason=@"native";
+                return glass;
+            }
         }
     }
-    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+    if (reason) *reason=fallback ?: @"factory-unavailable";
+    UIBlurEffectStyle style=UIBlurEffectStyleSystemMaterial;
+    if (mode!=NMBarMaterialBlur && !UIAccessibilityIsReduceTransparencyEnabled())
+        style=mode==NMBarMaterialClear ? UIBlurEffectStyleSystemUltraThinMaterial : UIBlurEffectStyleSystemThinMaterial;
+    return [UIBlurEffect effectWithStyle:style];
 }
 
 static void NMWatchBarAccessibility(void) {
@@ -366,7 +402,19 @@ static NMBarMaterialMode NMBarMode(UIView *view) {
 }
 
 static BOOL NMBarNeedsMaterialRefresh(UIView *view, NMInterfaceVisualState *state) {
-    return state.materialRevision!=materialRevision || state.materialMode!=NMBarMode(view);
+    return state.materialRevision!=materialRevision || state.materialMode!=NMBarMode(view) ||
+           state.renderer!=NMCurrentHomeStyle().renderer;
+}
+
+static UIVisualEffect *NMEffectForBar(UIView *view, NMInterfaceVisualState *state) {
+    state.materialMode=NMBarMode(view);
+    state.renderer=NMCurrentHomeStyle().renderer;
+    NSString *reason=nil;
+    UIVisualEffect *effect=NMCreateBarMaterial(state.materialMode,state.renderer,&reason);
+    state.materialRevision=materialRevision;
+    state.materialReason=reason;
+    state.nativeGlass=NMIsLiquidGlass(effect);
+    return effect;
 }
 
 static NSUInteger NMBarMaterialIndex(UIView *view, CGRect frame) {
@@ -400,6 +448,7 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         state.homeBackground=nil;
         state.ownsHomeBackground=NO;
         state.nativeGlass=NO;
+        state.materialReason=nil;
         state.overlay=nil;
         overlay=nil;
         changed=YES;
@@ -410,11 +459,8 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
     if (!overlay) {
         BOOL soft=(material & NMVisualSoftening)!=0;
         if (!soft) NMWatchBarAccessibility();
-        state.materialMode=NMBarMode(view);
         UIVisualEffect *effect=soft ? [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial] :
-            NMCreateBarMaterial(state.materialMode);
-        state.nativeGlass=NMIsLiquidGlass(effect);
-        state.materialRevision=materialRevision;
+            NMEffectForBar(view,state);
         overlay=[[UIVisualEffectView alloc] initWithEffect:effect];
         overlay.userInteractionEnabled=NO;
         overlay.accessibilityElementsHidden=YES;
@@ -432,11 +478,7 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         [view insertSubview:overlay atIndex:NMBarMaterialIndex(view,frame)];
         changed=YES;
     } else if ((material & NMVisualGlassMask) && NMBarNeedsMaterialRefresh(view,state)) {
-        state.materialMode=NMBarMode(view);
-        UIVisualEffect *effect=NMCreateBarMaterial(state.materialMode);
-        state.materialRevision=materialRevision;
-        state.nativeGlass=NMIsLiquidGlass(effect);
-        overlay.effect=effect;
+        overlay.effect=NMEffectForBar(view,state);
         changed=YES;
     }
     if (!NMOverlayFrameMatches(overlay.frame,frame)) { overlay.frame=frame; changed=YES; }
@@ -725,6 +767,7 @@ static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInter
     [samples addObject:@{@"class":NSStringFromClass(view.class),
                          @"width":@(size.width), @"height":@(size.height),
                          @"nativeGlass":@(state.nativeGlass),
+                         @"materialReason":state.materialReason ?: @"",
                          @"installed":@(NMInstalledEffects(view,state)), @"paused":@(state.paused)}];
 }
 
@@ -753,11 +796,16 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     NSDictionary *previewState=NMInterfaceVisualPreviewSnapshot();
     NSArray<NSDictionary *> *samples=NMCurrentVisualSamples();
     NSUInteger glass=0, blur=0;
+    NSCountedSet *reasons=[NSCountedSet set];
     for (NSDictionary *sample in samples) {
         if (!([sample[@"installed"] unsignedIntegerValue] & NMVisualGlassMask)) continue;
+        [reasons addObject:sample[@"materialReason"]];
         if ([sample[@"nativeGlass"] boolValue]) glass++;
         else blur++;
     }
+    NSMutableArray *summary=[NSMutableArray array];
+    for (NSString *key in [reasons.allObjects sortedArrayUsingSelector:@selector(compare:)])
+        [summary addObject:[NSString stringWithFormat:@"%@=%lu",key,(unsigned long)[reasons countForObject:key]]];
     NSDictionary *live=NMVisualLiveMetricsForPreview(NMApprovedRoles(),samples,
         previewState[@"identifier"],preview.running ? preview.targetClass : nil);
     BOOL tabGlass=NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO);
@@ -767,6 +815,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     return @{
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
         @"homeBarReady":@(NMHomeTabBarTicket()!=nil), @"nativeGlassMounted":@(glass), @"blurMounted":@(blur),
+        @"barMaterials":[summary componentsJoinedByString:@","],
         @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
         @"stablePasses":@(stablePasses), @"conflictPauses":@(conflictPauses),
         @"reusedLayouts":@(reusedLayouts), @"policyChecks":@(policyChecks),

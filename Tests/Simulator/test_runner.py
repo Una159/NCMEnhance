@@ -302,9 +302,68 @@ class RunnerTest(unittest.TestCase):
                 runner.capture_display(root, self.tmp, device, seen)
                 runner.capture_display(root, self.tmp, device, seen)
                 self.assertTrue((self.tmp / f"display-{mode}.png").exists())
-                self.assertTrue((root / f"{mode}.captured").exists())
+                self.assertEqual((root / f"{mode}.captured").read_bytes(),
+                                 (self.tmp / f"display-{mode}.png").read_bytes())
+                self.assertFalse((root / f"{mode}.pending").exists())
             self.assertEqual(seen, set(runner.DISPLAY_MODES))
             self.assertEqual(sim.call_count, len(seen))
+
+    def test_live_modes_and_stages_match_fixture(self):
+        section = (runner.ROOT / runner.HARNESS).read_text().split("- (void)planBarAppearance {", 1)[1]
+        self.assertEqual(tuple(re.findall(r'\[app requestDisplay:@"([^"]+)"', section)), runner.DISPLAY_MODES)
+        self.assertCountEqual(re.findall(r'\[self add:@"([^"]+)"', section), runner.GLASS_STAGES)
+
+    @staticmethod
+    def display_result():
+        samples = {}
+        for mode in runner.DISPLAY_MODES:
+            bars = {}
+            for name in ("tab", "playbar"):
+                value = 80 if mode.endswith("-dark") else 180
+                if mode == "compatible-clear" and name == "tab":
+                    value -= 20
+                bars[name] = [[value + d, value, value - d] for d in (10, 0, -10)]
+                if mode in ("standard", "clear") or (mode == "blur" and name == "playbar"):
+                    bars[name] = [[255] * 3 for _ in range(3)]
+            samples[mode] = bars
+        return dict(displaySamples=samples, displayContrast=runner.display_contrast(samples),
+                    automaticEvidence=dict(native=False, metal=False, materials="no-metal=2",
+                                           tabClass="UIBlurEffect", playbarClass="UIBlurEffect"))
+
+    def test_no_metal_needs_working_automatic_and_compatible_bars(self):
+        result = self.display_result()
+        runner.validate_display(result)
+        self.assertEqual(result["displayContrast"]["standard"]["tab"], 0)
+        self.assertEqual(result["displayContrast"]["automatic"]["tab"], 40)
+        for mode in ("compatible", "compatible-clear", "compatible-dark", "automatic", "automatic-dark", "blur"):
+            for name in ("tab", "playbar"):
+                if mode == "blur" and name == "playbar":
+                    continue
+                for flat in ([255]*3, [0]*3, [92, 118, 210]):
+                    result = self.display_result()
+                    result["displaySamples"][mode][name] = [flat] * 3
+                    result["displayContrast"] = runner.display_contrast(result["displaySamples"])
+                    with self.subTest(mode=mode, name=name, flat=flat), self.assertRaisesRegex(RuntimeError, mode):
+                        runner.validate_display(result)
+
+    def test_report_rejects_stale_wrong_or_malformed_samples(self):
+        for bad in ([], [[1, 2, 3]] * 2, [[1, True, 3]] * 3, [[256, 0, 0]] * 3, [[1, 2]] * 3, None):
+            result = self.display_result()
+            result["displaySamples"]["automatic"]["tab"] = bad
+            self.assertEqual(runner.display_contrast(result["displaySamples"]), {})
+        for first, second, name in (("compatible", "compatible-clear", "tab"),
+                                    ("compatible-clear", "compatible-dark", "tab"),
+                                    ("automatic", "automatic-dark", "playbar"),
+                                    ("automatic-dark", "compatible-clear", "playbar")):
+            result = self.display_result()
+            result["displaySamples"][second][name] = result["displaySamples"][first][name]
+            result["displayContrast"] = runner.display_contrast(result["displaySamples"])
+            with self.assertRaises(RuntimeError):
+                runner.validate_display(result)
+        result = self.display_result()
+        result["automaticEvidence"].update(native=True, materials="native=2")
+        with self.assertRaisesRegex(RuntimeError, "evidence"):
+            runner.validate_display(result)
 
     def test_stale_display_cannot_satisfy_new_capture(self):
         (self.tmp / "display.json").write_text('{"name":"standard"}')

@@ -14,12 +14,24 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
     @try {
         [defaults setObject:@{@"side":@14,@"vertical":@5,@"roundness":@60} forKey:key];
         NMHomeBarStyle old=NMHomeBarSavedStyle();
-        Check(old.mode==NMBarMaterialStandard && old.sideInset==14 && old.verticalInset==5 && old.roundness==60,
+        Check(old.mode==NMBarMaterialStandard && old.renderer==NMBarRendererAutomatic &&
+              old.sideInset==14 && old.verticalInset==5 && old.roundness==60,
               @"material upgrade discarded a geometry-only style");
         NMHomeBarStyle clear=old;
         clear.mode=NMBarMaterialClear;
         Check(NMHomeBarSaveStyle(clear,old) && NMHomeBarSavedStyle().mode==NMBarMaterialClear,
               @"clear mode did not persist");
+        NSDictionary *previous=@{@"side":@14,@"vertical":@5,@"roundness":@60,@"mode":@1};
+        [defaults setObject:previous forKey:key];
+        Check(NMHomeBarStyleEqual(clear,NMHomeBarSavedStyle()) && [[defaults objectForKey:key] isEqual:previous],
+              @"legacy clear mode changed during renderer upgrade");
+        NMHomeBarStyle compatible=clear, native=clear;
+        compatible.renderer=NMBarRendererCompatible;
+        native.renderer=NMBarRendererNative;
+        Check(NMHomeBarSaveStyle(compatible,clear) && NMHomeBarStyleEqual(NMHomeBarSavedStyle(),compatible),
+              @"compatibility renderer lost the selected material or geometry");
+        Check(!NMHomeBarSaveStyle(native,clear) && NMHomeBarSaveStyle(native,compatible) &&
+              NMHomeBarSaveStyle(clear,native),@"renderer-only conflict was missed");
         NMHomeBarStyle blur=clear;
         blur.mode=NMBarMaterialBlur;
         Check(!NMHomeBarSaveStyle(blur,old) && NMHomeBarSaveStyle(blur,clear) &&
@@ -32,7 +44,8 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
         Check(!NMHomeBarSaveStyle(low,base) && NMHomeBarStyleEqual(top,NMHomeBarSavedStyle()),
               @"stale style editor replaced a new value");
         Check(NMHomeBarSaveStyle(low,top),@"lower bounds failed");
-        NMHomeBarStyle invalid[]={{25,0,25},{-1,3,99},{2,11,90},{1,-1,45},{0,0,24},{0,0,101},{1,2,50,3}};
+        NMHomeBarStyle invalid[]={{25,0,25},{-1,3,99},{2,11,90},{1,-1,45},{0,0,24},{0,0,101},
+                                  {1,2,50,3},{1,2,50,1,-1},{1,2,50,0,3}};
         for (NSUInteger i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++)
             Check(!NMHomeBarSaveStyle(invalid[i],low),@"unbounded inset or radius accepted");
         Check(NMHomeBarSaveStyle(base,low) && ![defaults objectForKey:key],@"default reset retained style");
@@ -41,6 +54,9 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
             @{@"side":@1.5,@"vertical":@4,@"roundness":@85},
             @{@"side":@18,@"vertical":@"2",@"roundness":@70},
             @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@YES},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@1,@"renderer":@YES},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"renderer":@1.5},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"renderer":@3},
             @{@"side":@8,@"vertical":@11,@"roundness":@60}]) {
             [defaults setObject:bad forKey:key];
             Check(NMHomeBarStyleEqual(base,NMHomeBarSavedStyle()) && [[defaults objectForKey:key] isEqual:bad],

@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <Metal/Metal.h>
 #import "../../Sources/Core/NMFeatureRegistry.h"
 #import "../../Sources/Core/NMInterfaceVerificationStore.h"
 #import "../../Sources/Core/NMInterfaceComponentContract.h"
@@ -289,6 +290,12 @@ static UIView *NamedChild(UIView *view, NSString *key) {
 }
 
 static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style) {
+    UISegmentedControl *renderers=(id)NamedChild(page.view,@"NCMEnhance.style.renderer");
+    Check([renderers isKindOfClass:UISegmentedControl.class] && renderers.numberOfSegments==3 &&
+          renderers.accessibilityLabel.length && renderers.selectedSegmentIndex==NMBarRendererAutomatic,
+          @"Renderer controls missing, unlabeled or not reset");
+    renderers.selectedSegmentIndex=style.renderer;
+    [renderers sendActionsForControlEvents:UIControlEventValueChanged];
     NSArray *keys=@[@"NCMEnhance.style.side",@"NCMEnhance.style.vertical",@"NCMEnhance.style.roundness"];
     NSInteger values[]={style.sideInset,style.verticalInset,style.roundness};
     for (NSUInteger i=0;i<keys.count;i++) {
@@ -305,7 +312,27 @@ static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style
     [page.view layoutIfNeeded];
 }
 
-static NMHomeBarStyle FixtureStyle(void) { return (NMHomeBarStyle){19,7,65}; }
+// Keep a forced-native control in the same process as the automatic
+// and compatibility cases. A fallback cannot satisfy the glass checks.
+static NMHomeBarStyle FixtureStyle(void) {
+    return (NMHomeBarStyle){19,7,65,NMBarMaterialStandard,NMBarRendererNative};
+}
+
+static NMHomeBarStyle RenderStyle(NMBarRenderer renderer, NMBarMaterialMode mode) {
+    NMHomeBarStyle style=FixtureStyle();
+    style.renderer=renderer;
+    style.mode=mode;
+    return style;
+}
+
+static BOOL ExpectAutomaticGlass(void) {
+    if (@available(iOS 26.0, *)) {
+        return NSClassFromString(@"UIGlassEffect") && !UIAccessibilityIsReduceTransparencyEnabled() &&
+            ![[NSBundle.mainBundle objectForInfoDictionaryKey:@"UIDesignRequiresCompatibility"] boolValue] &&
+            MTLCreateSystemDefaultDevice()!=nil;
+    }
+    return NO;
+}
 
 static void CheckStyleLayout(UIVisualEffectView *material, CGRect bounds, CGFloat safe, NMHomeBarStyle style) {
     NMHomeBarLayout expected=NMHomeBarLayoutForBounds(bounds,safe,style);
@@ -316,6 +343,51 @@ static void CheckStyleLayout(UIVisualEffectView *material, CGRect bounds, CGFloa
           fabs(CGRectGetWidth(frame)-CGRectGetWidth(expected.frame))<0.51 &&
           fabs(CGRectGetHeight(frame)-CGRectGetHeight(expected.frame))<0.51 &&
           fabs(material.layer.cornerRadius-expected.radius)<0.1,@"Saved and displayed material geometry disagree");
+}
+
+// A compositor screenshot of this disposable test app is returned by
+// simctl. Crop in top-left image coordinates before drawing into an sRGB
+// bitmap so the average is independent of the drawing context's Y axis.
+static NSArray<NSNumber *> *AverageRGB(CGImageRef image, CGRect rect) {
+    CGImageRef patch=CGImageCreateWithImageInRect(image,CGRectIntegral(rect));
+    Check(patch!=NULL,@"Invalid screenshot region");
+    size_t width=CGImageGetWidth(patch), height=CGImageGetHeight(patch);
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef buffer=CGBitmapContextCreate(NULL,width,height,8,4*width,space,
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!buffer) {
+        CGImageRelease(patch);
+        Check(NO,@"Cannot sample screenshot");
+        return nil;
+    }
+    CGContextDrawImage(buffer,CGRectMake(0,0,width,height),patch);
+    CGImageRelease(patch);
+    const unsigned char *pixels=CGBitmapContextGetData(buffer);
+    NSUInteger sum[3]={0};
+    for (size_t i=0;i<width*height;i++)
+        for (NSUInteger c=0;c<3;c++) sum[c]+=pixels[i*4+c];
+    CGContextRelease(buffer);
+    NSUInteger n=width*height;
+    return @[@((sum[0]+n/2)/n),@((sum[1]+n/2)/n),@((sum[2]+n/2)/n)];
+}
+
+static NSArray *SampleStrip(CGImageRef image, UIWindow *window, UIVisualEffectView *surface, BOOL mini) {
+    Check(surface.window==window && surface.effect!=nil,@"Cannot sample a detached material");
+    CGFloat width=CGRectGetWidth(window.bounds);
+    CGFloat scale=CGImageGetWidth(image)/width;
+    Check(scale>=1 && scale<=5 && fabs(CGImageGetHeight(image)-scale*CGRectGetHeight(window.bounds))<1,
+          @"Screenshot and fixture window sizes disagree");
+    CGRect visible=[surface convertRect:surface.bounds toView:window];
+    NSMutableArray *samples=[NSMutableArray array];
+    // Between tab buttons, or between the track label and play button.
+    for (NSInteger i=0;i<3;i++) {
+        CGFloat x=width*(mini ? 0.42+0.15*i : 0.25+0.25*i);
+        CGRect rect=CGRectMake(x-6,CGRectGetMidY(visible)-4,12,8);
+        Check(CGRectContainsRect(visible,rect),@"Sample extends past the material");
+        [samples addObject:AverageRGB(image,CGRectApplyAffineTransform(rect,CGAffineTransformMakeScale(scale,scale)))];
+    }
+    return samples;
 }
 
 @class NMVisualTestApp;
@@ -350,7 +422,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic) NSTimeInterval deadlineObserved;
 @property(nonatomic) BOOL glassOnly;
 @property(nonatomic,copy) NSDictionary *barEvidence;
+@property(nonatomic,copy) NSDictionary *automaticEvidence;
+@property(nonatomic,strong) NSMutableDictionary *displaySamples;
 @property(nonatomic,strong) UIVisualEffectView *originalMaterial;
+@property(nonatomic,strong) UIVisualEffectView *originalPlaybar;
 @property(nonatomic,copy) NSString *waitingForDisplay;
 @property(nonatomic) NSTimeInterval displayDeadline;
 @end
@@ -380,6 +455,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         @"timeoutCheckedAfterSeconds":@(self.deadlineObserved),
         @"layoutBurst":self.layoutBurst ?: @{},
         @"glassOnly":@(self.glassOnly), @"barEvidence":self.barEvidence ?: @{},
+        @"automaticEvidence":self.automaticEvidence ?: @{},@"displaySamples":self.displaySamples ?: @{},
         @"scope":@"standalone UIKit fixtures, not the music app"});
     [self.stages removeAllObjects];
 }
@@ -404,6 +480,19 @@ typedef void (^NMStage)(NMVisualTestApp *app);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
                 [self next];
             });
+            return;
+        }
+        @try {
+            @autoreleasepool {
+                UIImage *screen=[UIImage imageWithData:[NSData dataWithContentsOfURL:Document(ack)]];
+                Check(screen.CGImage!=NULL && screen.imageOrientation==UIImageOrientationUp,@"Invalid simulator PNG");
+                if (!self.displaySamples) self.displaySamples=[NSMutableDictionary dictionary];
+                self.displaySamples[self.waitingForDisplay]=@{
+                    @"tab":SampleStrip(screen.CGImage,self.window,Material(self.homeBar),NO),
+                    @"playbar":SampleStrip(screen.CGImage,self.window,Material(self.bar),YES)};
+            }
+        } @catch (NSException *exception) {
+            [self complete:self.waitingForDisplay error:exception.reason ?: exception.name];
             return;
         }
         self.waitingForDisplay=nil;
@@ -1892,8 +1981,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               fabs(material.layer.cornerRadius-CGRectGetHeight(f)*0.5)<0.5 &&
               [bar.backgroundColor isEqual:UIColor.clearColor],@"Bad capsule geometry or host fill");
         NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
-        BOOL glass=NO;
-        if (@available(iOS 26.0, *)) glass=NSClassFromString(@"UIGlassEffect") && !UIAccessibilityIsReduceTransparencyEnabled();
+        BOOL glass=ExpectAutomaticGlass();
         Check([material.effect isKindOfClass:(glass ? NSClassFromString(@"UIGlassEffect") : UIBlurEffect.class)] &&
               [snapshot[@"nativeGlassMounted"] unsignedIntegerValue]==(glass ? 1u : 0u) &&
               [snapshot[@"blurMounted"] unsignedIntegerValue]==(glass ? 0u : 1u) &&
@@ -2002,11 +2090,20 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         modes.selectedSegmentIndex=NMBarMaterialClear;
         [modes sendActionsForControlEvents:UIControlEventValueChanged];
         Check(!app.glassOnly || NMIsLiquidGlass(material.effect),@"Clear glass did not reach the sample");
+        UISegmentedControl *renderers=(id)NamedChild(page.view,@"NCMEnhance.style.renderer");
+        renderers.selectedSegmentIndex=NMBarRendererCompatible;
+        [renderers sendActionsForControlEvents:UIControlEventValueChanged];
+        Check([material.effect isKindOfClass:UIBlurEffect.class] && modes.selectedSegmentIndex==NMBarMaterialClear &&
+              (UIAccessibilityIsReduceTransparencyEnabled() ||
+              [[page tableView:page.tableView titleForHeaderInSection:0] containsString:@"超薄"]),
+              @"Switching renderer changed the mode or left the wrong effect on the sample");
         Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()) &&
               [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
               @"Moving a slider wrote a preference or approval");
         Select(page,2,0);
-        Check(!page.navigationItem.rightBarButtonItem.enabled && modes.selectedSegmentIndex==NMBarMaterialStandard,
+        Check(!page.navigationItem.rightBarButtonItem.enabled && modes.selectedSegmentIndex==NMBarMaterialStandard &&
+              renderers.selectedSegmentIndex==NMBarRendererAutomatic &&
+              NMIsLiquidGlass(material.effect)==ExpectAutomaticGlass(),
               @"Reset did not restore the initial draft and material");
     }];
     [self add:@"light editor renders the default style" delay:0.3 check:^(NMVisualTestApp *app) {
@@ -2122,6 +2219,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
             @"blurMounted":snapshot[@"blurMounted"],@"reducedTransparency":@(UIAccessibilityIsReduceTransparencyEnabled())};
         Capture(app.window,@"bar-materials.png");
         app.originalMaterial=tab;
+        app.originalPlaybar=mini;
         [app requestDisplay:@"standard"];
     }];
     [self add:@"change only the home bar to clear" delay:0.2 check:^(NMVisualTestApp *app) {
@@ -2157,10 +2255,76 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Forced blur leaked to another surface or changed button hits");
         [app requestDisplay:@"blur"];
     }];
+    [self add:@"select compatible rendering for both bars" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(NMHomeBarSaveStyle(RenderStyle(NMBarRendererCompatible,NMBarMaterialStandard),
+                                 RenderStyle(NMBarRendererNative,NMBarMaterialBlur)),@"Compatibility edit failed");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"compatible rendering preserves both controls" delay:0.65 check:^(NMVisualTestApp *app) {
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        NSString *reason=UIAccessibilityIsReduceTransparencyEnabled() ? @"reduced-transparency=2" : @"manual-compatibility=2";
+        Check(Material(app.homeBar)==app.originalMaterial && Material(app.bar)==app.originalPlaybar &&
+              [app.originalMaterial.effect isKindOfClass:UIBlurEffect.class] &&
+              [app.originalPlaybar.effect isKindOfClass:UIBlurEffect.class] &&
+              [snapshot[@"barMaterials"] isEqual:reason] && [snapshot[@"blurMounted"] integerValue]==2 &&
+              [snapshot[@"nativeGlassMounted"] integerValue]==0,@"Compatibility renderer did not replace both effects");
+        Check([app.homeBar hitTest:app.button.center withEvent:nil]==app.button &&
+              [[app.bar hitTest:CGPointMake(app.bar.bounds.size.width-34,28) withEvent:nil] isKindOfClass:UIButton.class],
+              @"Compatibility renderer captured a tap");
+        [app requestDisplay:@"compatible"];
+    }];
+    [self add:@"select thinner home material only" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(NMHomeBarSaveStyle(RenderStyle(NMBarRendererCompatible,NMBarMaterialClear),
+                                 RenderStyle(NMBarRendererCompatible,NMBarMaterialStandard)),@"Thinner material edit failed");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"compatible clear keeps the mini player unchanged" delay:0.65 check:^(NMVisualTestApp *app) {
+        CheckStyleLayout(app.originalMaterial,app.homeBar.bounds,app.homeBar.safeAreaInsets.bottom,FixtureStyle());
+        Check([app.originalMaterial.effect isKindOfClass:UIBlurEffect.class] &&
+              [app.originalPlaybar.effect isKindOfClass:UIBlurEffect.class] &&
+              Material(app.bar)==app.originalPlaybar && CGRectEqualToRect(app.originalPlaybar.frame,app.bar.bounds),
+              @"Clear selection changed compatibility mode or playback geometry");
+        [app requestDisplay:@"compatible-clear"];
+    }];
+    [self add:@"switch compatible bars to dark appearance" delay:0.2 check:^(NMVisualTestApp *app) {
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    }];
+    [self add:@"sample dark compatible bars" delay:0.65 check:^(NMVisualTestApp *app) {
+        Check(app.originalMaterial.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark &&
+              app.originalPlaybar.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark,@"Missed dark appearance");
+        [app requestDisplay:@"compatible-dark"];
+    }];
+    [self add:@"return both bars to automatic rendering" delay:0.2 check:^(NMVisualTestApp *app) {
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+        Check(NMHomeBarSaveStyle(RenderStyle(NMBarRendererAutomatic,NMBarMaterialStandard),
+                                 RenderStyle(NMBarRendererCompatible,NMBarMaterialClear)),@"Automatic edit failed");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"verify automatic selection on both bars" delay:0.65 check:^(NMVisualTestApp *app) {
+        BOOL native=ExpectAutomaticGlass();
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        Check(Material(app.homeBar)==app.originalMaterial && Material(app.bar)==app.originalPlaybar &&
+              NMIsLiquidGlass(app.originalMaterial.effect)==native && NMIsLiquidGlass(app.originalPlaybar.effect)==native &&
+              [snapshot[@"nativeGlassMounted"] integerValue]==(native ? 2 : 0) &&
+              [snapshot[@"blurMounted"] integerValue]==(native ? 0 : 2),@"Automatic material did not follow runtime capabilities");
+        app.automaticEvidence=@{@"native":@(native),@"metal":@(MTLCreateSystemDefaultDevice()!=nil),
+            @"sdk":@(__IPHONE_OS_VERSION_MAX_ALLOWED),@"materials":snapshot[@"barMaterials"],
+            @"tabClass":NSStringFromClass(app.originalMaterial.effect.class),
+            @"playbarClass":NSStringFromClass(app.originalPlaybar.effect.class)};
+        [app requestDisplay:@"automatic"];
+    }];
+    [self add:@"switch automatic bars to dark appearance" delay:0.2 check:^(NMVisualTestApp *app) {
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    }];
+    [self add:@"sample dark automatic bars" delay:0.65 check:^(NMVisualTestApp *app) {
+        Check(app.originalMaterial.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark &&
+              app.originalPlaybar.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark,@"Missed automatic appearance");
+        [app requestDisplay:@"automatic-dark"];
+    }];
     [self add:@"return to default material and geometry" delay:0.2 check:^(NMVisualTestApp *app) {
-        NMHomeBarStyle blur=FixtureStyle();
-        blur.mode=NMBarMaterialBlur;
-        Check(NMHomeBarSaveStyle(NMHomeBarDefaultStyle(),blur),@"Restoring the default style failed");
+        Check(NMHomeBarSaveStyle(NMHomeBarDefaultStyle(),RenderStyle(NMBarRendererAutomatic,NMBarMaterialStandard)),
+              @"Restoring the default style failed");
+        app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
         NMInterfaceHomeBarStyleChanged();
     }];
     [self add:@"in-place style update preserves overlays and playback controls" delay:0.25 check:^(NMVisualTestApp *app) {
@@ -2174,7 +2338,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Relayout(app.homeBar,32);
         Check(Material(app.homeBar)==app.originalMaterial && app.homeBar.materialInsertions==1 &&
               app.bar.materialInsertions==1 && Material(app.bar) &&
-              NMIsLiquidGlass(app.originalMaterial.effect)==[app.barEvidence[@"native"] boolValue] &&
+              NMIsLiquidGlass(app.originalMaterial.effect)==ExpectAutomaticGlass() &&
+              Material(app.bar)==app.originalPlaybar && NMIsLiquidGlass(app.originalPlaybar.effect)==ExpectAutomaticGlass() &&
               [app.homeBar hitTest:app.button.center withEvent:nil]==app.button,@"Material refresh disrupted the host");
         Set(NMTabGlassID,NO);
         Set(NMPlaybarGlassID,NO);
@@ -2186,6 +2351,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app.homeBar removeFromSuperview];
         [app.bar removeFromSuperview];
         app.originalMaterial=nil;
+        app.originalPlaybar=nil;
         Set(@"experience.internal_ads",NO);
     }];
 }

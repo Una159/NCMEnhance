@@ -8,7 +8,10 @@ typedef struct {
     CGFloat radius;
 } NMHomeBarLayout;
 FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutForBounds(CGRect bounds, CGFloat safeBottom, NMHomeBarStyle style);
-FOUNDATION_EXPORT UIVisualEffect *NMCreateBarMaterial(NMBarMaterialMode mode);
+// Reasons describe how an effect was chosen. Only the simulator test
+// measures rendered pixels, and only on its own synthetic surfaces.
+FOUNDATION_EXPORT UIVisualEffect *NMCreateBarMaterial(NMBarMaterialMode mode, NMBarRenderer renderer,
+                                                      NSString **reason);
 FOUNDATION_EXPORT BOOL NMIsLiquidGlass(UIVisualEffect *effect);
 FOUNDATION_EXPORT void NMInterfaceHomeBarStyleChanged(void);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterApply(UIView *view);

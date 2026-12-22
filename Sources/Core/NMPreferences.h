@@ -25,11 +25,20 @@ typedef NS_ENUM(NSInteger, NMBarMaterialMode) {
     NMBarMaterialBlur=2
 };
 
+// The rendering preference is shared by bars. Geometry and the choice
+// of standard/clear/blur remain specific to the home tab bar.
+typedef NS_ENUM(NSInteger, NMBarRenderer) {
+    NMBarRendererAutomatic=0,
+    NMBarRendererNative=1,
+    NMBarRendererCompatible=2
+};
+
 typedef struct {
     NSInteger sideInset;
     NSInteger verticalInset;
     NSInteger roundness;
     NMBarMaterialMode mode;
+    NMBarRenderer renderer;
 } NMHomeBarStyle;
 
 FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarDefaultStyle(void);
