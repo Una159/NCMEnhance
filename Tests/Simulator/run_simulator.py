@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "com.una159.ncmenhance.visualtests"
 NAME = "NMVisualTests"
 GLASS_SCREENS = ("bar-editor-light.png", "bar-editor-dark.png", "bar-materials.png")
+DISPLAY_MODES = ("standard", "clear", "blur")
 GLASS_STAGES = {
     "style geometry remains bounded with extreme insets",
     "open interface for the home bar editor",
@@ -34,6 +35,11 @@ GLASS_STAGES = {
     "saving appearance is independent of all switches",
     "prepare independent tab and playbar materials",
     "both mounted effects must agree with the selected runtime",
+    "change only the home bar to clear",
+    "clear glass retains the same hit areas",
+    "force home blur while preserving playbar glass",
+    "confirm home blur and playbar isolation",
+    "return to default material and geometry",
     "in-place style update preserves overlays and playback controls",
     "transparency refresh reuses the same two surfaces",
     "appearance cleanup restores the original host fill",
@@ -384,22 +390,52 @@ def validate_bar_evidence(result, glass_only=False):
     return native
 
 
-def wait_for_report(folder, output, model, runtime, glass_only=False):
+def capture_display(folder, output, udid, captured):
+    request = folder / "display.json"
+    if not request.is_file():
+        return
+    mode = json.loads(request.read_text()).get("name")
+    if mode not in DISPLAY_MODES:
+        raise RuntimeError("Unknown simulator display request")
+    if mode in captured:
+        return
+    # Screenshots are always of the temporary UUID created by run_fixture.
+    # No default device, user window, or file path supplied by the app.
+    if str(uuid.UUID(udid)).upper() != udid or mode != DISPLAY_MODES[len(captured)]:
+        raise RuntimeError("Unexpected simulator or display sequence")
+    image = output / f"display-{mode}.png"
+    time.sleep(0.35)
+    with tempfile.TemporaryDirectory(prefix="NMDisplay-") as folder_name:
+        fresh = Path(folder_name) / "display.png"
+        sim("io", udid, "screenshot", fresh, timeout=20)
+        if not fresh.is_file() or not fresh.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError(f"Missing live simulator capture for {mode}")
+        shutil.copyfile(fresh, image)
+    captured.add(mode)
+    (folder / f"{mode}.captured").write_text("ok")
+    print(f"Captured live simulator display: {mode}", flush=True)
+
+
+def wait_for_report(folder, output, model, runtime, glass_only=False, display_udid=None):
     start = time.monotonic()
     progress = folder / "progress.json"
     report = folder / "result.json"
     last = None
+    captured = set()
     while not report.is_file():
+        if display_udid:
+            capture_display(folder, output, display_udid, captured)
         if progress.is_file():
             current = json.loads(progress.read_text())["stage"]
             if current != last:
                 print(f"UIKit: {current}", flush=True)
                 last = current
-        if time.monotonic() - start > (75 if glass_only else 160):
+        if time.monotonic() - start > (100 if glass_only else 185):
             raise RuntimeError(f"Simulator test timed out, last stage: {last or 'launch'}")
         time.sleep(0.5)
     result = json.loads(report.read_text())
     result.update(model=model, runtime=runtime, commit=os.environ.get("GITHUB_SHA", "local"))
+    result["displayCaptures"] = [mode for mode in DISPLAY_MODES if mode in captured]
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     output.mkdir(parents=True, exist_ok=True)
     prefix = "native-" if glass_only else ""
@@ -409,6 +445,8 @@ def wait_for_report(folder, output, model, runtime, glass_only=False):
         if not glass_only:
             validate_result(result)
         native = validate_bar_evidence(result, glass_only)
+        if display_udid and captured != set(DISPLAY_MODES):
+            raise RuntimeError("Missing live material comparisons")
     except RuntimeError:
         # Only synthetic test surfaces, never the host app or its container.
         for name in (*screens, "failed-stage.png"):
@@ -439,9 +477,12 @@ def run_fixture(app, output, runtime, model, evidence, glass_only=False):
         data = Path(sim("get_app_container", udid, BUNDLE, "data")) / "Documents"
         evidence["phase"] = "launch"
         flags = ["--nm-native-glass"] if glass_only else []
+        display_udid = udid if runtime_major(runtime) >= 26 else None
+        if display_udid:
+            flags.append("--nm-display")
         print(sim("launch", udid, BUNDLE, *flags), flush=True)
         evidence["phase"] = "assertions"
-        native = wait_for_report(data, output, model, runtime, glass_only)
+        native = wait_for_report(data, output, model, runtime, glass_only, display_udid)
         evidence.update(phase="finished", material="glass" if native else "blur")
         return native
     finally:

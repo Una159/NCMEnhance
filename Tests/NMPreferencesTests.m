@@ -12,6 +12,18 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
     id enabled=[defaults objectForKey:NMPreferenceInterfaceTabGlass];
     NMHomeBarStyle base=NMHomeBarDefaultStyle(), top={24,10,100}, low={0,0,25};
     @try {
+        [defaults setObject:@{@"side":@14,@"vertical":@5,@"roundness":@60} forKey:key];
+        NMHomeBarStyle old=NMHomeBarSavedStyle();
+        Check(old.mode==NMBarMaterialStandard && old.sideInset==14 && old.verticalInset==5 && old.roundness==60,
+              @"material upgrade discarded a geometry-only style");
+        NMHomeBarStyle clear=old;
+        clear.mode=NMBarMaterialClear;
+        Check(NMHomeBarSaveStyle(clear,old) && NMHomeBarSavedStyle().mode==NMBarMaterialClear,
+              @"clear mode did not persist");
+        NMHomeBarStyle blur=clear;
+        blur.mode=NMBarMaterialBlur;
+        Check(!NMHomeBarSaveStyle(blur,old) && NMHomeBarSaveStyle(blur,clear) &&
+              NMHomeBarSavedStyle().mode==NMBarMaterialBlur,@"mode-only conflict was missed");
         [defaults removeObjectForKey:key];
         Check(NMHomeBarStyleEqual(base,NMHomeBarSavedStyle()) && ![defaults objectForKey:key],
               @"reading defaults persisted a style");
@@ -20,7 +32,7 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
         Check(!NMHomeBarSaveStyle(low,base) && NMHomeBarStyleEqual(top,NMHomeBarSavedStyle()),
               @"stale style editor replaced a new value");
         Check(NMHomeBarSaveStyle(low,top),@"lower bounds failed");
-        NMHomeBarStyle invalid[]={{25,0,25},{-1,3,99},{2,11,90},{1,-1,45},{0,0,24},{0,0,101}};
+        NMHomeBarStyle invalid[]={{25,0,25},{-1,3,99},{2,11,90},{1,-1,45},{0,0,24},{0,0,101},{1,2,50,3}};
         for (NSUInteger i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++)
             Check(!NMHomeBarSaveStyle(invalid[i],low),@"unbounded inset or radius accepted");
         Check(NMHomeBarSaveStyle(base,low) && ![defaults objectForKey:key],@"default reset retained style");
@@ -28,6 +40,7 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
             @{@"side":@YES,@"vertical":@3,@"roundness":@90},
             @{@"side":@1.5,@"vertical":@4,@"roundness":@85},
             @{@"side":@18,@"vertical":@"2",@"roundness":@70},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@YES},
             @{@"side":@8,@"vertical":@11,@"roundness":@60}]) {
             [defaults setObject:bad forKey:key];
             Check(NMHomeBarStyleEqual(base,NMHomeBarSavedStyle()) && [[defaults objectForKey:key] isEqual:bad],

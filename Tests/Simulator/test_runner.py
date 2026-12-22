@@ -273,11 +273,46 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual([entry[1] for entry in records if entry[0] == "delete"], ids)
         launches = [entry for entry in records if entry[0] == "launch"]
         self.assertEqual(launches, [("launch", ids[0], runner.BUNDLE),
-                                    ("launch", ids[1], runner.BUNDLE, "--nm-native-glass")])
+                                    ("launch", ids[1], runner.BUNDLE, "--nm-native-glass", "--nm-display")])
         evidence = json.loads((self.tmp / "build.json").read_text())
         self.assertEqual(evidence["nativeVerification"], "secondary")
         self.assertEqual(evidence["nativeRun"]["runtime"], newer)
         self.assertEqual(evidence["runtime"], primary)
+
+    def test_display_captures_are_ordered_isolated_and_acknowledged(self):
+        device = "AA123456-1111-4444-9999-A10123456789"
+        root = self.tmp / "fixture"
+        root.mkdir()
+        request = root / "display.json"
+        seen = set()
+
+        def screenshot(command, udid, action, target, **kwargs):
+            self.assertEqual((command, udid, action), ("io", device, "screenshot"))
+            self.assertFalse(target.exists())
+            target.write_bytes(b"\x89PNG\r\n\x1a\nfresh")
+
+        with patch.object(runner, "sim", side_effect=screenshot) as sim, patch.object(runner.time, "sleep"):
+            for mode in ("../outside", "blur"):
+                request.write_text(json.dumps({"name": mode}))
+                with self.assertRaises(RuntimeError):
+                    runner.capture_display(root, self.tmp, device, seen)
+            self.assertEqual(sim.call_count, 0)
+            for mode in runner.DISPLAY_MODES:
+                request.write_text(json.dumps({"name": mode}))
+                runner.capture_display(root, self.tmp, device, seen)
+                runner.capture_display(root, self.tmp, device, seen)
+                self.assertTrue((self.tmp / f"display-{mode}.png").exists())
+                self.assertTrue((root / f"{mode}.captured").exists())
+            self.assertEqual(seen, set(runner.DISPLAY_MODES))
+            self.assertEqual(sim.call_count, len(seen))
+
+    def test_stale_display_cannot_satisfy_new_capture(self):
+        (self.tmp / "display.json").write_text('{"name":"standard"}')
+        (self.tmp / "display-standard.png").write_bytes(b"\x89PNG\r\n\x1a\nstale")
+        with patch.object(runner, "sim", return_value=""), patch.object(runner.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "Missing live"):
+                runner.capture_display(self.tmp, self.tmp, "AA123456-1111-4444-9999-A10123456789", set())
+        self.assertFalse((self.tmp / "standard.captured").exists())
 
     def test_skipped_native_is_explicit_and_strict_mode_fails(self):
         for required in (False, True):

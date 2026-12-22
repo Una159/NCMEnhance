@@ -35,7 +35,7 @@
     _wave.lineCap=kCALineCapRound;
     _wave.lineWidth=3;
     [self.layer addSublayer:_wave];
-    _material=[[UIVisualEffectView alloc] initWithEffect:NMCreateBarMaterial()];
+    _material=[[UIVisualEffectView alloc] initWithEffect:NMCreateBarMaterial(NMBarMaterialStandard)];
     _material.accessibilityIdentifier=@"NCMEnhance.style.material";
     _material.userInteractionEnabled=NO;
     _material.clipsToBounds=YES;
@@ -75,6 +75,7 @@
         [self updateAppearance];
 }
 - (void)setStyle:(NMHomeBarStyle)style {
+    if (_style.mode!=style.mode) self.material.effect=NMCreateBarMaterial(style.mode);
     _style=style;
     self.accessibilityValue=[NSString stringWithFormat:@"左右 %ld 点，上下 %ld 点，弧度 %ld%%",
         (long)style.sideInset,(long)style.verticalInset,(long)style.roundness];
@@ -127,6 +128,7 @@
     label.isAccessibilityElement=NO;
     _valueLabel=[UILabel new];
     _valueLabel.textColor=UIColor.secondaryLabelColor;
+    _valueLabel.textAlignment=NSTextAlignmentRight;
     _valueLabel.font=[[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
         scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium]];
     _valueLabel.adjustsFontForContentSizeCategory=YES;
@@ -168,6 +170,7 @@
 @property(nonatomic) NMHomeBarStyle draft;
 @property(nonatomic,strong) NMHomeBarSample *sample;
 @property(nonatomic,strong) UITableViewCell *previewCell;
+@property(nonatomic,strong) UISegmentedControl *materials;
 @property(nonatomic,copy) NSArray<NMHomeBarAdjustmentCell *> *sliders;
 @end
 
@@ -190,11 +193,20 @@
     self.sample.translatesAutoresizingMaskIntoConstraints=NO;
     UIView *content=self.previewCell.contentView;
     [content addSubview:self.sample];
+    self.materials=[[UISegmentedControl alloc] initWithItems:@[@"标准",@"通透",@"模糊"]];
+    self.materials.translatesAutoresizingMaskIntoConstraints=NO;
+    self.materials.accessibilityIdentifier=@"NCMEnhance.style.mode";
+    self.materials.accessibilityLabel=@"底栏材质";
+    [self.materials addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
+    [content addSubview:self.materials];
     [NSLayoutConstraint activateConstraints:@[
         [self.sample.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [self.sample.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
         [self.sample.topAnchor constraintEqualToAnchor:content.topAnchor],
-        [self.sample.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [self.materials.topAnchor constraintEqualToAnchor:self.sample.bottomAnchor constant:12],
+        [self.materials.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [self.materials.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [self.materials.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
         [self.sample.heightAnchor constraintEqualToConstant:158]
     ]];
     self.sliders=@[
@@ -210,12 +222,28 @@
     [self displayDraft];
 }
 - (void)transparencyChanged:(NSNotification *)note {
-    self.sample.material.effect=NMCreateBarMaterial();
-    [self.tableView reloadData];
+    self.sample.material.effect=NMCreateBarMaterial(self.draft.mode);
+    [self updateMaterialTitle];
+}
+- (void)updateMaterialTitle {
+    UITableViewHeaderFooterView *header=[self.tableView headerViewForSection:0];
+    if (header) header.textLabel.text=[self tableView:self.tableView titleForHeaderInSection:0];
+}
+- (void)modeChanged:(UISegmentedControl *)sender {
+    NSInteger mode=sender.selectedSegmentIndex;
+    if (sender!=self.materials || mode<NMBarMaterialStandard || mode>NMBarMaterialBlur) return;
+    NMHomeBarStyle style=self.draft;
+    style.mode=(NMBarMaterialMode)mode;
+    self.draft=style;
+    [self displayDraft];
 }
 - (void)displayDraft {
     NMHomeBarStyle style=self.draft;
+    BOOL changed=self.materials.selectedSegmentIndex!=style.mode;
+    self.materials.selectedSegmentIndex=style.mode;
+    BOOL modeChanged=self.sample.style.mode!=style.mode;
     self.sample.style=style;
+    if (modeChanged || (changed && self.tableView.window)) [self updateMaterialTitle];
     [self.sliders[0] showNumber:style.sideInset percent:NO];
     [self.sliders[1] showNumber:style.verticalInset percent:NO];
     [self.sliders[2] showNumber:style.roundness percent:YES];
@@ -255,11 +283,12 @@
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section!=0) return nil;
-    if (NMIsLiquidGlass(self.sample.material.effect)) return @"实时示例 · 液态玻璃";
+    if (NMIsLiquidGlass(self.sample.material.effect)) return self.draft.mode==NMBarMaterialClear
+        ? @"实时示例 · 通透玻璃" : @"实时示例 · 标准玻璃";
     return UIAccessibilityIsReduceTransparencyEnabled() ? @"实时示例 · 降低透明度" : @"实时示例 · 系统模糊";
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==0) return @"示例展示材质和形状。网易云原有按钮的位置与点击范围保持不变。";
+    if (section==0) return @"标准和通透优先使用液态玻璃。若底栏显示为纯色，可切换到模糊。";
     if (section==1) return @"保存后仅用于已确认的首页底栏。请在「界面功能」中开启「底栏玻璃」。";
     if (section==2) return @"返回即放弃未保存的调整。外观单独保存，不随开关备份导出。";
     return nil;

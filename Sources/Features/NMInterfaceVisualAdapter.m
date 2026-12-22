@@ -18,6 +18,7 @@
 @property(nonatomic,assign) BOOL ownsHomeBackground;
 @property(nonatomic,assign) BOOL nativeGlass;
 @property(nonatomic,assign) NSUInteger materialRevision;
+@property(nonatomic,assign) NMBarMaterialMode materialMode;
 @property(nonatomic,assign) BOOL homeFits;
 @property(nonatomic,assign) CGFloat cornerRadius;
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
@@ -301,12 +302,12 @@ BOOL NMIsLiquidGlass(UIVisualEffect *effect) {
     return glass && [effect isKindOfClass:glass];
 }
 
-UIVisualEffect *NMCreateBarMaterial(void) {
+UIVisualEffect *NMCreateBarMaterial(NMBarMaterialMode mode) {
     if (@available(iOS 26.0, *)) {
         Class<NMGlassEffectFactory> factory=(Class<NMGlassEffectFactory>)NSClassFromString(@"UIGlassEffect");
-        if (!UIAccessibilityIsReduceTransparencyEnabled() &&
+        if (mode!=NMBarMaterialBlur && !UIAccessibilityIsReduceTransparencyEnabled() &&
             [factory respondsToSelector:NSSelectorFromString(@"effectWithStyle:")]) {
-            UIVisualEffect *glass=[factory effectWithStyle:0];
+            UIVisualEffect *glass=[factory effectWithStyle:mode==NMBarMaterialClear ? 1 : 0];
             if ([glass isKindOfClass:UIVisualEffect.class] && NMIsLiquidGlass(glass)) return glass;
         }
     }
@@ -360,6 +361,14 @@ static NMHomeBarLayout NMBarLayout(UIView *view) {
     return (NMHomeBarLayout){view.bounds,view.layer.cornerRadius};
 }
 
+static NMBarMaterialMode NMBarMode(UIView *view) {
+    return NMIsHomeTabBar(view) ? NMCurrentHomeStyle().mode : NMBarMaterialStandard;
+}
+
+static BOOL NMBarNeedsMaterialRefresh(UIView *view, NMInterfaceVisualState *state) {
+    return state.materialRevision!=materialRevision || state.materialMode!=NMBarMode(view);
+}
+
 static NSUInteger NMBarMaterialIndex(UIView *view, CGRect frame) {
     if (!NMIsHomeTabBar(view)) return 0;
     // Pass only recognizable, inert, full-coverage backdrop siblings. A
@@ -401,7 +410,9 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
     if (!overlay) {
         BOOL soft=(material & NMVisualSoftening)!=0;
         if (!soft) NMWatchBarAccessibility();
-        UIVisualEffect *effect=soft ? [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial] : NMCreateBarMaterial();
+        state.materialMode=NMBarMode(view);
+        UIVisualEffect *effect=soft ? [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial] :
+            NMCreateBarMaterial(state.materialMode);
         state.nativeGlass=NMIsLiquidGlass(effect);
         state.materialRevision=materialRevision;
         overlay=[[UIVisualEffectView alloc] initWithEffect:effect];
@@ -420,8 +431,9 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         }
         [view insertSubview:overlay atIndex:NMBarMaterialIndex(view,frame)];
         changed=YES;
-    } else if ((material & NMVisualGlassMask) && state.materialRevision!=materialRevision) {
-        UIVisualEffect *effect=NMCreateBarMaterial();
+    } else if ((material & NMVisualGlassMask) && NMBarNeedsMaterialRefresh(view,state)) {
+        state.materialMode=NMBarMode(view);
+        UIVisualEffect *effect=NMCreateBarMaterial(state.materialMode);
         state.materialRevision=materialRevision;
         state.nativeGlass=NMIsLiquidGlass(effect);
         overlay.effect=effect;
@@ -511,7 +523,7 @@ static void NMRememberLayoutCheck(NMInterfaceVisualState *state, NSUInteger epoc
 
 static BOOL NMMaterialGeometryMatches(UIView *view, NMInterfaceVisualState *state) {
     if (!state.overlay) return YES;
-    if ((state.active & NMVisualGlassMask) && state.materialRevision!=materialRevision) return NO;
+    if ((state.active & NMVisualGlassMask) && NMBarNeedsMaterialRefresh(view,state)) return NO;
     NMHomeBarLayout layout=NMBarLayout(view);
     return NMOverlayFrameMatches(state.overlay.frame,layout.frame) &&
         fabs(state.overlay.layer.cornerRadius-layout.radius)<0.01;

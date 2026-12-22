@@ -19,10 +19,17 @@ BOOL NMPreferenceBool(NSString *key, BOOL defaultValue);
 void NMSetPreferenceBool(NSString *key, BOOL value);
 
 // Local appearance is deliberately separate from the switch-only backup.
+typedef NS_ENUM(NSInteger, NMBarMaterialMode) {
+    NMBarMaterialStandard=0,
+    NMBarMaterialClear=1,
+    NMBarMaterialBlur=2
+};
+
 typedef struct {
     NSInteger sideInset;
     NSInteger verticalInset;
     NSInteger roundness;
+    NMBarMaterialMode mode;
 } NMHomeBarStyle;
 
 FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarDefaultStyle(void);

@@ -351,6 +351,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic) BOOL glassOnly;
 @property(nonatomic,copy) NSDictionary *barEvidence;
 @property(nonatomic,strong) UIVisualEffectView *originalMaterial;
+@property(nonatomic,copy) NSString *waitingForDisplay;
+@property(nonatomic) NSTimeInterval displayDeadline;
 @end
 
 @implementation NMVisualTestApp
@@ -382,7 +384,30 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self.stages removeAllObjects];
 }
 
+// Only the signed, disposable test fixture participates in this handshake.
+// UIKit's offscreen drawing can flatten a compositor effect into a solid
+// fill. Keep the live window still while simctl reads the actual display.
+- (void)requestDisplay:(NSString *)name {
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--nm-display"]) return;
+    self.waitingForDisplay=name;
+    self.displayDeadline=NSProcessInfo.processInfo.systemUptime+30;
+    Emit(@"display.json",@{@"name":name});
+}
 - (void)next {
+    if (self.waitingForDisplay) {
+        NSString *ack=[self.waitingForDisplay stringByAppendingString:@".captured"];
+        if (![NSFileManager.defaultManager fileExistsAtPath:Document(ack).path]) {
+            if (NSProcessInfo.processInfo.systemUptime>=self.displayDeadline) {
+                [self complete:self.waitingForDisplay error:@"Simulator display capture timed out"];
+                return;
+            }
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                [self next];
+            });
+            return;
+        }
+        self.waitingForDisplay=nil;
+    }
     if (!self.stages.count) {
         [self complete:@"finished" error:nil];
         return;
@@ -1966,11 +1991,23 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               page.navigationItem.rightBarButtonItem.enabled,@"Editor sample leaked into the host");
         CheckStyleLayout(material,CGRectMake(0,sample.bounds.size.height-76,sample.bounds.size.width,58),0,FixtureStyle());
         Check(!app.glassOnly || NMIsLiquidGlass(material.effect),@"Editor silently fell back to blur");
+        UISegmentedControl *modes=(id)NamedChild(page.view,@"NCMEnhance.style.mode");
+        Check([modes isKindOfClass:UISegmentedControl.class] && modes.numberOfSegments==3 &&
+              modes.selectedSegmentIndex==NMBarMaterialStandard,@"Material controls or defaults missing");
+        modes.selectedSegmentIndex=NMBarMaterialBlur;
+        [modes sendActionsForControlEvents:UIControlEventValueChanged];
+        Check([material.effect isKindOfClass:UIBlurEffect.class] &&
+              [[page tableView:page.tableView titleForHeaderInSection:0] containsString:@"模糊"],
+              @"Explicit blur did not update the sample");
+        modes.selectedSegmentIndex=NMBarMaterialClear;
+        [modes sendActionsForControlEvents:UIControlEventValueChanged];
+        Check(!app.glassOnly || NMIsLiquidGlass(material.effect),@"Clear glass did not reach the sample");
         Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()) &&
               [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
               @"Moving a slider wrote a preference or approval");
         Select(page,2,0);
-        Check(!page.navigationItem.rightBarButtonItem.enabled,@"Reset did not restore the initial draft");
+        Check(!page.navigationItem.rightBarButtonItem.enabled && modes.selectedSegmentIndex==NMBarMaterialStandard,
+              @"Reset did not restore the initial draft and material");
     }];
     [self add:@"light editor renders the default style" delay:0.3 check:^(NMVisualTestApp *app) {
         Capture(app.window,@"bar-editor-light.png");
@@ -2085,7 +2122,45 @@ typedef void (^NMStage)(NMVisualTestApp *app);
             @"blurMounted":snapshot[@"blurMounted"],@"reducedTransparency":@(UIAccessibilityIsReduceTransparencyEnabled())};
         Capture(app.window,@"bar-materials.png");
         app.originalMaterial=tab;
-        Check(NMHomeBarSaveStyle(NMHomeBarDefaultStyle(),FixtureStyle()),@"Restoring the default style failed");
+        [app requestDisplay:@"standard"];
+    }];
+    [self add:@"change only the home bar to clear" delay:0.2 check:^(NMVisualTestApp *app) {
+        NMHomeBarStyle clear=FixtureStyle();
+        clear.mode=NMBarMaterialClear;
+        Check(NMHomeBarSaveStyle(clear,FixtureStyle()),@"Clear material did not save");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"clear glass retains the same hit areas" delay:0.65 check:^(NMVisualTestApp *app) {
+        UIVisualEffectView *tab=Material(app.homeBar);
+        Check(tab==app.originalMaterial && NMIsLiquidGlass(tab.effect)==[app.barEvidence[@"native"] boolValue] &&
+              [app.homeBar hitTest:app.button.center withEvent:nil]==app.button,
+              @"Clear selection rebuilt the surface or changed button hit testing");
+        CheckStyleLayout(tab,app.homeBar.bounds,app.homeBar.safeAreaInsets.bottom,FixtureStyle());
+        [app requestDisplay:@"clear"];
+    }];
+    [self add:@"force home blur while preserving playbar glass" delay:0.2 check:^(NMVisualTestApp *app) {
+        NMHomeBarStyle blur=FixtureStyle(), clear=FixtureStyle();
+        clear.mode=NMBarMaterialClear;
+        blur.mode=NMBarMaterialBlur;
+        Check(NMHomeBarSaveStyle(blur,clear),@"Explicit blur did not save");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"confirm home blur and playbar isolation" delay:0.65 check:^(NMVisualTestApp *app) {
+        UIVisualEffectView *tab=Material(app.homeBar);
+        BOOL native=[app.barEvidence[@"native"] boolValue];
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        Check(tab==app.originalMaterial && [tab.effect isKindOfClass:UIBlurEffect.class] &&
+              NMIsLiquidGlass(Material(app.bar).effect)==native &&
+              [snapshot[@"nativeGlassMounted"] integerValue]==(native ? 1 : 0) &&
+              [snapshot[@"blurMounted"] integerValue]==(native ? 1 : 2) &&
+              [app.homeBar hitTest:app.button.center withEvent:nil]==app.button,
+              @"Forced blur leaked to another surface or changed button hits");
+        [app requestDisplay:@"blur"];
+    }];
+    [self add:@"return to default material and geometry" delay:0.2 check:^(NMVisualTestApp *app) {
+        NMHomeBarStyle blur=FixtureStyle();
+        blur.mode=NMBarMaterialBlur;
+        Check(NMHomeBarSaveStyle(NMHomeBarDefaultStyle(),blur),@"Restoring the default style failed");
         NMInterfaceHomeBarStyleChanged();
     }];
     [self add:@"in-place style update preserves overlays and playback controls" delay:0.25 check:^(NMVisualTestApp *app) {
