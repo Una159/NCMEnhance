@@ -13,7 +13,7 @@ jobs:
     # The host CPU is independent of the iOS Mach-O target architectures.
     # Use the Intel pool for packaging; keep UIKit on the Apple Silicon pool.
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Validate project metadata
@@ -90,10 +90,35 @@ jobs:
             Tests/NMConfigurationPlanTests.m -o "$RUNNER_TEMP/configuration-plan-tests"
           "$RUNNER_TEMP/configuration-plan-tests"
       - name: Install build dependencies
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
         run: |
+          set -euo pipefail
+          # Intel image can have OpenSSL 1.1 linked in /usr/local/bin.
+          # ldid requires OpenSSL 3; remove the conflicting links only,
+          # leaving both formulae installed on this disposable runner.
+          if brew list --versions openssl@1.1 >/dev/null 2>&1; then
+            brew unlink openssl@1.1
+          fi
           brew install ldid xz make
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          GNU_MAKE="$(brew --prefix make)/libexec/gnubin"
+          LDID_BIN="$(brew --prefix ldid)/bin"
+          XZ_BIN="$(brew --prefix xz)/bin"
+          # Validate the actual binaries and use keg paths, not ambiguous
+          # global brew symlinks or the system's older GNU Make.
+          test -x "$GNU_MAKE/make"
+          test -x "$LDID_BIN/ldid"
+          test -x "$XZ_BIN/xz"
+          "$GNU_MAKE/make" --version
+          "$XZ_BIN/xz" --version
+          otool -L "$LDID_BIN/ldid"
+          printf '%s\n' "$GNU_MAKE" "$LDID_BIN" "$XZ_BIN" >> "$GITHUB_PATH"
+      - name: Prepare Theos toolchain
+        run: |
+          set -euo pipefail
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+          test -f "$RUNNER_TEMP/theos/makefiles/common.mk"
           echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
