@@ -394,6 +394,34 @@ def validate_result(result):
         raise RuntimeError(f"Missing or regressed repeated layout counts: {burst}")
 
 
+EDITOR_ROUTES = {
+    "style geometry remains bounded with extreme insets": ("NMEnhanceSettingsController", 1, False),
+    "open interface for the home bar editor": ("NMEnhanceSettingsController", 2, False),
+    "open bar appearance without granting a component": ("NMHomeBarStyleViewController", 3, False),
+    "dark editor preserves the draft until back": ("NMEnhanceSettingsController", 2, False),
+    "leaving the bar editor discards the draft": ("NMHomeBarStyleViewController", 3, False),
+    "saving appearance is independent of all switches": ("NMEnhanceSettingsController", 2, False),
+}
+SEARCH_ROUTES = {
+    "start real home search": ("NMEnhanceSettingsController", 1, True),
+    "select a search result twice with a different pending query": ("NMInterfaceVerificationViewController", 2, False),
+}
+
+
+def validate_navigation(result, glass_only):
+    expected = EDITOR_ROUTES if glass_only else {**EDITOR_ROUTES, **SEARCH_ROUTES}
+    observed = result.get("navigationChecks")
+    if not isinstance(observed, dict) or set(observed) != set(expected):
+        raise RuntimeError("Incomplete navigation evidence")
+    for stage, (controller, depth, search) in expected.items():
+        actual = observed[stage]
+        if (not isinstance(actual, dict) or actual.get("controller") != controller
+                or type(actual.get("depth")) is not int or actual["depth"] != depth
+                or actual.get("search") is not search or type(actual.get("seconds")) not in (int, float)
+                or not 0 <= actual["seconds"] < 8):
+            raise RuntimeError(f"Navigation did not settle after {stage}: {actual}")
+
+
 def validate_bar_evidence(result, glass_only=False):
     stages = result.get("passed", [])
     if (result.get("status") != "passed" or result.get("stage") != "finished" or result.get("error")
@@ -551,6 +579,7 @@ def wait_for_report(folder, output, model, runtime, glass_only=False, display_ud
         if not glass_only:
             validate_result(result)
         native = validate_bar_evidence(result, glass_only)
+        validate_navigation(result, glass_only)
         if display_udid and captured != set(DISPLAY_MODES):
             raise RuntimeError("Missing live material comparisons")
         if display_udid:

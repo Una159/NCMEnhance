@@ -458,6 +458,11 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic,strong) UIView *playbarBacking;
 @property(nonatomic,copy) NSString *waitingForDisplay;
 @property(nonatomic) NSTimeInterval displayDeadline;
+@property(nonatomic,assign) Class expectedController;
+@property(nonatomic) NSUInteger expectedDepth;
+@property(nonatomic) BOOL expectedSearch;
+@property(nonatomic) NSTimeInterval transitionStart;
+@property(nonatomic,strong) NSMutableDictionary *navigationChecks;
 @end
 
 @implementation NMVisualTestApp
@@ -484,6 +489,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         @"systemVersion":UIDevice.currentDevice.systemVersion,
         @"timeoutCheckedAfterSeconds":@(self.deadlineObserved),
         @"layoutBurst":self.layoutBurst ?: @{},
+        @"navigationChecks":self.navigationChecks ?: @{},
         @"glassOnly":@(self.glassOnly), @"barEvidence":self.barEvidence ?: @{},
         @"automaticEvidence":self.automaticEvidence ?: @{},@"displaySamples":self.displaySamples ?: @{},
         @"scope":@"standalone UIKit fixtures, not the music app"});
@@ -499,7 +505,57 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     self.displayDeadline=NSProcessInfo.processInfo.systemUptime+30;
     Emit(@"display.json",@{@"name":name});
 }
+
+// Hosted simulators can still be in a push or search dismissal when a
+// fixed delay expires. Wait on the actual destination, without retrying
+// any tap, replaying a stage or forcing the navigation stack into place.
+- (void)expectController:(Class)controller depth:(NSUInteger)depth search:(BOOL)search {
+    Check(!self.expectedController && controller && depth,@"Overlapping navigation expectations");
+    self.expectedController=controller;
+    self.expectedDepth=depth;
+    self.expectedSearch=search;
+    self.transitionStart=NSProcessInfo.processInfo.systemUptime;
+}
+
+- (BOOL)navigationSettled {
+    if (!self.expectedController) return YES;
+    UINavigationController *nav=self.navigation;
+    UIViewController *home=nav.viewControllers.firstObject, *top=nav.topViewController;
+    UISearchController *search=home.navigationItem.searchController;
+    NSTimeInterval elapsed=NSProcessInfo.processInfo.systemUptime-self.transitionStart;
+    NSString *stage=self.passed.lastObject ?: @"navigation";
+    BOOL searchReady=self.expectedSearch
+        ? search.active && !search.isBeingPresented && !search.isBeingDismissed && !search.transitionCoordinator
+        : !search.active && !home.presentedViewController && !top.presentedViewController;
+    BOOL ready=elapsed>=0.05 && nav.viewControllers.count==self.expectedDepth && [top isKindOfClass:self.expectedController] &&
+        top.viewIfLoaded.window==self.window && !nav.transitionCoordinator && !top.transitionCoordinator &&
+        !top.isMovingToParentViewController && !top.isMovingFromParentViewController && searchReady;
+    if (elapsed>=8.0) {
+        NSString *message=[NSString stringWithFormat:
+            @"Transition timed out after %@. Expected %@ (%lu), saw %@ (%lu), search=%d, presented=%@",
+            stage,NSStringFromClass(self.expectedController),(unsigned long)self.expectedDepth,
+            NSStringFromClass(top.class),(unsigned long)nav.viewControllers.count,search.active,
+            NSStringFromClass(home.presentedViewController.class)];
+        @try { Capture(self.window,@"failed-stage.png"); }
+        @catch (NSException *error) { NSLog(@"Capture failed: %@",error.name); }
+        [self complete:stage error:message];
+        return NO;
+    }
+    if (!ready) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,50*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            [self next];
+        });
+        return NO;
+    }
+    if (!self.navigationChecks) self.navigationChecks=[NSMutableDictionary dictionary];
+    self.navigationChecks[stage]=@{@"controller":NSStringFromClass(top.class),
+        @"depth":@(nav.viewControllers.count),@"search":@(search.active),@"seconds":@(elapsed)};
+    self.expectedController=Nil;
+    return YES;
+}
+
 - (void)next {
+    if (![self navigationSettled]) return;
     if (self.waitingForDisplay) {
         NSString *ack=[self.waitingForDisplay stringByAppendingString:@".captured"];
         if (![NSFileManager.defaultManager fileExistsAtPath:Document(ack).path]) {
@@ -1112,8 +1168,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         Check(app.navigation.viewControllers.count==1,@"Leaked stack after repeated entries");
         home.navigationItem.searchController.active=YES;
+        [app expectController:NMEnhanceSettingsController.class depth:1 search:YES];
     }];
-    [self add:@"query one specific effect" delay:0.65 check:^(NMVisualTestApp *app) {
+    [self add:@"query one specific effect" delay:0.15 check:^(NMVisualTestApp *app) {
         Query((id)app.navigation.topViewController,@"底栏 玻璃");
     }];
     [self add:@"surface-specific search does not match unrelated switches" delay:0.4 check:^(NMVisualTestApp *app) {
@@ -1135,8 +1192,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Query(home,@"视觉预览"); // still debouncing; the visible row is verification
         Select(home,0,0);
         Select(home,0,0);
+        [app expectController:NMInterfaceVerificationViewController.class depth:2 search:NO];
     }];
-    [self add:@"search dismissed before one matching navigation" delay:1.5 check:^(NMVisualTestApp *app) {
+    [self add:@"search dismissed before one matching navigation" delay:0.1 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *home=(id)app.navigation.viewControllers.firstObject;
         Check(!home.navigationItem.searchController.active && !home.presentedViewController,@"Search still presented");
         Check(app.navigation.viewControllers.count==2 &&
@@ -2089,16 +2147,19 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
         app.window.rootViewController=app.navigation;
         [app.window makeKeyAndVisible];
+        [app expectController:NMEnhanceSettingsController.class depth:1 search:NO];
     }];
-    [self add:@"open interface for the home bar editor" delay:0.45 check:^(NMVisualTestApp *app) {
+    [self add:@"open interface for the home bar editor" delay:0.2 check:^(NMVisualTestApp *app) {
         Select((id)app.navigation.topViewController,0,1);
+        [app expectController:NMEnhanceSettingsController.class depth:2 search:NO];
     }];
-    [self add:@"open bar appearance without granting a component" delay:0.8 check:^(NMVisualTestApp *app) {
+    [self add:@"open bar appearance without granting a component" delay:0.1 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         Check([panel isKindOfClass:NMEnhanceSettingsController.class],@"Missing interface category");
         Select(panel,3,0);
+        [app expectController:NMHomeBarStyleViewController.class depth:3 search:NO];
     }];
-    [self add:@"draft drives the real material without saving sliders" delay:0.8 check:^(NMVisualTestApp *app) {
+    [self add:@"draft drives the real material without saving sliders" delay:0.1 check:^(NMVisualTestApp *app) {
         NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
         Check([page isKindOfClass:NMHomeBarStyleViewController.class] &&
               page.tableView.numberOfSections==3 && !page.navigationItem.rightBarButtonItem.enabled,
@@ -2180,12 +2241,14 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Appearance change reset the mini player controls");
         Capture(app.window,@"bar-editor-dark.png");
         [app.navigation popViewControllerAnimated:NO];
+        [app expectController:NMEnhanceSettingsController.class depth:2 search:NO];
     }];
     [self add:@"leaving the bar editor discards the draft" delay:0.25 check:^(NMVisualTestApp *app) {
         Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()),@"Back saved an edit");
         Select((id)app.navigation.topViewController,3,0);
+        [app expectController:NMHomeBarStyleViewController.class depth:3 search:NO];
     }];
-    [self add:@"saving appearance is independent of all switches" delay:0.8 check:^(NMVisualTestApp *app) {
+    [self add:@"saving appearance is independent of all switches" delay:0.1 check:^(NMVisualTestApp *app) {
         NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
         Check([page isKindOfClass:NMHomeBarStyleViewController.class] &&
               !page.navigationItem.rightBarButtonItem.enabled,@"Reopened editor contains a stale draft");
@@ -2194,8 +2257,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),FixtureStyle()) &&
               [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
               @"Saving the geometry also enabled an effect or changed a separate switch");
+        [app expectController:NMEnhanceSettingsController.class depth:2 search:NO];
     }];
-    [self add:@"prepare independent tab and playbar materials" delay:0.8 check:^(NMVisualTestApp *app) {
+    [self add:@"prepare independent tab and playbar materials" delay:0.1 check:^(NMVisualTestApp *app) {
         Check(app.navigation.viewControllers.count==2,@"Successful save did not return to the interface");
         app.navigation=nil;
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;

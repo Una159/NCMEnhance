@@ -212,8 +212,30 @@ class RunnerTest(unittest.TestCase):
             self.assertEqual(runner.os.environ["DEVELOPER_DIR"], "original")
 
     @staticmethod
+    def navigation_evidence(glass_only):
+        routes = runner.EDITOR_ROUTES if glass_only else {**runner.EDITOR_ROUTES, **runner.SEARCH_ROUTES}
+        return {stage: dict(controller=controller, depth=depth, search=search, seconds=0.35)
+                for stage, (controller, depth, search) in routes.items()}
+
+    def test_navigation_requires_exact_destination_and_dismissed_search(self):
+        for glass_only in (True, False):
+            evidence = self.navigation_evidence(glass_only)
+            runner.validate_navigation(dict(navigationChecks=evidence), glass_only)
+            for stage in evidence:
+                missing = dict(evidence)
+                missing.pop(stage)
+                with self.subTest(stage=stage), self.assertRaisesRegex(RuntimeError, "Incomplete navigation"):
+                    runner.validate_navigation(dict(navigationChecks=missing), glass_only)
+                for invalid in (dict(depth=99), dict(search=not evidence[stage]["search"]),
+                                dict(seconds=8), dict(seconds=-1), dict(controller="WrongPage")):
+                    changed = {**evidence, stage: {**evidence[stage], **invalid}}
+                    with self.subTest(stage=stage, invalid=invalid), self.assertRaisesRegex(RuntimeError, "Navigation"):
+                        runner.validate_navigation(dict(navigationChecks=changed), glass_only)
+
+    @staticmethod
     def native_result():
         return dict(status="passed", error="", stage="finished", checks=100, passed=list(runner.GLASS_STAGES),
+                    navigationChecks=RunnerTest.navigation_evidence(True),
                     glassOnly=True, runtime="com.apple.CoreSimulator.SimRuntime.iOS-26-2", systemVersion="26.2",
                     barEvidence=dict(native=True, reducedTransparency=False, tabClass="UIGlassEffect",
                                      playbarClass="UIGlassEffect", nativeGlassMounted=2, blurMounted=0))
