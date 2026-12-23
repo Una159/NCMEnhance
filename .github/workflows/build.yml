@@ -9,7 +9,10 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-15
+    name: Package (arm64 / arm64e)
+    # The host CPU is independent of the iOS Mach-O target architectures.
+    # Use the Intel pool for packaging; keep UIKit on the Apple Silicon pool.
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -108,17 +111,14 @@ jobs:
           cp "$DYLIB" artifacts/inject/NCMEnhance.dylib
           cp NeteaseCloudMusicTweak.plist artifacts/inject/NCMEnhance.plist
           file artifacts/inject/NCMEnhance.dylib
+          xcrun lipo -verify_arch arm64 arm64e artifacts/inject/NCMEnhance.dylib
           strings artifacts/inject/NCMEnhance.dylib | grep -F "$(git rev-parse HEAD)" >/dev/null
           ldid -e artifacts/inject/NCMEnhance.dylib >/dev/null
-      - name: Build isolated NaiWa prototype
-        run: make -C experimental/NaiWa package FINALPACKAGE=1
       - name: Upload install packages
         uses: actions/upload-artifact@v4
         with:
           name: NCMEnhance-rootless
-          path: |
-            packages/*.deb
-            experimental/NaiWa/packages/*.deb
+          path: packages/*.deb
           if-no-files-found: error
       - name: Upload injectable dylib
         uses: actions/upload-artifact@v4
@@ -128,12 +128,35 @@ jobs:
             artifacts/inject/NCMEnhance.dylib
             artifacts/inject/NCMEnhance.plist
           if-no-files-found: error
+      - name: Build isolated NaiWa prototype
+        run: make -C experimental/NaiWa package FINALPACKAGE=1
+      - name: Upload isolated prototype
+        uses: actions/upload-artifact@v4
+        with:
+          name: NaiWa-experimental-rootless
+          path: experimental/NaiWa/packages/*.deb
+          if-no-files-found: error
+  ui-validation:
+    name: UIKit and Liquid Glass validation
+    # This independent job must not block downloading a successful package.
+    # Its failures still fail the overall workflow and the release gate.
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test simulator build and report validation
+        run: python3 -B -m unittest discover -s Tests/Simulator -p 'test_runner.py' -v
+      - name: Record simulator toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list runtimes
       - name: Test UIKit in a disposable iPhone simulator
         id: simulator
-        timeout-minutes: 15
-        run: python3 Tests/Simulator/run_simulator.py --output "$RUNNER_TEMP/NCMEnhance-UIKit"
+        timeout-minutes: 20
+        run: python3 Tests/Simulator/run_simulator.py --require-native --output "$RUNNER_TEMP/NCMEnhance-UIKit"
       - name: Preserve failed simulator diagnostics
-        if: failure() && steps.simulator.outcome == 'failure'
+        if: always() && (steps.simulator.outcome == 'failure' || steps.simulator.outcome == 'cancelled')
         uses: actions/upload-artifact@v4
         with:
           name: NCMEnhance-UIKit-failure

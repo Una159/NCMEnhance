@@ -23,6 +23,13 @@ Discovery → Compatibility → Architecture → Implementation → Integration 
 
 任一关键 Gate 未通过，不得标记 Stable。
 
+## CI 构建与产物
+
+- `Package (arm64 / arm64e)` 使用 `macos-15-intel`，运行原有元数据、Foundation 和 Python 校验后编译主插件；验证注入库包含 arm64、arm64e 两个架构及当前提交标识。构建宿主的 Intel 架构不改变 iOS 目标架构。
+- `NCMEnhance-injectable` 仅包含主插件 dylib 和过滤 plist；`NCMEnhance-rootless` 仅包含主插件 DEB。两份产物先归档；独立实验插件另存为 `NaiWa-experimental-rootless`，不与主插件混装。
+- `UIKit and Liquid Glass validation` 使用 `macos-15` 独立运行，不等待打包任务，也不会阻止已成功归档的主插件产物下载。CI 强制要求原生材质验证（`--require-native`）；失败的测试保留可用诊断。
+- 两项任务都成功才视为 CI 完整通过。单独打包成功只代表可供测试的构建；模拟器失败、被取消或未运行时不允许标记为已验证发布版。真机仍按 Release Gate 验收。
+
 ## UIKit 回归
 
 在装有 Xcode 和 iOS Simulator 运行时的 Mac 上，从仓库根目录运行：
