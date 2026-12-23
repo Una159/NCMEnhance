@@ -313,10 +313,16 @@ static NSString *NMAutomaticBarFallback(void) {
     static dispatch_once_t once;
     dispatch_once(&once,^{
         id optOut=[NSBundle.mainBundle objectForInfoDictionaryKey:@"UIDesignRequiresCompatibility"];
+        NSInteger sdk=NMBarHostSDKMajor([NSBundle.mainBundle objectForInfoDictionaryKey:@"DTSDKName"]);
         if ([optOut respondsToSelector:@selector(boolValue)] && [optOut boolValue])
             fallback=@"host-compatibility";
         else if (!MTLCreateSystemDefaultDevice())
             fallback=@"no-metal";
+        // A Metal device and a live UIGlassEffect did not guarantee
+        // transparency in the older-linked test app. Prefer a thin material
+        // in this case. Native remains selectable for each bar separately.
+        else if (sdk>0 && sdk<26)
+            fallback=@"legacy-host-sdk";
     });
     return fallback;
 }

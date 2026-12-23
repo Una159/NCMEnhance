@@ -44,6 +44,9 @@ typedef struct {
 } NMHomeBarStyle;
 
 FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarDefaultStyle(void);
+// Read the application SDK tag, never the plugin's compile-time SDK.
+// Missing and unrecognized tags have no bearing on rendering policy.
+FOUNDATION_EXPORT NSInteger NMBarHostSDKMajor(id sdkName);
 FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarSavedStyle(void);
 FOUNDATION_EXPORT BOOL NMBarSurfaceStyleEqual(NMHomeBarStyle lhs, NMHomeBarStyle rhs, BOOL playbar);
 FOUNDATION_EXPORT NMHomeBarStyle NMResetBarSurfaceStyle(NMHomeBarStyle style, BOOL playbar);

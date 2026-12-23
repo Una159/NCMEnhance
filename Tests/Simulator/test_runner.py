@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+import plistlib
 from pathlib import Path
 import re
 import subprocess
@@ -30,6 +31,8 @@ class RunnerTest(unittest.TestCase):
 
         def compiler(*args, **kwargs):
             if args[0] == "xcrun":
+                if "--show-sdk-version" in args:
+                    return "18.5"
                 return "clang" if "--find" in args else "/fake/sdk"
             if args[0] == "codesign":
                 self.assertEqual(len(linked), len(compiled))
@@ -51,6 +54,8 @@ class RunnerTest(unittest.TestCase):
         with patch.object(runner, "run", side_effect=compiler), patch.object(runner.os, "cpu_count", return_value=9):
             app, metrics = runner.build_app(self.tmp)
         self.assertTrue((app / runner.NAME).exists())
+        self.assertEqual(plistlib.loads((app / "Info.plist").read_bytes())["DTSDKName"], "iphonesimulator18.5")
+        self.assertEqual(metrics["hostSDK"], "iphonesimulator18.5")
         self.assertEqual(compiled[0], runner.HARNESS)
         self.assertCountEqual(compiled, sources + [runner.HARNESS])
         self.assertEqual(linked, sources + [runner.HARNESS])
@@ -331,7 +336,8 @@ class RunnerTest(unittest.TestCase):
                     bars[name] = [[255] * 3 for _ in range(3)]
             samples[mode] = bars
         return dict(displaySamples=samples, displayContrast=runner.display_contrast(samples),
-                    automaticEvidence=dict(native=False, metal=False, materials="no-metal=2",
+                    automaticEvidence=dict(native=False, metal=False, sdk=180500, hostSDK="iphonesimulator18.5",
+                                           materials="no-metal=2",
                                            tabClass="UIBlurEffect", playbarClass="UIBlurEffect"))
 
     def test_no_metal_needs_working_automatic_and_compatible_bars(self):
@@ -373,6 +379,37 @@ class RunnerTest(unittest.TestCase):
         result["automaticEvidence"].update(native=True, materials="native=2")
         with self.assertRaisesRegex(RuntimeError, "evidence"):
             runner.validate_display(result)
+
+    def test_old_sdk_with_metal_and_new_sdk_choose_different_renderers(self):
+        legacy = self.display_result()
+        legacy["automaticEvidence"].update(metal=True, materials="legacy-host-sdk=2")
+        runner.validate_display(legacy)
+        for override in (dict(metal=1), dict(metal=0), dict(native=0), dict(sdk=260200),
+                         dict(hostSDK="iphoneos18.5"), dict(hostSDK="iphonesimulator18invalid"),
+                         dict(native=True, materials="native=2")):
+            with self.subTest(override=override), self.assertRaisesRegex(RuntimeError, "evidence"):
+                runner.validate_display(dict(legacy, automaticEvidence={**legacy["automaticEvidence"], **override}))
+        modern = self.display_result()
+        modern["automaticEvidence"].update(metal=True, native=True, sdk=260200, hostSDK="iphonesimulator26.2",
+                                            tabClass="UIGlassEffect", playbarClass="UIGlassEffect", materials="native=2")
+        runner.validate_display(modern)
+        modern["displaySamples"]["automatic"]["tab"] = [[255] * 3] * 3
+        modern["displayContrast"] = runner.display_contrast(modern["displaySamples"])
+        with self.assertRaisesRegex(RuntimeError, "automatic tab"):
+            runner.validate_display(modern)
+
+    def test_unknown_compiler_sdk_is_not_fabricated(self):
+        with patch.object(runner, "run", return_value="bad SDK"):
+            with self.assertRaisesRegex(RuntimeError, "Unrecognized simulator SDK"):
+                runner.build_app(self.tmp)
+
+    def test_automatic_fallback_has_to_match_visible_standard_material(self):
+        for name in ("tab", "playbar"):
+            result = self.display_result()
+            result["displaySamples"]["automatic"][name][1][1] += 8
+            result["displayContrast"] = runner.display_contrast(result["displaySamples"])
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "Automatic fallback"):
+                runner.validate_display(result)
 
     def test_stale_display_cannot_satisfy_new_capture(self):
         (self.tmp / "display.json").write_text('{"name":"standard"}')

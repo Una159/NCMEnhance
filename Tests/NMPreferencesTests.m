@@ -99,6 +99,13 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
 int main(void) {
     @autoreleasepool {
         NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+        Check(NMBarHostSDKMajor(@"iphoneos27.2")==27 && NMBarHostSDKMajor(@"iphoneos26")==26 &&
+              NMBarHostSDKMajor(@"iphonesimulator18.5")==18 && NMBarHostSDKMajor(@"iPhoneOS17.0.1")==17,
+              @"could not parse valid host SDK versions");
+        Check(!NMBarHostSDKMajor(nil),@"missing SDK should not impose compatibility");
+        for (id bad in @[@YES,NSNull.null,@"",@"iphoneos",@"17.0",@"appletvos18.2",@"iphoneos-17.2",
+                         @"iphoneos18.5beta",@"iphonesimulator18..5",@"iphoneos18.5.0.1",@"iphoneos1234"])
+            Check(!NMBarHostSDKMajor(bad),@"unexpected host tag selected a renderer");
         CheckBarStyle(defaults);
         NSString *generic=[@"NCMEnhance.test." stringByAppendingString:NSUUID.UUID.UUIDString];
         Check(NMPreferenceBool(generic,YES),@"unknown key uses requested true default");

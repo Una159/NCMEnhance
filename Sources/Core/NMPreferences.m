@@ -76,6 +76,20 @@ void NMSetPreferenceBool(NSString *key, BOOL value) {
 
 static NSString *const NMHomeStyleKey=@"NCMEnhance.HomeBarAppearance.v1";
 
+NSInteger NMBarHostSDKMajor(id sdkName) {
+    if (![sdkName isKindOfClass:NSString.class] || [sdkName length]>40) return 0;
+    NSString *name=[sdkName lowercaseString];
+    NSString *prefix=[name hasPrefix:@"iphoneos"] ? @"iphoneos" : @"iphonesimulator";
+    if (![name hasPrefix:prefix]) return 0;
+    NSArray<NSString *> *parts=[[name substringFromIndex:prefix.length] componentsSeparatedByString:@"."];
+    if (parts.count>3) return 0;
+    NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
+    for (NSString *part in parts) {
+        if (!part.length || part.length>3 || [part rangeOfCharacterFromSet:invalid].location!=NSNotFound) return 0;
+    }
+    return parts.firstObject.integerValue;
+}
+
 NMHomeBarStyle NMHomeBarDefaultStyle(void) {
     return (NMHomeBarStyle){11,3,100,NMBarMaterialStandard,NMBarRendererAutomatic,
                                      NMBarMaterialStandard,NMBarRendererAutomatic};

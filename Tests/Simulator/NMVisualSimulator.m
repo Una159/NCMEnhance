@@ -355,7 +355,8 @@ static NMHomeBarStyle PlaybarStyle(NMBarMaterialMode mode, NMBarRenderer rendere
 
 static BOOL ExpectAutomaticGlass(void) {
     if (@available(iOS 26.0, *)) {
-        return NSClassFromString(@"UIGlassEffect") && !UIAccessibilityIsReduceTransparencyEnabled() &&
+        return __IPHONE_OS_VERSION_MAX_ALLOWED>=260000 && NSClassFromString(@"UIGlassEffect") &&
+            !UIAccessibilityIsReduceTransparencyEnabled() &&
             ![[NSBundle.mainBundle objectForInfoDictionaryKey:@"UIDesignRequiresCompatibility"] boolValue] &&
             MTLCreateSystemDefaultDevice()!=nil;
     }
@@ -2059,6 +2060,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 
 - (void)planBarAppearance {
     [self add:@"style geometry remains bounded with extreme insets" delay:0.3 check:^(NMVisualTestApp *app) {
+        Check(NMBarHostSDKMajor([NSBundle.mainBundle objectForInfoDictionaryKey:@"DTSDKName"])==
+              __IPHONE_OS_VERSION_MAX_ALLOWED/10000,@"Test app SDK tag does not match the selected compiler SDK");
         if (app.glassOnly) {
             Check(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion>=26,
                   @"The native test needs iOS 26 or newer");
@@ -2427,7 +2430,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               NMIsLiquidGlass(app.originalMaterial.effect)==native && NMIsLiquidGlass(app.originalPlaybar.effect)==native &&
               [snapshot[@"nativeGlassMounted"] integerValue]==(native ? 2 : 0) &&
               [snapshot[@"blurMounted"] integerValue]==(native ? 0 : 2),@"Automatic material did not follow runtime capabilities");
-        app.automaticEvidence=@{@"native":@(native),@"metal":@(MTLCreateSystemDefaultDevice()!=nil),
+        BOOL metal=MTLCreateSystemDefaultDevice()!=nil;
+        app.automaticEvidence=@{@"native":@(native),@"metal":@(metal),
+            @"hostSDK":[NSBundle.mainBundle objectForInfoDictionaryKey:@"DTSDKName"],
             @"sdk":@(__IPHONE_OS_VERSION_MAX_ALLOWED),@"materials":snapshot[@"barMaterials"],
             @"tabClass":NSStringFromClass(app.originalMaterial.effect.class),
             @"playbarClass":NSStringFromClass(app.originalPlaybar.effect.class)};

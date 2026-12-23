@@ -260,8 +260,14 @@ def compile_objects(tmp, compiler, target_flags, sources):
 def build_app(tmp):
     app = tmp / (NAME + ".app")
     app.mkdir()
+    # The standalone clang build does not run Xcode's plist processing.
+    # Copy the SDK of the linked host into its bundle just as Xcode does.
+    sdk_version = run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version")
+    if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", sdk_version):
+        raise RuntimeError(f"Unrecognized simulator SDK: {sdk_version!r}")
     with (app / "Info.plist").open("wb") as file:
         plistlib.dump({
+            "DTSDKName": "iphonesimulator" + sdk_version,
             "CFBundleIdentifier": BUNDLE, "CFBundleExecutable": NAME,
             "CFBundleName": NAME, "CFBundlePackageType": "APPL",
             "CFBundleDisplayName": "NCM Visual Tests", "CFBundleVersion": "1",
@@ -285,6 +291,7 @@ def build_app(tmp):
         "-framework", "CoreFoundation", "-framework", "Metal", *paths, "-o", app / NAME, timeout=120)
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
     metrics["linkAndSignSeconds"] = round(time.monotonic() - tick, 3)
+    metrics["hostSDK"] = "iphonesimulator" + sdk_version
     return app, metrics
 
 
@@ -467,10 +474,13 @@ def validate_display(result):
     if not values:
         raise RuntimeError("Invalid or incomplete live pixel samples")
     auto = result.get("automaticEvidence") or {}
-    if (type(auto.get("native")) is not bool or type(auto.get("metal")) is not bool
-            or not auto.get("materials") or not auto.get("tabClass") or not auto.get("playbarClass")
-            or auto["native"] != (auto["materials"] == "native=2")
-            or (not auto["metal"] and auto["materials"] != "no-metal=2")):
+    tag = re.fullmatch(r"iphonesimulator([0-9]{1,3})(?:\.[0-9]{1,3}){0,2}", str(auto.get("hostSDK", "")))
+    if (not tag or type(auto.get("sdk")) is not int or int(tag[1]) != auto["sdk"] // 10000
+            or type(auto.get("native")) is not bool or type(auto.get("metal")) is not bool
+            or not auto.get("tabClass") or not auto.get("playbarClass")):
+        raise RuntimeError(f"Invalid automatic rendering evidence: {auto}")
+    expected = "no-metal=2" if not auto["metal"] else "legacy-host-sdk=2" if int(tag[1]) < 26 else "native=2"
+    if auto.get("materials") != expected or auto["native"] != (expected == "native=2"):
         raise RuntimeError(f"Unexpected automatic rendering evidence: {auto}")
     # The forced glass controls can be opaque even with two UIGlassEffect
     # instances. Keep this visible in the report and require an effective
@@ -493,6 +503,10 @@ def validate_display(result):
         raise RuntimeError("Compatible clear looks identical to standard")
     if distance("compatible", "compatible-clear", "playbar") > 4:
         raise RuntimeError("Home-only material change affected playbar pixels")
+    if not auto["native"]:
+        for name in ("tab", "playbar"):
+            if distance("compatible", "automatic", name) > 4:
+                raise RuntimeError(f"Automatic fallback differs from compatible standard on {name}")
     for mode in ("player-clear", "player-blur"):
         if distance("compatible-clear", mode, "tab") > 4:
             raise RuntimeError(f"{mode} affected home pixels")
