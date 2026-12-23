@@ -289,6 +289,19 @@ static UIView *NamedChild(UIView *view, NSString *key) {
     return nil;
 }
 
+static void SelectBarSurface(NMHomeBarStyleViewController *page, BOOL mini) {
+    UISegmentedControl *surface=(id)NamedChild(page.view,@"NCMEnhance.style.surface");
+    Check([surface isKindOfClass:UISegmentedControl.class] && surface.numberOfSegments==2 &&
+          surface.accessibilityLabel.length,@"Missing surface selector");
+    surface.selectedSegmentIndex=mini ? 1 : 0;
+    [surface sendActionsForControlEvents:UIControlEventValueChanged];
+    [page.tableView layoutIfNeeded];
+    Check([page.tableView numberOfRowsInSection:1]==(mini ? 0 : 3) &&
+          [[page tableView:page.tableView titleForHeaderInSection:0] containsString:mini ? @"播放条" : @"底栏"] &&
+          [NamedChild(page.view,@"NCMEnhance.style.mode").accessibilityLabel containsString:mini ? @"播放条" : @"底栏"],
+          @"Target switch did not scope the layout and accessibility labels");
+}
+
 static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style) {
     UISegmentedControl *renderers=(id)NamedChild(page.view,@"NCMEnhance.style.renderer");
     Check([renderers isKindOfClass:UISegmentedControl.class] && renderers.numberOfSegments==3 &&
@@ -296,6 +309,12 @@ static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style
           @"Renderer controls missing, unlabeled or not reset");
     renderers.selectedSegmentIndex=style.renderer;
     [renderers sendActionsForControlEvents:UIControlEventValueChanged];
+    SelectBarSurface(page,YES);
+    Check(renderers.selectedSegmentIndex==NMBarRendererAutomatic,@"Tab renderer leaked into the mini player");
+    renderers.selectedSegmentIndex=style.playbarRenderer;
+    [renderers sendActionsForControlEvents:UIControlEventValueChanged];
+    SelectBarSurface(page,NO);
+    Check(renderers.selectedSegmentIndex==style.renderer,@"Player renderer displaced the tab draft");
     NSArray *keys=@[@"NCMEnhance.style.side",@"NCMEnhance.style.vertical",@"NCMEnhance.style.roundness"];
     NSInteger values[]={style.sideInset,style.verticalInset,style.roundness};
     for (NSUInteger i=0;i<keys.count;i++) {
@@ -315,13 +334,22 @@ static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style
 // Keep a forced-native control in the same process as the automatic
 // and compatibility cases. A fallback cannot satisfy the glass checks.
 static NMHomeBarStyle FixtureStyle(void) {
-    return (NMHomeBarStyle){19,7,65,NMBarMaterialStandard,NMBarRendererNative};
+    return (NMHomeBarStyle){19,7,65,NMBarMaterialStandard,NMBarRendererNative,
+                                    NMBarMaterialStandard,NMBarRendererNative};
 }
 
 static NMHomeBarStyle RenderStyle(NMBarRenderer renderer, NMBarMaterialMode mode) {
     NMHomeBarStyle style=FixtureStyle();
     style.renderer=renderer;
+    style.playbarRenderer=renderer;
     style.mode=mode;
+    return style;
+}
+
+static NMHomeBarStyle PlaybarStyle(NMBarMaterialMode mode, NMBarRenderer renderer) {
+    NMHomeBarStyle style=RenderStyle(NMBarRendererCompatible,NMBarMaterialClear);
+    style.playbarMode=mode;
+    style.playbarRenderer=renderer;
     return style;
 }
 
@@ -426,6 +454,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic,strong) NSMutableDictionary *displaySamples;
 @property(nonatomic,strong) UIVisualEffectView *originalMaterial;
 @property(nonatomic,strong) UIVisualEffectView *originalPlaybar;
+@property(nonatomic,strong) UIView *playbarBacking;
 @property(nonatomic,copy) NSString *waitingForDisplay;
 @property(nonatomic) NSTimeInterval displayDeadline;
 @end
@@ -2097,6 +2126,26 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               (UIAccessibilityIsReduceTransparencyEnabled() ||
               [[page tableView:page.tableView titleForHeaderInSection:0] containsString:@"超薄"]),
               @"Switching renderer changed the mode or left the wrong effect on the sample");
+        UIVisualEffectView *mini=(id)NamedChild(sample,@"NCMEnhance.style.playbar");
+        Check(mini.effect && (!app.glassOnly || NMIsLiquidGlass(mini.effect)) &&
+              !CGRectIntersectsRect(mini.frame,material.frame) && !mini.userInteractionEnabled,
+              @"Mini sample missing, overlapping the tab or inheriting the tab renderer");
+        SelectBarSurface(page,YES);
+        Check(modes.selectedSegmentIndex==NMBarMaterialStandard && renderers.selectedSegmentIndex==NMBarRendererNative,
+              @"Mini player inherited the tab material");
+        modes.selectedSegmentIndex=NMBarMaterialBlur;
+        [modes sendActionsForControlEvents:UIControlEventValueChanged];
+        Check([mini.effect isKindOfClass:UIBlurEffect.class] &&
+              [[page tableView:page.tableView titleForHeaderInSection:0] containsString:@"模糊"],
+              @"Independent mini player sample did not update");
+        Select(page,2,0);
+        Check(renderers.selectedSegmentIndex==NMBarRendererAutomatic && modes.selectedSegmentIndex==NMBarMaterialStandard &&
+              page.navigationItem.rightBarButtonItem.enabled && NMIsLiquidGlass(mini.effect)==ExpectAutomaticGlass(),
+              @"Player reset also discarded the tab draft");
+        SelectBarSurface(page,NO);
+        Check(modes.selectedSegmentIndex==NMBarMaterialClear && renderers.selectedSegmentIndex==NMBarRendererCompatible,
+              @"Resetting the player lost the independent tab draft");
+        CheckStyleLayout(material,CGRectMake(0,sample.bounds.size.height-76,sample.bounds.size.width,58),0,FixtureStyle());
         Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()) &&
               [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
               @"Moving a slider wrote a preference or approval");
@@ -2108,13 +2157,24 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
     [self add:@"light editor renders the default style" delay:0.3 check:^(NMVisualTestApp *app) {
         Capture(app.window,@"bar-editor-light.png");
-        ChangeStyle((id)app.navigation.topViewController,FixtureStyle());
+        NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
+        ChangeStyle(page,FixtureStyle());
+        SelectBarSurface(page,YES);
+        UISegmentedControl *mode=(id)NamedChild(page.view,@"NCMEnhance.style.mode");
+        mode.selectedSegmentIndex=NMBarMaterialClear;
+        [mode sendActionsForControlEvents:UIControlEventValueChanged];
+        UISegmentedControl *renderer=(id)NamedChild(page.view,@"NCMEnhance.style.renderer");
+        renderer.selectedSegmentIndex=NMBarRendererCompatible;
+        [renderer sendActionsForControlEvents:UIControlEventValueChanged];
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
     }];
     [self add:@"dark editor preserves the draft until back" delay:0.5 check:^(NMVisualTestApp *app) {
         NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
         Check(page.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark &&
               page.navigationItem.rightBarButtonItem.enabled,@"Appearance change discarded the pending edit");
+        UISegmentedControl *mode=(id)NamedChild(page.view,@"NCMEnhance.style.mode");
+        Check(mode.selectedSegmentIndex==NMBarMaterialClear && [page.tableView numberOfRowsInSection:1]==0,
+              @"Appearance change reset the mini player controls");
         Capture(app.window,@"bar-editor-dark.png");
         [app.navigation popViewControllerAnimated:NO];
     }];
@@ -2178,6 +2238,13 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         }
         app.bar=[[NMFixturePlayBar alloc] initWithFrame:CGRectMake(19,height-barHeight-68,width-38,56)];
         app.bar.layer.cornerRadius=28;
+        // Deliberately put two opaque fills below the controls. Both must
+        // yield while the effect is on and return on cleanup.
+        app.bar.backgroundColor=UIColor.systemBackgroundColor;
+        app.playbarBacking=[[UIView alloc] initWithFrame:app.bar.bounds];
+        app.playbarBacking.userInteractionEnabled=NO;
+        app.playbarBacking.backgroundColor=UIColor.secondarySystemBackgroundColor;
+        [app.bar addSubview:app.playbarBacking];
         UIButton *play=[UIButton buttonWithType:UIButtonTypeSystem];
         play.frame=CGRectMake(app.bar.bounds.size.width-60,0,52,56);
         play.tintColor=UIColor.labelColor;
@@ -2189,7 +2256,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app.bar addSubview:track];
         [root addSubview:app.bar];
         [root addSubview:app.homeBar];
-        Check(!Material(app.bar) && !Material(app.homeBar),@"Appearance storage bypassed the switches");
+        Check(!Material(app.bar) && !Material(app.homeBar) &&
+              [app.bar.backgroundColor isEqual:UIColor.systemBackgroundColor] &&
+              [app.playbarBacking.backgroundColor isEqual:UIColor.secondarySystemBackgroundColor],
+              @"Appearance storage bypassed the switches");
         NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",YES,@"simulated home bar");
         NMInterfaceVerificationRecord(@"NMFixturePlayBar",@"playbar",YES,@"simulated playbar");
         Set(NMTabGlassID,YES);
@@ -2208,6 +2278,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         CheckStyleLayout(tab,app.homeBar.bounds,app.homeBar.safeAreaInsets.bottom,FixtureStyle());
         Check(CGRectEqualToRect(mini.frame,app.bar.bounds) && fabs(mini.layer.cornerRadius-28)<0.1,
               @"Home geometry leaked onto the mini player");
+        Check([app.bar.backgroundColor isEqual:UIColor.clearColor] &&
+              [app.playbarBacking.backgroundColor isEqual:UIColor.clearColor] &&
+              app.bar.subviews.firstObject==app.playbarBacking && app.bar.subviews[1]==mini,
+              @"Solid backing is still covering the mini material or control order changed");
         Check([app.homeBar hitTest:app.button.center withEvent:nil]==app.button &&
               [[app.bar hitTest:CGPointMake(app.bar.bounds.size.width-34,28) withEvent:nil] isKindOfClass:UIButton.class],
               @"An overlay intercepted a native control");
@@ -2286,6 +2360,52 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Clear selection changed compatibility mode or playback geometry");
         [app requestDisplay:@"compatible-clear"];
     }];
+    [self add:@"set the mini player to clear independently" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(NMHomeBarSaveStyle(PlaybarStyle(NMBarMaterialClear,NMBarRendererCompatible),
+                                 PlaybarStyle(NMBarMaterialStandard,NMBarRendererCompatible)),@"Cannot save mini clear");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"sample clear mini and unchanged home" delay:0.65 check:^(NMVisualTestApp *app) {
+        Check(Material(app.homeBar)==app.originalMaterial && Material(app.bar)==app.originalPlaybar &&
+              [app.originalPlaybar.effect isKindOfClass:UIBlurEffect.class] &&
+              [app.originalMaterial.effect isKindOfClass:UIBlurEffect.class] &&
+              CGRectEqualToRect(app.originalPlaybar.frame,app.bar.bounds),@"Mini clear rebuilt the overlay");
+        [app requestDisplay:@"player-clear"];
+    }];
+    [self add:@"force blur on the mini player alone" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(NMHomeBarSaveStyle(PlaybarStyle(NMBarMaterialBlur,NMBarRendererNative),
+                                 PlaybarStyle(NMBarMaterialClear,NMBarRendererCompatible)),@"Cannot save mini blur");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"sample blurred mini and unchanged home" delay:0.65 check:^(NMVisualTestApp *app) {
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        NSString *reasons=snapshot[@"barMaterials"];
+        Check(UIAccessibilityIsReduceTransparencyEnabled() ||
+              [reasons isEqual:@"manual-compatibility=1,requested-blur=1"],@"Mixed bar reasons were not preserved");
+        NSArray *details=snapshot[@"barMaterialDetails"];
+        Check(details.count==2 && [details[0] hasPrefix:@"playbar mode=blur renderer=native "] &&
+              [details[0] hasSuffix:@"barFill=1 backingFill=1"] &&
+              [details[1] hasPrefix:@"tab mode=clear renderer=compatible "],
+              @"Diagnostics lost the individual renderer, mode or owned backgrounds");
+        Check([app.originalPlaybar.effect isKindOfClass:UIBlurEffect.class] &&
+              [[app.bar hitTest:CGPointMake(app.bar.bounds.size.width-34,28) withEvent:nil] isKindOfClass:UIButton.class] &&
+              [app.homeBar hitTest:app.button.center withEvent:nil]==app.button,@"Blur obstructed playback or a tab");
+        [app requestDisplay:@"player-blur"];
+    }];
+    [self add:@"request native glass on the mini player alone" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(NMHomeBarSaveStyle(PlaybarStyle(NMBarMaterialStandard,NMBarRendererNative),
+                                 PlaybarStyle(NMBarMaterialBlur,NMBarRendererNative)),@"Cannot request mini glass");
+        NMInterfaceHomeBarStyleChanged();
+    }];
+    [self add:@"verify independent renderer and restore compatible mini" delay:0.65 check:^(NMVisualTestApp *app) {
+        Check([app.originalMaterial.effect isKindOfClass:UIBlurEffect.class] &&
+              NMIsLiquidGlass(app.originalPlaybar.effect)==[app.barEvidence[@"native"] boolValue] &&
+              Material(app.bar)==app.originalPlaybar && app.bar.materialInsertions==1,
+              @"Changing one renderer affected both overlays");
+        Check(NMHomeBarSaveStyle(PlaybarStyle(NMBarMaterialStandard,NMBarRendererCompatible),
+                                 PlaybarStyle(NMBarMaterialStandard,NMBarRendererNative)),@"Cannot restore mini");
+        NMInterfaceHomeBarStyleChanged();
+    }];
     [self add:@"switch compatible bars to dark appearance" delay:0.2 check:^(NMVisualTestApp *app) {
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
     }];
@@ -2346,13 +2466,64 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
     [self add:@"appearance cleanup restores the original host fill" delay:0.25 check:^(NMVisualTestApp *app) {
         Check(!Material(app.homeBar) && !Material(app.bar) && [app.trialSettings isEqual:Saved()] &&
+              ![NMInterfaceVisualAdapterSnapshot()[@"barMaterialDetails"] count] &&
               [app.homeBar.backgroundColor isEqual:UIColor.systemBackgroundColor] &&
+              [app.bar.backgroundColor isEqual:UIColor.systemBackgroundColor] &&
+              [app.playbarBacking.backgroundColor isEqual:UIColor.secondarySystemBackgroundColor] &&
               NMHomeBarStyleEqual(NMHomeBarDefaultStyle(),NMHomeBarSavedStyle()),@"Appearance state was not restored");
         [app.homeBar removeFromSuperview];
         [app.bar removeFromSuperview];
         app.originalMaterial=nil;
         app.originalPlaybar=nil;
+        app.playbarBacking=nil;
         Set(@"experience.internal_ads",NO);
+    }];
+    [self add:@"protect artwork and interactive playbar children" delay:0.2 check:^(NMVisualTestApp *app) {
+        UIView *root=app.window.rootViewController.view;
+        app.bar=[[NMFixturePlayBar alloc] initWithFrame:CGRectMake(14,220,290,56)];
+        app.bar.backgroundColor=UIColor.systemGrayColor;
+        UIImageView *art=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"music.note"]];
+        art.frame=app.bar.bounds;
+        art.backgroundColor=UIColor.systemPinkColor;
+        [app.bar addSubview:art];
+        UIButton *play=[UIButton buttonWithType:UIButtonTypeSystem];
+        play.frame=app.bar.bounds;
+        play.backgroundColor=UIColor.systemTealColor;
+        [app.bar addSubview:play];
+        [root addSubview:app.bar];
+        Set(NMPlaybarGlassID,YES);
+        NMInterfaceVisualAdapterApply(app.bar);
+        Check(Material(app.bar) && app.bar.subviews.firstObject==Material(app.bar) &&
+              art.image && [art.backgroundColor isEqual:UIColor.systemPinkColor] &&
+              [play.backgroundColor isEqual:UIColor.systemTealColor] && [app.bar hitTest:play.center withEvent:nil]==play,
+              @"An image or interactive foreground was treated as a disposable background");
+        app.bar.backgroundColor=UIColor.systemOrangeColor;
+        Relayout(app.bar,32);
+        Check(!Material(app.bar) && app.bar.materialInsertions==1 &&
+              [app.bar.backgroundColor isEqual:UIColor.systemOrangeColor] &&
+              [Live(NMPlaybarGlassID)[@"paused"] integerValue]==1,@"Plugin fought a host repaint");
+        Set(NMPlaybarGlassID,NO);
+        [app.bar removeFromSuperview];
+    }];
+    [self add:@"relinquish repainted decorative fill without reverting it" delay:0.25 check:^(NMVisualTestApp *app) {
+        app.bar=[[NMFixturePlayBar alloc] initWithFrame:CGRectMake(14,220,290,56)];
+        app.bar.backgroundColor=UIColor.systemGrayColor;
+        UIView *backing=[[UIView alloc] initWithFrame:app.bar.bounds];
+        backing.userInteractionEnabled=NO;
+        backing.backgroundColor=UIColor.whiteColor;
+        [app.bar addSubview:backing];
+        [app.window.rootViewController.view addSubview:app.bar];
+        Set(NMPlaybarGlassID,YES);
+        NMInterfaceVisualAdapterApply(app.bar);
+        Check(Material(app.bar) && [backing.backgroundColor isEqual:UIColor.clearColor],@"Missing playbar backing");
+        backing.backgroundColor=UIColor.systemPurpleColor;
+        Relayout(app.bar,32);
+        Check(!Material(app.bar) && app.bar.materialInsertions==1 &&
+              [app.bar.backgroundColor isEqual:UIColor.systemGrayColor] &&
+              [backing.backgroundColor isEqual:UIColor.systemPurpleColor],@"Restored over the host's new color");
+        Set(NMPlaybarGlassID,NO);
+        [app.bar removeFromSuperview];
+        Check(!Material(app.bar) && ![Saved()[NMPlaybarGlassID] boolValue],@"Left mini glass enabled");
     }];
 }
 @end

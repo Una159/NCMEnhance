@@ -128,7 +128,7 @@ static NSArray<NMSettingsSection *> *NMInterfaceSections(NSArray<NMSettingsItem 
         else [appearance addObject:item];
     }
     if (hasHomeGlass) [appearance insertObject:[NMSettingsItem actionItem:NMSettingsItemKindHomeBarStyle
-        title:@"底栏外观" detail:@"调整材质、边距和弧度，设置底栏与播放条的渲染方式"] atIndex:0];
+        title:@"底栏与播放条" detail:@"分别设置材质和渲染方式，调整底栏外观、边距和弧度"] atIndex:0];
     NSMutableArray *sections=[NSMutableArray arrayWithObject:NMGroup(@"interface",@"预览与验证",tools)];
     if (tab.count) [sections addObject:NMGroup(@"interface.tab",@"底栏",tab)];
     if (bar.count) [sections addObject:NMGroup(@"interface.playbar",@"迷你播放条",bar)];

@@ -25,8 +25,8 @@ typedef NS_ENUM(NSInteger, NMBarMaterialMode) {
     NMBarMaterialBlur=2
 };
 
-// The rendering preference is shared by bars. Geometry and the choice
-// of standard/clear/blur remain specific to the home tab bar.
+// Both surfaces can select a renderer independently. Only the home
+// tab bar supplies capsule geometry. A mini player keeps its host frame.
 typedef NS_ENUM(NSInteger, NMBarRenderer) {
     NMBarRendererAutomatic=0,
     NMBarRendererNative=1,
@@ -39,9 +39,13 @@ typedef struct {
     NSInteger roundness;
     NMBarMaterialMode mode;
     NMBarRenderer renderer;
+    NMBarMaterialMode playbarMode;
+    NMBarRenderer playbarRenderer;
 } NMHomeBarStyle;
 
 FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarDefaultStyle(void);
 FOUNDATION_EXPORT NMHomeBarStyle NMHomeBarSavedStyle(void);
+FOUNDATION_EXPORT BOOL NMBarSurfaceStyleEqual(NMHomeBarStyle lhs, NMHomeBarStyle rhs, BOOL playbar);
+FOUNDATION_EXPORT NMHomeBarStyle NMResetBarSurfaceStyle(NMHomeBarStyle style, BOOL playbar);
 FOUNDATION_EXPORT BOOL NMHomeBarStyleEqual(NMHomeBarStyle lhs, NMHomeBarStyle rhs);
 FOUNDATION_EXPORT BOOL NMHomeBarSaveStyle(NMHomeBarStyle draft, NMHomeBarStyle expected);

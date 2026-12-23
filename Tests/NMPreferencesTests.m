@@ -36,6 +36,25 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
         blur.mode=NMBarMaterialBlur;
         Check(!NMHomeBarSaveStyle(blur,old) && NMHomeBarSaveStyle(blur,clear) &&
               NMHomeBarSavedStyle().mode==NMBarMaterialBlur,@"mode-only conflict was missed");
+        NSDictionary *shared=@{@"side":@14,@"vertical":@5,@"roundness":@60,@"mode":@1,@"renderer":@2};
+        [defaults setObject:shared forKey:key];
+        NMHomeBarStyle migrated=NMHomeBarSavedStyle();
+        Check(migrated.mode==NMBarMaterialClear && migrated.playbarMode==NMBarMaterialStandard &&
+              migrated.renderer==NMBarRendererCompatible && migrated.playbarRenderer==NMBarRendererCompatible &&
+              [[defaults objectForKey:key] isEqual:shared],@"shared renderer upgrade changed a surface");
+        NMHomeBarStyle separate=migrated;
+        separate.playbarMode=NMBarMaterialClear;
+        separate.playbarRenderer=NMBarRendererNative;
+        Check(NMHomeBarSaveStyle(separate,migrated) && NMHomeBarStyleEqual(separate,NMHomeBarSavedStyle()) &&
+              !NMHomeBarSaveStyle(base,migrated),@"stale edit discarded the new player material");
+        NMHomeBarStyle resetTab=NMResetBarSurfaceStyle(separate,NO);
+        NMHomeBarStyle resetPlayer=NMResetBarSurfaceStyle(separate,YES);
+        Check(NMBarSurfaceStyleEqual(resetTab,base,NO) && NMBarSurfaceStyleEqual(resetTab,separate,YES) &&
+              NMBarSurfaceStyleEqual(resetPlayer,base,YES) && NMBarSurfaceStyleEqual(resetPlayer,separate,NO),
+              @"reset escaped the selected surface");
+        Check(NMHomeBarSaveStyle(resetPlayer,separate) && NMHomeBarStyleEqual(resetPlayer,NMHomeBarSavedStyle()) &&
+              NMHomeBarSaveStyle(NMResetBarSurfaceStyle(resetPlayer,NO),resetPlayer) &&
+              ![defaults objectForKey:key],@"independent reset or removal of default record failed");
         [defaults removeObjectForKey:key];
         Check(NMHomeBarStyleEqual(base,NMHomeBarSavedStyle()) && ![defaults objectForKey:key],
               @"reading defaults persisted a style");
@@ -45,7 +64,8 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
               @"stale style editor replaced a new value");
         Check(NMHomeBarSaveStyle(low,top),@"lower bounds failed");
         NMHomeBarStyle invalid[]={{25,0,25},{-1,3,99},{2,11,90},{1,-1,45},{0,0,24},{0,0,101},
-                                  {1,2,50,3},{1,2,50,1,-1},{1,2,50,0,3}};
+                                  {1,2,50,3},{1,2,50,1,-1},{1,2,50,0,3},
+                                  {1,2,50,0,1,3,1},{1,2,50,1,1,0,-1},{1,2,50,2,0,1,3}};
         for (NSUInteger i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++)
             Check(!NMHomeBarSaveStyle(invalid[i],low),@"unbounded inset or radius accepted");
         Check(NMHomeBarSaveStyle(base,low) && ![defaults objectForKey:key],@"default reset retained style");
@@ -57,6 +77,12 @@ static void CheckBarStyle(NSUserDefaults *defaults) {
             @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@1,@"renderer":@YES},
             @{@"side":@10,@"vertical":@2,@"roundness":@70,@"renderer":@1.5},
             @{@"side":@10,@"vertical":@2,@"roundness":@70,@"renderer":@3},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@0,@"renderer":@1,@"playbarMode":@0},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@0,@"renderer":@1,@"playbarRenderer":@2},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@0,@"renderer":@1,
+              @"playbarMode":@YES,@"playbarRenderer":@1},
+            @{@"side":@10,@"vertical":@2,@"roundness":@70,@"mode":@0,@"renderer":@1,
+              @"playbarMode":@0,@"playbarRenderer":@1.5},
             @{@"side":@8,@"vertical":@11,@"roundness":@60}]) {
             [defaults setObject:bad forKey:key];
             Check(NMHomeBarStyleEqual(base,NMHomeBarSavedStyle()) && [[defaults objectForKey:key] isEqual:bad],

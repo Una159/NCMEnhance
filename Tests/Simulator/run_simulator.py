@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "com.una159.ncmenhance.visualtests"
 NAME = "NMVisualTests"
 GLASS_SCREENS = ("bar-editor-light.png", "bar-editor-dark.png", "bar-materials.png")
-DISPLAY_MODES = ("standard", "clear", "blur", "compatible", "compatible-clear",
+DISPLAY_MODES = ("standard", "clear", "blur", "compatible", "compatible-clear", "player-clear", "player-blur",
                  "compatible-dark", "automatic", "automatic-dark")
 GLASS_STAGES = {
     "style geometry remains bounded with extreme insets",
@@ -44,6 +44,12 @@ GLASS_STAGES = {
     "compatible rendering preserves both controls",
     "select thinner home material only",
     "compatible clear keeps the mini player unchanged",
+    "set the mini player to clear independently",
+    "sample clear mini and unchanged home",
+    "force blur on the mini player alone",
+    "sample blurred mini and unchanged home",
+    "request native glass on the mini player alone",
+    "verify independent renderer and restore compatible mini",
     "switch compatible bars to dark appearance",
     "sample dark compatible bars",
     "return both bars to automatic rendering",
@@ -54,6 +60,8 @@ GLASS_STAGES = {
     "in-place style update preserves overlays and playback controls",
     "transparency refresh reuses the same two surfaces",
     "appearance cleanup restores the original host fill",
+    "protect artwork and interactive playbar children",
+    "relinquish repainted decorative fill without reverting it",
 }
 SCREENS = (
     *GLASS_SCREENS,
@@ -485,6 +493,13 @@ def validate_display(result):
         raise RuntimeError("Compatible clear looks identical to standard")
     if distance("compatible", "compatible-clear", "playbar") > 4:
         raise RuntimeError("Home-only material change affected playbar pixels")
+    for mode in ("player-clear", "player-blur"):
+        if distance("compatible-clear", mode, "tab") > 4:
+            raise RuntimeError(f"{mode} affected home pixels")
+        if distance("compatible-clear", mode, "playbar") < 4:
+            raise RuntimeError(f"{mode} looks identical to standard mini player")
+    if distance("player-clear", "player-blur", "playbar") < 4:
+        raise RuntimeError("Mini player clear and blur look identical")
     for light, dark in (("compatible-clear", "compatible-dark"), ("automatic", "automatic-dark")):
         for name in ("tab", "playbar"):
             if distance(light, dark, name) < 4:

@@ -77,36 +77,60 @@ void NMSetPreferenceBool(NSString *key, BOOL value) {
 static NSString *const NMHomeStyleKey=@"NCMEnhance.HomeBarAppearance.v1";
 
 NMHomeBarStyle NMHomeBarDefaultStyle(void) {
-    return (NMHomeBarStyle){11,3,100,NMBarMaterialStandard,NMBarRendererAutomatic};
+    return (NMHomeBarStyle){11,3,100,NMBarMaterialStandard,NMBarRendererAutomatic,
+                                     NMBarMaterialStandard,NMBarRendererAutomatic};
+}
+
+BOOL NMBarSurfaceStyleEqual(NMHomeBarStyle a, NMHomeBarStyle b, BOOL playbar) {
+    if (playbar) return a.playbarMode==b.playbarMode && a.playbarRenderer==b.playbarRenderer;
+    return a.sideInset==b.sideInset && a.verticalInset==b.verticalInset && a.roundness==b.roundness &&
+        a.mode==b.mode && a.renderer==b.renderer;
 }
 
 BOOL NMHomeBarStyleEqual(NMHomeBarStyle a, NMHomeBarStyle b) {
-    return a.sideInset==b.sideInset && a.verticalInset==b.verticalInset && a.roundness==b.roundness &&
-        a.mode==b.mode && a.renderer==b.renderer;
+    return NMBarSurfaceStyleEqual(a,b,NO) && NMBarSurfaceStyleEqual(a,b,YES);
+}
+
+NMHomeBarStyle NMResetBarSurfaceStyle(NMHomeBarStyle style, BOOL playbar) {
+    NMHomeBarStyle defaults=NMHomeBarDefaultStyle();
+    NMHomeBarStyle result=playbar ? style : defaults;
+    result.playbarMode=playbar ? defaults.playbarMode : style.playbarMode;
+    result.playbarRenderer=playbar ? defaults.playbarRenderer : style.playbarRenderer;
+    return result;
+}
+
+static BOOL NMValidBarMaterial(NMBarMaterialMode mode, NMBarRenderer renderer) {
+    return mode>=NMBarMaterialStandard && mode<=NMBarMaterialBlur &&
+        renderer>=NMBarRendererAutomatic && renderer<=NMBarRendererCompatible;
 }
 
 static BOOL NMHomeBarValidStyle(NMHomeBarStyle style) {
     return style.sideInset>=0 && style.sideInset<=24 && style.verticalInset>=0 &&
         style.verticalInset<=10 && style.roundness>=25 && style.roundness<=100 &&
-        style.mode>=NMBarMaterialStandard && style.mode<=NMBarMaterialBlur &&
-        style.renderer>=NMBarRendererAutomatic && style.renderer<=NMBarRendererCompatible;
+        NMValidBarMaterial(style.mode,style.renderer) &&
+        NMValidBarMaterial(style.playbarMode,style.playbarRenderer);
 }
 
 NMHomeBarStyle NMHomeBarSavedStyle(void) {
     NSDictionary *values=[NSUserDefaults.standardUserDefaults dictionaryForKey:NMHomeStyleKey];
     // Treat an incomplete or malformed style as a unit. Never write defaults
     // from a read, even when an older client left an incompatible value.
-    for (NSString *key in @[@"side",@"vertical",@"roundness",@"mode",@"renderer"]) {
+    // Older versions used the tab renderer for both surfaces and forced
+    // the player to standard. A partial pair is an invalid new record.
+    BOOL split=values[@"playbarMode"]!=nil;
+    if (split!=(values[@"playbarRenderer"]!=nil)) return NMHomeBarDefaultStyle();
+    for (NSString *key in @[@"side",@"vertical",@"roundness",@"mode",@"renderer",@"playbarMode",@"playbarRenderer"]) {
         NSNumber *value=values[key];
-        // Both fields were added after the first geometry presets.
-        if (!value && ([key isEqual:@"mode"] || [key isEqual:@"renderer"])) continue;
+        if (!split && !value && ([key isEqual:@"mode"] || [key isEqual:@"renderer"] ||
+            [key isEqual:@"playbarMode"] || [key isEqual:@"playbarRenderer"])) continue;
         if (![value isKindOfClass:NSNumber.class] || value.class==[@YES class] ||
             !(value.doubleValue>=0 && value.doubleValue<=100) ||
             value.doubleValue!=value.integerValue) return NMHomeBarDefaultStyle();
     }
     NMHomeBarStyle style={[values[@"side"] integerValue],[values[@"vertical"] integerValue],
                           [values[@"roundness"] integerValue],[values[@"mode"] integerValue],
-                          [values[@"renderer"] integerValue]};
+                          [values[@"renderer"] integerValue],[values[@"playbarMode"] integerValue],
+                          [values[split ? @"playbarRenderer" : @"renderer"] integerValue]};
     return NMHomeBarValidStyle(style) ? style : NMHomeBarDefaultStyle();
 }
 
@@ -119,7 +143,8 @@ BOOL NMHomeBarSaveStyle(NMHomeBarStyle draft, NMHomeBarStyle expected) {
     } else {
         [defaults setObject:@{@"side":@(draft.sideInset),@"vertical":@(draft.verticalInset),
                               @"roundness":@(draft.roundness),@"mode":@(draft.mode),
-                              @"renderer":@(draft.renderer)} forKey:NMHomeStyleKey];
+                              @"renderer":@(draft.renderer),@"playbarMode":@(draft.playbarMode),
+                              @"playbarRenderer":@(draft.playbarRenderer)} forKey:NMHomeStyleKey];
     }
     return NMHomeBarStyleEqual(NMHomeBarSavedStyle(),draft);
 }

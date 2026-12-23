@@ -283,6 +283,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             visual[@"homeBarReady"] ?: @0,visual[@"nativeGlassMounted"] ?: @0,visual[@"blurMounted"] ?: @0];
         if ([visual[@"barMaterials"] length])
             [text appendFormat:@"- barMaterials %@\n",visual[@"barMaterials"]];
+        for (NSString *detail in visual[@"barMaterialDetails"])
+            [text appendFormat:@"- %@\n",detail];
     } else [text appendString:@"- visual: 未采集当前界面状态\n"];
     [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 

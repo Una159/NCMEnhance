@@ -15,8 +15,9 @@
 @property(nonatomic,assign) BOOL updating;
 @property(nonatomic,strong) UIVisualEffectView *overlay;
 @property(nonatomic,assign) CGRect appliedOverlayFrame;
-@property(nonatomic,strong) UIColor *homeBackground;
-@property(nonatomic,assign) BOOL ownsHomeBackground;
+@property(nonatomic,strong) UIColor *barBackground;
+@property(nonatomic,weak) UIView *barBacking;
+@property(nonatomic,strong) UIColor *backingBackground;
 @property(nonatomic,assign) BOOL nativeGlass;
 @property(nonatomic,assign) NSUInteger materialRevision;
 @property(nonatomic,assign) NMBarMaterialMode materialMode;
@@ -397,18 +398,31 @@ static NMHomeBarLayout NMBarLayout(UIView *view) {
     return (NMHomeBarLayout){view.bounds,view.layer.cornerRadius};
 }
 
-static NMBarMaterialMode NMBarMode(UIView *view) {
-    return NMIsHomeTabBar(view) ? NMCurrentHomeStyle().mode : NMBarMaterialStandard;
+static void NMSelectedBarMaterial(UIView *view, NMInterfaceVisualState *state,
+                                  NMBarMaterialMode *mode, NMBarRenderer *renderer) {
+    NMHomeBarStyle style=NMCurrentHomeStyle();
+    if ([state.role isEqualToString:@"playbar"]) {
+        *mode=style.playbarMode;
+        *renderer=style.playbarRenderer;
+    } else {
+        *mode=NMIsHomeTabBar(view) ? style.mode : NMBarMaterialStandard;
+        *renderer=style.renderer;
+    }
 }
 
 static BOOL NMBarNeedsMaterialRefresh(UIView *view, NMInterfaceVisualState *state) {
-    return state.materialRevision!=materialRevision || state.materialMode!=NMBarMode(view) ||
-           state.renderer!=NMCurrentHomeStyle().renderer;
+    NMBarMaterialMode mode;
+    NMBarRenderer renderer;
+    NMSelectedBarMaterial(view,state,&mode,&renderer);
+    return state.materialRevision!=materialRevision || state.materialMode!=mode || state.renderer!=renderer;
 }
 
 static UIVisualEffect *NMEffectForBar(UIView *view, NMInterfaceVisualState *state) {
-    state.materialMode=NMBarMode(view);
-    state.renderer=NMCurrentHomeStyle().renderer;
+    NMBarMaterialMode mode;
+    NMBarRenderer renderer;
+    NMSelectedBarMaterial(view,state,&mode,&renderer);
+    state.materialMode=mode;
+    state.renderer=renderer;
     NSString *reason=nil;
     UIVisualEffect *effect=NMCreateBarMaterial(state.materialMode,state.renderer,&reason);
     state.materialRevision=materialRevision;
@@ -417,19 +431,69 @@ static UIVisualEffect *NMEffectForBar(UIView *view, NMInterfaceVisualState *stat
     return effect;
 }
 
-static NSUInteger NMBarMaterialIndex(UIView *view, CGRect frame) {
-    if (!NMIsHomeTabBar(view)) return 0;
+// A solid fill on the bar or an empty decoration can hide all of the
+// scenery behind it. Only take ownership during a confirmed glass effect.
+// Never clear artwork, controls, custom containers or an interactive view.
+static BOOL NMPlainBarBacking(UIView *child, UIView *bar) {
+    return [child isMemberOfClass:UIView.class] && child.superview==bar &&
+        !child.userInteractionEnabled && !child.isAccessibilityElement &&
+        !child.hidden && child.alpha>=0.99 && !child.gestureRecognizers.count &&
+        !child.subviews.count && !child.layer.sublayers.count && !child.layer.contents &&
+        !child.layer.mask && CGAffineTransformIsIdentity(child.transform) &&
+        NMOverlayFrameMatches(child.frame,bar.bounds);
+}
+
+static void NMReleaseBarBackground(UIView *view, NMInterfaceVisualState *state) {
+    UIView *backing=state.barBacking;
+    if (state.backingBackground && (!backing.superview || backing.superview==view) &&
+        [backing.backgroundColor isEqual:UIColor.clearColor])
+        backing.backgroundColor=state.backingBackground;
+    state.barBacking=nil;
+    state.backingBackground=nil;
+    if (state.barBackground && [view.backgroundColor isEqual:UIColor.clearColor])
+        view.backgroundColor=state.barBackground;
+    state.barBackground=nil;
+}
+
+static BOOL NMBarBackgroundIntact(UIView *view, NMInterfaceVisualState *state) {
+    if (state.barBackground && ![view.backgroundColor isEqual:UIColor.clearColor]) return NO;
+    if (!state.backingBackground) return YES;
+    UIView *backing=state.barBacking;
+    return backing.superview==view && !backing.userInteractionEnabled && !backing.isAccessibilityElement &&
+        !backing.gestureRecognizers.count && !backing.layer.contents && !backing.layer.sublayers.count &&
+        [backing.backgroundColor isEqual:UIColor.clearColor];
+}
+
+static NSUInteger NMPrepareBarBackground(UIView *view, NMInterfaceVisualState *state, CGRect frame) {
+    BOOL mini=[state.role isEqualToString:@"playbar"];
+    if (!NMIsHomeTabBar(view) && !mini) return 0;
+    if (view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
+        state.barBackground=view.backgroundColor;
+        view.backgroundColor=UIColor.clearColor;
+    }
     // Pass only recognizable, inert, full-coverage backdrop siblings. A
     // custom container, label, control or accessibility element is a stop.
     NSUInteger index=0;
     for (UIView *child in view.subviews) {
-        if (child.userInteractionEnabled || child.isAccessibilityElement ||
+        if (child.userInteractionEnabled || child.isAccessibilityElement || child.gestureRecognizers.count ||
             !CGRectContainsRect(child.frame,frame)) break;
-        BOOL backdrop=[child isKindOfClass:UIVisualEffectView.class] ||
+        BOOL plain=NMPlainBarBacking(child,view);
+        // A full-width player image can itself contain artwork. Preserve
+        // its foreground position and stop at the first non-plain view.
+        if (mini && !plain) break;
+        BOOL backdrop=([child isKindOfClass:UIVisualEffectView.class] &&
+                        !((UIVisualEffectView *)child).contentView.subviews.count) ||
             ((!child.subviews.count) && ([child isMemberOfClass:UIView.class] ||
                                          [child isMemberOfClass:UIImageView.class]));
         if (!backdrop) break;
+        if (index==0 && plain && child.backgroundColor &&
+            CGColorGetAlpha([child.backgroundColor resolvedColorWithTraitCollection:view.traitCollection].CGColor)>=0.99) {
+            state.barBacking=child;
+            state.backingBackground=child.backgroundColor;
+            child.backgroundColor=UIColor.clearColor;
+        }
         index++;
+        if (mini) break;
     }
     return index;
 }
@@ -443,10 +507,7 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
     BOOL changed=NO;
     if (overlay && (!material || (state.active & mask)!=material || overlay.superview!=view)) {
         [overlay removeFromSuperview];
-        if (state.ownsHomeBackground && [view.backgroundColor isEqual:UIColor.clearColor])
-            view.backgroundColor=state.homeBackground;
-        state.homeBackground=nil;
-        state.ownsHomeBackground=NO;
+        NMReleaseBarBackground(view,state);
         state.nativeGlass=NO;
         state.materialReason=nil;
         state.overlay=nil;
@@ -470,12 +531,8 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         if (soft) overlay.alpha=0.18;
         overlay.frame=frame;
         state.overlay=overlay;
-        if (NMIsHomeTabBar(view) && view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
-            state.homeBackground=view.backgroundColor;
-            state.ownsHomeBackground=YES;
-            view.backgroundColor=UIColor.clearColor;
-        }
-        [view insertSubview:overlay atIndex:NMBarMaterialIndex(view,frame)];
+        NSUInteger index=soft ? 0 : NMPrepareBarBackground(view,state,frame);
+        [view insertSubview:overlay atIndex:index];
         changed=YES;
     } else if ((material & NMVisualGlassMask) && NMBarNeedsMaterialRefresh(view,state)) {
         overlay.effect=NMEffectForBar(view,state);
@@ -754,7 +811,8 @@ static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *
     BOOL displaced=overlay && CGRectEqualToRect(view.bounds,state.lastBounds) &&
         !NMOverlayFrameMatches(overlay.frame,state.appliedOverlayFrame);
     if (overlay.superview!=view || !overlay.effect || overlay.hidden || overlay.alpha<=0 ||
-        ((installed & NMVisualGlassMask) && state.nativeGlass!=NMIsLiquidGlass(overlay.effect)) ||
+        ((installed & NMVisualGlassMask) && (state.nativeGlass!=NMIsLiquidGlass(overlay.effect) ||
+          !NMBarBackgroundIntact(view,state))) ||
         overlay.userInteractionEnabled || displaced)
         installed &= ~(NMVisualGlassMask | NMVisualSoftening);
     return installed;
@@ -768,6 +826,8 @@ static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInter
                          @"width":@(size.width), @"height":@(size.height),
                          @"nativeGlass":@(state.nativeGlass),
                          @"materialReason":state.materialReason ?: @"",
+                         @"mode":@(state.materialMode),@"renderer":@(state.renderer),
+                         @"barFill":@(state.barBackground!=nil),@"backingFill":@(state.backingBackground!=nil),
                          @"installed":@(NMInstalledEffects(view,state)), @"paused":@(state.paused)}];
 }
 
@@ -797,9 +857,17 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     NSArray<NSDictionary *> *samples=NMCurrentVisualSamples();
     NSUInteger glass=0, blur=0;
     NSCountedSet *reasons=[NSCountedSet set];
+    NSMutableSet *details=[NSMutableSet set];
     for (NSDictionary *sample in samples) {
-        if (!([sample[@"installed"] unsignedIntegerValue] & NMVisualGlassMask)) continue;
+        NMVisualEffects installed=[sample[@"installed"] unsignedIntegerValue];
+        if (!(installed & NMVisualGlassMask)) continue;
         [reasons addObject:sample[@"materialReason"]];
+        NSString *role=(installed & NMVisualPlaybarGlass) ? @"playbar" : @"tab";
+        NSString *mode=(@[@"standard",@"clear",@"blur"])[[sample[@"mode"] unsignedIntegerValue]];
+        NSString *renderer=(@[@"auto",@"native",@"compatible"])[[sample[@"renderer"] unsignedIntegerValue]];
+        [details addObject:[NSString stringWithFormat:
+            @"%@ mode=%@ renderer=%@ material=%@ barFill=%@ backingFill=%@",
+            role,mode,renderer,sample[@"materialReason"],sample[@"barFill"],sample[@"backingFill"]]];
         if ([sample[@"nativeGlass"] boolValue]) glass++;
         else blur++;
     }
@@ -816,6 +884,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
         @"homeBarReady":@(NMHomeTabBarTicket()!=nil), @"nativeGlassMounted":@(glass), @"blurMounted":@(blur),
         @"barMaterials":[summary componentsJoinedByString:@","],
+        @"barMaterialDetails":[details.allObjects sortedArrayUsingSelector:@selector(compare:)],
         @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
         @"stablePasses":@(stablePasses), @"conflictPauses":@(conflictPauses),
         @"reusedLayouts":@(reusedLayouts), @"policyChecks":@(policyChecks),

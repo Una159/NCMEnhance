@@ -320,8 +320,12 @@ class RunnerTest(unittest.TestCase):
             bars = {}
             for name in ("tab", "playbar"):
                 value = 80 if mode.endswith("-dark") else 180
-                if mode == "compatible-clear" and name == "tab":
+                if mode in ("compatible-clear", "player-clear", "player-blur") and name == "tab":
                     value -= 20
+                if name == "playbar" and mode == "player-clear":
+                    value -= 25
+                if name == "playbar" and mode == "player-blur":
+                    value += 20
                 bars[name] = [[value + d, value, value - d] for d in (10, 0, -10)]
                 if mode in ("standard", "clear") or (mode == "blur" and name == "playbar"):
                     bars[name] = [[255] * 3 for _ in range(3)]
@@ -335,7 +339,8 @@ class RunnerTest(unittest.TestCase):
         runner.validate_display(result)
         self.assertEqual(result["displayContrast"]["standard"]["tab"], 0)
         self.assertEqual(result["displayContrast"]["automatic"]["tab"], 40)
-        for mode in ("compatible", "compatible-clear", "compatible-dark", "automatic", "automatic-dark", "blur"):
+        for mode in ("compatible", "compatible-clear", "player-clear", "player-blur",
+                     "compatible-dark", "automatic", "automatic-dark", "blur"):
             for name in ("tab", "playbar"):
                 if mode == "blur" and name == "playbar":
                     continue
@@ -352,6 +357,10 @@ class RunnerTest(unittest.TestCase):
             result["displaySamples"]["automatic"]["tab"] = bad
             self.assertEqual(runner.display_contrast(result["displaySamples"]), {})
         for first, second, name in (("compatible", "compatible-clear", "tab"),
+                                    ("player-clear", "player-blur", "playbar"),
+                                    ("compatible-clear", "player-clear", "playbar"),
+                                    ("compatible", "player-clear", "tab"),
+                                    ("compatible", "player-blur", "tab"),
                                     ("compatible-clear", "compatible-dark", "tab"),
                                     ("automatic", "automatic-dark", "playbar"),
                                     ("automatic-dark", "compatible-clear", "playbar")):
