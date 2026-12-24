@@ -101,7 +101,20 @@ jobs:
           if brew list --versions openssl@1.1 >/dev/null 2>&1; then
             brew unlink openssl@1.1
           fi
-          brew install ldid xz make
+          # Remove only the stale OpenSSL 1.1 executable symlink.
+          stale="$(brew --prefix)/bin/openssl"
+          if [ -L "$stale" ]; then
+            case "$(readlink "$stale")" in
+              */openssl@1.1/*) rm "$stale" ;;
+            esac
+          fi
+          # Do not reinstall existing formulae; Homebrew can return 1
+          # for an already installed package with upgrades disabled.
+          for formula in xz make ldid; do
+            if ! brew list --versions "$formula" >/dev/null 2>&1; then
+              brew install "$formula"
+            fi
+          done
           GNU_MAKE="$(brew --prefix make)/libexec/gnubin"
           LDID_BIN="$(brew --prefix ldid)/bin"
           XZ_BIN="$(brew --prefix xz)/bin"
@@ -113,6 +126,11 @@ jobs:
           "$GNU_MAKE/make" --version
           "$XZ_BIN/xz" --version
           otool -L "$LDID_BIN/ldid"
+          # Exercise the signer on a disposable Mach-O before packaging.
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/ldid-smoke.c"
+          xcrun clang "$RUNNER_TEMP/ldid-smoke.c" -o "$RUNNER_TEMP/ldid-smoke"
+          "$LDID_BIN/ldid" -S "$RUNNER_TEMP/ldid-smoke"
+          "$LDID_BIN/ldid" -e "$RUNNER_TEMP/ldid-smoke" >/dev/null
           printf '%s\n' "$GNU_MAKE" "$LDID_BIN" "$XZ_BIN" >> "$GITHUB_PATH"
       - name: Prepare Theos toolchain
         run: |
