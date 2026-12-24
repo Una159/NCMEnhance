@@ -25,7 +25,7 @@ Discovery → Compatibility → Architecture → Implementation → Integration 
 
 ## CI 构建与产物
 
-- `Package (arm64 / arm64e)` 使用 `macos-15-intel`，运行原有元数据、Foundation 和 Python 校验后编译主插件；验证注入库包含 arm64、arm64e 两个架构及当前提交标识。构建宿主的 Intel 架构不改变 iOS 目标架构。
+- `Package (arm64 / arm64e)` 默认在 Apple Silicon（`macos-15`）运行元数据、Foundation 和 Python 校验并编译主插件。在 Actions 手动运行时可勾选 `intel_package` 改用 `macos-15-intel`。两种环境都需验证注入库包含 arm64、arm64e 和当前提交标识。优先导出 Theos 暂存目录中的成品库，避免误取单架构中间文件。
 - Intel 构建环境中若已安装 OpenSSL 1.1，安装 ldid 前解除旧版链接，保留已安装公式；避免主动升级现有构建依赖，使用各公式的绝对可执行路径。依赖安装与 Theos 检出分别记录，任何实际错误都会阻止打包。
 - `NCMEnhance-injectable` 仅包含主插件 dylib 和过滤 plist；`NCMEnhance-rootless` 仅包含主插件 DEB。两份产物先归档；独立实验插件另存为 `NaiWa-experimental-rootless`，不与主插件混装。
 - `UIKit and Liquid Glass validation` 使用 `macos-15` 独立运行，不等待打包任务，也不会阻止已成功归档的主插件产物下载。CI 强制要求原生材质验证（`--require-native`）；失败的测试保留可用诊断。
@@ -44,6 +44,7 @@ python3 Tests/Simulator/run_simulator.py --output /tmp/NCMEnhance-UIKit
 - 检查默认开关、组件授权、触摸、尺寸变化、样式冲突与还原，以及插件设置页跳转。
 - 同一主队列任务内对底栏连续请求 256 次布局，检查至少 255 次复用、至多一次完整策略检查。每次仍核对样式归属；组件撤销、开关编辑、预览切换和下一次主队列校验不能沿用旧结果。此处统计路径次数，不是帧率或耗时承诺。
 - 先预热 UIKit 模块缓存，最多三个并行任务分文件编译，链接签名成功后才创建测试设备。构建计时见 `build.json`；出现编译超时可从日志定位具体源文件。失败诊断单独归档，不能视为通过。
+- `build.json` 的 `launchAttempts` 和 `nativeRun.launchAttempts` 记录每次启动耗时、应用是否进入 main 及启动命令的状态。读取到本轮应用的进度或结果文件后立即处理测试和截屏。仅当 150 秒内启动命令仍未返回、应用也没有启动或测试记录时，才允许在全新设备上重试一次。启动命令报错、应用已启动后卡住、断言失败均不重试。
 - 无需 Xcode 即可运行调度及报告校验：`python3 -B -m unittest discover -s Tests/Simulator -p 'test_runner.py' -v`。这些测试不能代替 UIKit 运行。
 - 插件设置页需要检查底栏与迷你播放条的独立分组、动态行高、大字号上下滚动、两个组件验证入口，以及全局搜索连续输入和重复点按。单个视觉开关的状态换行不能触发整表刷新。
 - `navigationChecks` 记录搜索和外观页跳转的目标控制器、导航层数、搜索状态与耗时。测试在主线程异步等待转场结束，不重复点按。目标错误或 8 秒内未完成会保留截图并判为失败。

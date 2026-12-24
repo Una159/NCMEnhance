@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import run_simulator as runner
 
@@ -123,6 +123,103 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual([args[0] for args in calls], ["create", "boot", "bootstatus", "shutdown", "delete"])
         self.assertTrue(all(args[1] == device for args in calls[1:]))
         self.assertEqual(json.loads((self.tmp / "build.json").read_text())["phase"], "boot")
+
+    def test_pending_launcher_does_not_block_live_capture_or_mask_assertions(self):
+        client = Mock()
+        client.poll.return_value = None
+        attempt = {}
+
+        def launch(command, cwd):
+            self.assertEqual(command, ["xcrun", "simctl", "launch", "device", runner.BUNDLE, "--nm-display"])
+            (self.tmp / "launch.json").write_text('{"enteredMain":true}')
+            (self.tmp / "progress.json").write_text('{"stage":"first"}')
+            return client
+
+        with patch.object(runner.subprocess, "Popen", side_effect=launch):
+            with self.assertRaisesRegex(RuntimeError, "fixture assertion"):
+                with runner.launched_fixture("device", ["--nm-display"], self.tmp, attempt, timeout=0):
+                    client.kill.assert_not_called()
+                    raise RuntimeError("fixture assertion")
+        self.assertTrue(attempt["enteredMain"])
+        self.assertEqual(attempt["status"], "fixture-ready")
+        client.kill.assert_called_once()
+        client.wait.assert_called_once()
+
+    def test_only_unacknowledged_launch_is_retryable(self):
+        for code, entered, status in [(None, False, "launcher-timeout"), (None, True, "fixture-timeout"),
+                                      (0, False, "fixture-timeout"), (1, False, "command-failed")]:
+            with self.subTest(code=code, entered=entered):
+                entry = self.tmp / "launch.json"
+                entry.unlink(missing_ok=True)
+                client = Mock()
+                client.poll.return_value = code
+                attempt = {}
+
+                def launch(*args, **kwargs):
+                    if entered:
+                        entry.write_text('{"enteredMain":true}')
+                    return client
+
+                with patch.object(runner.subprocess, "Popen", side_effect=launch):
+                    with self.assertRaises(RuntimeError) as caught:
+                        with runner.launched_fixture("device", [], self.tmp, attempt, timeout=0):
+                            self.fail("Test cannot run without progress")
+                self.assertEqual(attempt["status"], status)
+                self.assertEqual(isinstance(caught.exception, runner.LauncherTimeout), status == "launcher-timeout")
+                self.assertEqual(client.kill.called, code is None)
+
+    def test_stale_container_is_rejected_before_launch(self):
+        for name in ("launch.json", "progress.json", "result.json"):
+            stale = self.tmp / name
+            stale.write_text("{}")
+            with patch.object(runner.subprocess, "Popen") as launch:
+                with self.assertRaisesRegex(RuntimeError, "fresh simulator"):
+                    with runner.launched_fixture("device", [], self.tmp, {}):
+                        self.fail("stale report accepted")
+                launch.assert_not_called()
+            stale.unlink()
+
+    def test_stuck_launch_retries_once_after_device_cleanup(self):
+        ids = ["AA123456-1111-4444-9999-A10123456789", "BB123456-1111-4444-9999-B10123456789"]
+        for recovered in (True, False):
+            records = []
+            devices = iter(ids)
+            evidence = {}
+
+            def simulate(command, *args, **kwargs):
+                if command == "create":
+                    current = next(devices)
+                    records.append(("create", current))
+                    return current
+                if command == "delete":
+                    records.append(("delete", args[0]))
+                return str(self.tmp / args[0])
+
+            def launch(command, cwd):
+                client = Mock()
+                client.poll.return_value = None
+                if recovered and command[3] == ids[1]:
+                    data = self.tmp / ids[1] / "Documents"
+                    data.mkdir(parents=True)
+                    (data / "result.json").write_text("{}")
+                    client.poll.return_value = 0
+                return client
+
+            with patch.object(runner, "sim", side_effect=simulate), \
+                 patch.object(runner.subprocess, "Popen", side_effect=launch), \
+                 patch.object(runner.time, "monotonic", side_effect=range(0, 4000, 200)), \
+                 patch.object(runner, "wait_for_report", return_value=False) as report:
+                if recovered:
+                    self.assertFalse(runner.run_fixture("app", self.tmp, "runtime", "phone", evidence))
+                    report.assert_called_once()
+                    (self.tmp / ids[1] / "Documents" / "result.json").unlink()
+                else:
+                    with self.assertRaises(runner.LauncherTimeout):
+                        runner.run_fixture("app", self.tmp, "runtime", "phone", evidence)
+                    report.assert_not_called()
+            self.assertEqual(records, [(op, device) for device in ids for op in ("create", "delete")])
+            self.assertEqual([a["status"] for a in evidence["launchAttempts"]],
+                             ["launcher-timeout", "fixture-ready" if recovered else "launcher-timeout"])
 
     def test_require_actual_deadline_review_and_layout_evidence(self):
         stages = re.findall(r'\[self add:@"([^"]+)"', (runner.ROOT / runner.HARNESS).read_text())
@@ -287,12 +384,22 @@ class RunnerTest(unittest.TestCase):
             records.append((command, *args))
             if command == "create":
                 return ids[int(args[-1] == newer)]
-            return str(self.tmp)
+            return str(self.tmp / args[0])
+
+        def launch(command, cwd):
+            records.append(tuple(command[2:]))
+            data = self.tmp / command[3] / "Documents"
+            data.mkdir(parents=True)
+            (data / "progress.json").write_text('{"stage":"first"}')
+            client = Mock()
+            client.poll.return_value = 0
+            return client
 
         with patch.object(sys, "argv", ["test", "--output", str(self.tmp), "--require-native"]), \
              patch.object(runner, "select_runtime", return_value=(primary, "phone")), \
              patch.object(runner, "build_app", return_value=(self.tmp / "app", {})) as build, \
              patch.object(runner, "find_glass_runtime", return_value=("alternate", newer, "phone")), \
+             patch.object(runner.subprocess, "Popen", side_effect=launch), \
              patch.object(runner, "wait_for_report", side_effect=[False, True]), \
              patch.object(runner, "sim", side_effect=simulate):
             runner.main()

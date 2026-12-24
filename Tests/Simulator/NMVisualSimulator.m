@@ -2599,6 +2599,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 
 int main(int argc,char **argv) {
     @autoreleasepool {
+        // Distinguish a stuck launcher from a fixture which reached main
+        // but stalled before UIKit delivered applicationDidBecomeActive:.
+        Emit(@"launch.json",@{@"enteredMain":@YES});
         return UIApplicationMain(argc,argv,nil,NSStringFromClass(NMVisualTestApp.class));
     }
 }

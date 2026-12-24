@@ -600,7 +600,66 @@ def wait_for_report(folder, output, model, runtime, glass_only=False, display_ud
     return native
 
 
+class LauncherTimeout(RuntimeError):
+    """simctl did not acknowledge launch and the fixture never reached main."""
+
+
+@contextmanager
+def launched_fixture(udid, flags, folder, attempt, timeout=150):
+    # Wait for the fixture itself. A blocking communicate() on the launcher's
+    # stdout can miss the fixture's 30-second live screenshot handshake.
+    entry = folder / "launch.json"
+    signals = [folder / name for name in ("progress.json", "result.json")]
+    if any(path.exists() for path in (entry, *signals)):
+        raise RuntimeError("Unexpected test output in a fresh simulator container")
+    started = time.monotonic()
+    process = subprocess.Popen(["xcrun", "simctl", "launch", udid, BUNDLE, *flags], cwd=ROOT)
+    try:
+        while True:
+            code = process.poll()
+            elapsed = time.monotonic() - started
+            attempt.update(seconds=round(elapsed, 3), enteredMain=entry.is_file(), launcherExit=code)
+            if code not in (None, 0):
+                attempt["status"] = "command-failed"
+                raise RuntimeError(f"simctl launch failed ({code})")
+            if any(path.is_file() for path in signals):
+                attempt["status"] = "fixture-ready"
+                print(f"UIKit fixture ready in {elapsed:.1f}s (launcher exit: {code})", flush=True)
+                break
+            if elapsed >= timeout:
+                # Only an unacknowledged launch is eligible for a fresh device.
+                # A failed assertion, crash after main, or UI stall stays a failure.
+                if code is None and not attempt["enteredMain"]:
+                    attempt["status"] = "launcher-timeout"
+                    raise LauncherTimeout(f"No simctl acknowledgement or fixture entry in {timeout}s")
+                attempt["status"] = "fixture-timeout"
+                raise RuntimeError(f"No UIKit test progress within {timeout}s of launch")
+            time.sleep(0.25)
+        yield
+        if process.poll() not in (None, 0):
+            attempt["status"] = "command-failed"
+            raise RuntimeError(f"simctl launch failed ({process.returncode})")
+    finally:
+        # The fixture is an independent process inside the disposable device.
+        # Reap only our command-line client after reading the real test report.
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+            attempt["launcherReaped"] = True
+
+
 def run_fixture(app, output, runtime, model, evidence, glass_only=False):
+    evidence["launchAttempts"] = []
+    for index in range(2):
+        try:
+            return run_on_new_device(app, output, runtime, model, evidence, glass_only)
+        except LauncherTimeout as error:
+            if index:
+                raise
+            print(f"::warning::{error}. Retrying once on a fresh simulator.", flush=True)
+
+
+def run_on_new_device(app, output, runtime, model, evidence, glass_only):
     evidence.update(phase="create", runtime=runtime, model=model)
     new_name = f"NCM-Visual-{uuid.uuid4().hex[:10]}"
     udid = str(uuid.UUID(sim("create", new_name, model, runtime))).upper()
@@ -617,9 +676,12 @@ def run_fixture(app, output, runtime, model, evidence, glass_only=False):
         display_udid = udid if runtime_major(runtime) >= 26 else None
         if display_udid:
             flags.append("--nm-display")
-        print(sim("launch", udid, BUNDLE, *flags), flush=True)
-        evidence["phase"] = "assertions"
-        native = wait_for_report(data, output, model, runtime, glass_only, display_udid)
+        attempt = {"bootSeconds": evidence["bootSeconds"]}
+        evidence["launchAttempts"].append(attempt)
+        print(f"Launching {runtime} after {attempt['bootSeconds']}s boot", flush=True)
+        with launched_fixture(udid, flags, data, attempt):
+            evidence["phase"] = "assertions"
+            native = wait_for_report(data, output, model, runtime, glass_only, display_udid)
         evidence.update(phase="finished", material="glass" if native else "blur")
         return native
     finally:

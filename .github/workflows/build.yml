@@ -5,14 +5,18 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      intel_package:
+        description: Use the Intel runner pool for packaging if Apple Silicon is unavailable
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   package:
     name: Package (arm64 / arm64e)
-    # The host CPU is independent of the iOS Mach-O target architectures.
-    # Use the Intel pool for packaging; keep UIKit on the Apple Silicon pool.
-    runs-on: macos-15-intel
+    # Prefer Homebrew bottles on Apple Silicon. Keep Intel as a manual fallback.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.intel_package && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -98,15 +102,16 @@ jobs:
           # Intel image can have OpenSSL 1.1 linked in /usr/local/bin.
           # ldid requires OpenSSL 3; remove the conflicting links only,
           # leaving both formulae installed on this disposable runner.
-          if brew list --versions openssl@1.1 >/dev/null 2>&1; then
-            brew unlink openssl@1.1
-          fi
-          # Remove only the stale OpenSSL 1.1 executable symlink.
-          stale="$(brew --prefix)/bin/openssl"
-          if [ -L "$stale" ]; then
-            case "$(readlink "$stale")" in
-              */openssl@1.1/*) rm "$stale" ;;
-            esac
+          if [ "$RUNNER_ARCH" = "X64" ]; then
+            if brew list --versions openssl@1.1 >/dev/null 2>&1; then
+              brew unlink openssl@1.1
+            fi
+            stale="$(brew --prefix)/bin/openssl"
+            if [ -L "$stale" ]; then
+              case "$(readlink "$stale")" in
+                */openssl@1.1/*) rm "$stale" ;;
+              esac
+            fi
           fi
           # Do not reinstall existing formulae; Homebrew can return 1
           # for an already installed package with upgrades disabled.
@@ -128,7 +133,8 @@ jobs:
           otool -L "$LDID_BIN/ldid"
           # Exercise the signer on a disposable Mach-O before packaging.
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/ldid-smoke.c"
-          xcrun clang "$RUNNER_TEMP/ldid-smoke.c" -o "$RUNNER_TEMP/ldid-smoke"
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 \
+            "$RUNNER_TEMP/ldid-smoke.c" -o "$RUNNER_TEMP/ldid-smoke"
           "$LDID_BIN/ldid" -S "$RUNNER_TEMP/ldid-smoke"
           "$LDID_BIN/ldid" -e "$RUNNER_TEMP/ldid-smoke" >/dev/null
           printf '%s\n' "$GNU_MAKE" "$LDID_BIN" "$XZ_BIN" >> "$GITHUB_PATH"
@@ -149,12 +155,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/inject
-          DYLIB="$(find .theos -type f -name 'NeteaseCloudMusicTweak.dylib' -print -quit)"
-          test -n "$DYLIB"
+          # Prefer the staged binary. Per-architecture intermediates can
+          # share the filename and depend on filesystem traversal order.
+          DYLIB=".theos/_/var/jb/Library/MobileSubstrate/DynamicLibraries/NeteaseCloudMusicTweak.dylib"
+          if [ ! -f "$DYLIB" ]; then
+            while IFS= read -r candidate; do
+              if xcrun lipo "$candidate" -verify_arch arm64 arm64e; then
+                DYLIB="$candidate"
+                break
+              fi
+            done < <(find .theos -type f -name 'NeteaseCloudMusicTweak.dylib')
+          fi
+          test -s "$DYLIB" || { echo "::error::Missing universal NCMEnhance dylib"; exit 1; }
           cp "$DYLIB" artifacts/inject/NCMEnhance.dylib
           cp NeteaseCloudMusicTweak.plist artifacts/inject/NCMEnhance.plist
           file artifacts/inject/NCMEnhance.dylib
-          xcrun lipo -verify_arch arm64 arm64e artifacts/inject/NCMEnhance.dylib
+          xcrun lipo artifacts/inject/NCMEnhance.dylib -verify_arch arm64 arm64e
           strings artifacts/inject/NCMEnhance.dylib | grep -F "$(git rev-parse HEAD)" >/dev/null
           ldid -e artifacts/inject/NCMEnhance.dylib >/dev/null
       - name: Upload install packages
