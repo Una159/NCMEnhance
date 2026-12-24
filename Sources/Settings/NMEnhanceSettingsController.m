@@ -488,16 +488,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         cell.accessoryView=nil;
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle=UITableViewCellSelectionStyleDefault;
-        /*UISwitch *toggle=[cell.accessoryView isKindOfClass:UISwitch.class] ? (UISwitch *)cell.accessoryView : nil;
-        if (!toggle) {
-            toggle=[UISwitch new];
-            [toggle addTarget:self action:@selector(featureSwitchChanged:) forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView=toggle;
-        }
-        toggle.accessibilityIdentifier=item.feature.identifier;
-        toggle.accessibilityLabel=item.feature.title;
-        cell.selectionStyle=UITableViewCellSelectionStyleNone;
-        [self refreshFeature:item.feature inCell:cell toggle:toggle];*/
+
     } else {
         cell.detailTextLabel.text=item.detail;
         cell.accessoryView=nil;
