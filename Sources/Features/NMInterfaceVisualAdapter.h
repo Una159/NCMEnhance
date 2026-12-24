@@ -17,7 +17,10 @@ FOUNDATION_EXPORT void NMInterfaceHomeBarStyleChanged(void);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterApply(UIView *view);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterRefresh(UIView *view);
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterRestore(UIView *view);
-// Coalesces a batch of switch edits. Only revisits active and approved views.
+// Catch views created before the switch was enabled, including containers
+// that never forward their UIView attachment callback.
+FOUNDATION_EXPORT void NMInterfaceVisualAdapterHostAppeared(UIViewController *host);
+// Coalesces a batch of switch edits.
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterSettingsChanged(void);
 // A newly approved class can also use the opt-in observer's live samples.
 FOUNDATION_EXPORT void NMInterfaceVisualAdapterApprovalsChanged(void);

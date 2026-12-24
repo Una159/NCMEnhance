@@ -20,6 +20,35 @@ static void CheckVisualScope(void) {
          @{@"class":@"Fixture",@"role":@"tab",@"approved":@NO}]) {
         Check(!NMVisualApprovalMatches(value,@"Fixture",@"tab"),@"invalid approval denied");
     }
+    for (NSString *name in @[@"NMTabBarPlayingMediaView",@"NMTabBarPlayingMediaFloatingView"]) {
+        Check([NMVisualRoleForClassName(name) isEqual:@"playbar"],@"media view classified as tab");
+        Check(NMHostContainerCanMatch(@{},name,@"playbar"),@"no saved decision");
+        Check(!NMHostContainerCanMatch(@{},name,@"tab"),@"cannot cross-authorize a tab");
+        for (NSString *key in @[@"tab",@"playbar"]) {
+            NSDictionary *previous=@{NMVisualRecordKey(name,key):@{@"class":name,@"role":key,@"approved":@NO}};
+            Check(!NMHostContainerCanMatch(previous,name,@"playbar"),@"old refusal lost");
+        }
+    }
+    Check(!NMVisualRoleForClassName(@"NMTabBarMediaSongView") &&
+          !NMVisualRoleForClassName(@"NMTabBarPlayingMediaBackgroundView") &&
+          !NMVisualRoleForClassName(@"NMHomeTabbarItemView"),@"media children offered as navigation bars");
+    Check([NMVisualRoleForClassName(@"NMPlayView") isEqual:@"player"] &&
+          !NMHostContainerRole(@"NMPlayViewNavTitleView"),@"full player role leaked to a title");
+    NSDictionary *host=@{@"class":@"NMTabBarPlayingMediaView",@"automaticRole":@"playbar",
+                         @"width":@400,@"height":@64,@"installed":@(NMVisualPlaybarGlass)};
+    NSDictionary *metrics=NMVisualLiveMetrics(@{},@[host]);
+    Check([metrics[NMPlaybarGlassID][@"mounted"] isEqual:@1] &&
+          [metrics[NMPlaybarGlassID][@"approvedClasses"] isEqual:@0] &&
+          [metrics[NMTabGlassID][@"attached"] isEqual:@0],@"live evidence fabricated approval or tab mount");
+    Check([NMFeatureStatusWithVisualSnapshot(NMPlaybarGlassID,YES,2,@{@"liveByFeature":metrics})
+        containsString:@"自动识别 · 已挂载 1/1"],@"live material not reported");
+    NSDictionary *masked=NMVisualLiveMetricsForPreview(@{},@[host],NMPlaybarGlassID,nil);
+    Check([masked[NMPlaybarGlassID][@"attached"] isEqual:@0],@"auto host counted in manual preview");
+    NSDictionary *missing=@{@"liveByFeature":NMVisualLiveMetrics(@{},@[]),
+        @"hostContainers":@{@"byRole":@{@"tab":@"position",@"playbar":@"ambiguous"}}};
+    Check([NMFeatureStatusWithVisualSnapshot(NMTabGlassID,YES,2,missing) containsString:@"不在底部"] &&
+          [NMFeatureStatusWithVisualSnapshot(NMPlaybarGlassID,YES,2,missing) containsString:@"多个组件"],
+          @"recognition failures reduced to a generic approval message");
     // Exhaust all six independent effect bits against each existing scope.
     for (NSUInteger bits=0;bits<64;bits++) {
         NMVisualEffects all=(NMVisualEffects)bits;

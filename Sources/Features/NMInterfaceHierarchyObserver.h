@@ -18,3 +18,11 @@ FOUNDATION_EXPORT void NMHomeTabBarTrackAttachment(UIView *view);
 FOUNDATION_EXPORT NSNumber *NMHomeTabBarTicket(void);
 FOUNDATION_EXPORT NSArray<UIView *> *NMHomeTabBarAttachments(void);
 FOUNDATION_EXPORT BOOL NMHomeTabBarFitsWindow(UIView *view);
+
+// Known host containers are weak, short-lived candidates. Never count them
+// as observations or save them as manual approvals.
+FOUNDATION_EXPORT NSString *NMHostRoleForView(UIView *view);
+FOUNDATION_EXPORT BOOL NMHostTrackContainer(UIView *view);
+FOUNDATION_EXPORT NSArray<UIView *> *NMHostAttachedContainers(void);
+FOUNDATION_EXPORT NSString *NMHostContainerStatus(UIView *view);
+FOUNDATION_EXPORT NSDictionary *NMHostContainerReport(NSDictionary *records);

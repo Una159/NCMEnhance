@@ -1,10 +1,27 @@
 #pragma once
 #import "NMVisualPolicy.h"
 
+// These are the containers, not the song cells or background decorations
+// inside them. A class match still needs live layout and ownership checks.
+static inline NSString *NMHostContainerRole(NSString *name) {
+    if ([name isEqual:@"NMTabBarPlayingMediaView"] ||
+        [name isEqual:@"NMTabBarPlayingMediaFloatingView"]) return @"playbar";
+    if ([name isEqual:@"NMHomeTabbarView"] || [name isEqual:@"NMTabBar"] ||
+        [name isEqual:@"UITabBar"]) return @"tab";
+    if ([name isEqual:@"NMPlayView"]) return @"player";
+    return nil;
+}
+
 // Observation, verification and the adapter share this exact classifier.
 // A role is a hint, never a grant. "table" alone is not evidence for a tab bar.
 static inline NSString *NMVisualRoleForClassName(NSString *name) {
     if (![name isKindOfClass:NSString.class]) return nil;
+    NSString *container=NMHostContainerRole(name);
+    if (container) return container;
+    // The media stack shares the navigation prefix. Its children, artwork
+    // and background must never be offered as independent bottom bars.
+    if ([name hasPrefix:@"NMTabBarPlaying"] || [name hasPrefix:@"NMTabBarMedia"] ||
+        [name hasPrefix:@"NMHomeTabbarItem"] || [name isEqual:@"NMFlatTabBarHostView"]) return nil;
     NSString *value=name.lowercaseString;
     if ([value containsString:@"tabbar"]) return @"tab";
     if ([value containsString:@"navigation"]) return @"navigation";
@@ -32,6 +49,16 @@ static inline BOOL NMVisualRecordObservation(NSMutableDictionary<NSString *,NSNu
 
 static inline NSString *NMVisualRecordKey(NSString *name, NSString *role) {
     return [NSString stringWithFormat:@"%@|%@",role ?: @"unknown",name ?: @"unknown"];
+}
+
+// A saved decision (including a refusal made when an older version put
+// media bars under "tab") takes precedence over live recognition. Never
+// migrate a class approval to another role implicitly.
+static inline BOOL NMHostContainerCanMatch(NSDictionary *records, NSString *name, NSString *role) {
+    if (![NMHostContainerRole(name) isEqual:role]) return NO;
+    if (records[NMVisualRecordKey(name,role)]) return NO;
+    if ([role isEqual:@"playbar"] && records[NMVisualRecordKey(name,@"tab")]) return NO;
+    return YES;
 }
 
 // Build an exact name -> role index. Never count a stale record for another

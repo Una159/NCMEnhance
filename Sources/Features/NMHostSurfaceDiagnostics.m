@@ -1,5 +1,6 @@
 #import "NMHostSurfaceDiagnostics.h"
 #import "../Core/NMPreferences.h"
+#import "../Core/NMVisualSession.h"
 #import <objc/runtime.h>
 static const void *NMHostSurfaceObservedKey=&NMHostSurfaceObservedKey;
 
@@ -19,13 +20,15 @@ static NSMutableOrderedSet *NMSurfaceSamples(void) {
     return samples;
 }
 static NSString *NMSurfaceRole(NSString *name, BOOL navigation, BOOL playback) {
-    NSString *value=name.lowercaseString;
-    if(navigation && [value containsString:@"tab"])return @"tab";
-    if(navigation && [value containsString:@"navigation"])return @"navigation";
-    if(navigation && [value containsString:@"search"])return @"search";
-    if(playback && [value containsString:@"playbar"])return @"playbar";
-    if(playback && [value containsString:@"player"])return @"player";
-    if(playback && [value containsString:@"playback"])return @"playback";
+    NSString *role=NMVisualRoleForClassName(name);
+    if (navigation && ([role isEqual:@"tab"] || [role isEqual:@"navigation"] || [role isEqual:@"search"]))
+        return role;
+    if (playback && ([role isEqual:@"playbar"] || [role isEqual:@"player"] || [role isEqual:@"playback"]))
+        return role;
+    // Useful hints on a new app build. These labels never authorize styling.
+    if (navigation && [name isEqual:@"NMFlatTabBarHostView"]) return @"tabContainer";
+    if (playback && ([name isEqual:@"NMDuoMediaHostView"] || [name.lowercaseString containsString:@"minibar"]))
+        return @"miniCandidate";
     return nil;
 }
 void NMHostSurfaceDiagnosticsObserveView(UIView *view) {

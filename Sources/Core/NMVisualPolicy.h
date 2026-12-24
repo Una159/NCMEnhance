@@ -42,7 +42,7 @@ static inline BOOL NMVisualApprovalMatches(id record, NSString *name, NSString *
            [approved isKindOfClass:NSNumber.class] && [approved isEqualToNumber:@YES];
 }
 
-// An opt-in switch never substitutes for explicit component approval.
+// Require a verified class or an eligible, explicitly requested host instance.
 // An attached view can initially have zero size: wait for valid geometry.
 static inline NMVisualEffects NMVisualPlan(NSString *role, NMVisualEffects requested,
                                             BOOL approved, double width, double height) {

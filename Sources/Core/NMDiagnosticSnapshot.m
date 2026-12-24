@@ -281,6 +281,19 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             visual[@"policyChecks"] ?: @0,visual[@"reusedLayouts"] ?: @0];
         [text appendFormat:@"- bars homeBarReady=%@ nativeGlassMounted=%@ blurMounted=%@\n",
             visual[@"homeBarReady"] ?: @0,visual[@"nativeGlassMounted"] ?: @0,visual[@"blurMounted"] ?: @0];
+        [text appendFormat:@"- hostMatch passes=%@ lastViews=%@ limitHits=%@\n",
+            visual[@"hostPasses"] ?: @0,visual[@"hostNodes"] ?: @0,visual[@"hostLimitHits"] ?: @0];
+        for (NSString *check in visual[@"hostContainers"][@"checks"])
+            [text appendFormat:@"- hostMatch %@\n",check];
+        NSDictionary *surfaces=NMHostSurfaceDiagnosticsSnapshot();
+        NSUInteger emitted=0;
+        for (NSString *sample in surfaces[@"samples"]) {
+            if (emitted>=16) break;
+            if (![sample hasPrefix:@"miniCandidate:"] && ![sample hasPrefix:@"tabContainer:"] &&
+                ![sample hasPrefix:@"playbar:"] && ![sample hasPrefix:@"tab:"]) continue;
+            [text appendFormat:@"- observed %@ count=%@\n",sample,surfaces[@"counts"][sample] ?: @0];
+            emitted++;
+        }
         if ([visual[@"barMaterials"] length])
             [text appendFormat:@"- barMaterials %@\n",visual[@"barMaterials"]];
         for (NSString *detail in visual[@"barMaterialDetails"])
@@ -318,8 +331,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         NSDictionary *live=visual[@"liveByFeature"][feature.identifier];
         if (!count || !live) continue;
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
-        [text appendFormat:@"- %@：保存开关%@，已确认 %@ 类，连接 %@，尺寸受限 %@，挂载 %@，冲突暂停 %@，累计应用 %@ 次\n",
-            feature.title,enabled ? @"开启" : @"关闭",live[@"approvedClasses"],live[@"attached"],
+        [text appendFormat:@"- %@：保存开关%@，手动确认 %@ 类，自动识别 %@ 个，连接 %@，尺寸受限 %@，挂载 %@，冲突暂停 %@，累计应用 %@ 次\n",
+            feature.title,enabled ? @"开启" : @"关闭",live[@"approvedClasses"],live[@"automatic"] ?: @0,live[@"attached"],
             live[@"sizeBlocked"],live[@"mounted"],live[@"paused"],count];
     }
     NSArray<NMSelfCheckResult *> *checks=NMRunSelfChecks();

@@ -98,7 +98,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *visual=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.verified_visual_adapter"
             title:@"主界面圆角优化"
-            featureDescription:@"调整已确认组件的圆角，关闭后还原。"
+            featureDescription:@"自动匹配底栏、播放条和播放页，关闭后还原圆角。"
             preferenceKey:NMPreferenceInterfaceVerifiedVisualAdapter
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -125,7 +125,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *tabShadow=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMTabShadowID
             title:@"底栏悬浮阴影"
-            featureDescription:@"在已确认的底栏下方添加阴影。"
+            featureDescription:@"为首页底栏添加阴影。"
             preferenceKey:NMPreferenceInterfaceTabShadow
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -134,7 +134,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playbarShadow=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMPlaybarShadowID
             title:@"播放条悬浮阴影"
-            featureDescription:@"在已确认的迷你播放条下方添加阴影。"
+            featureDescription:@"为迷你播放条添加阴影。"
             preferenceKey:NMPreferenceInterfacePlaybarShadow
             defaultEnabled:NO
             category:NMFeatureCategoryInterface
@@ -143,7 +143,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *playerSoftening=[[NMFeatureDescriptor alloc]
             initWithIdentifier:@"interface.player_softening"
             title:@"播放页背景柔化"
-            featureDescription:@"柔化已确认的播放页背景。"
+            featureDescription:@"打开完整播放页时柔化背景。"
             preferenceKey:NMPreferenceInterfacePlayerSoftening
             defaultEnabled:NO
             category:NMFeatureCategoryInterface

@@ -245,6 +245,8 @@ static void NMRemoveSharedFile(NSURL *url) {
         self.navigationItem.prompt=nil;
     }
     if (self.isMovingFromParentViewController || self.isBeingDismissed || self.navigationController.isBeingDismissed) {
+        if (self.isBeingDismissed || self.navigationController.isBeingDismissed)
+            NMInterfaceVisualAdapterHostAppeared(self.settingsOriginHost);
         self.configurationImportGeneration++;
         self.configurationStatusGeneration++;
         self.configurationImportInProgress=NO;

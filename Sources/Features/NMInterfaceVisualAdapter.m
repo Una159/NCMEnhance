@@ -23,7 +23,9 @@
 @property(nonatomic,assign) NMBarMaterialMode materialMode;
 @property(nonatomic,assign) NMBarRenderer renderer;
 @property(nonatomic,copy) NSString *materialReason;
-@property(nonatomic,assign) BOOL homeFits;
+@property(nonatomic,assign) BOOL hostContainer;
+@property(nonatomic,assign) BOOL automatic;
+@property(nonatomic,assign) BOOL hostFits;
 @property(nonatomic,assign) CGFloat cornerRadius;
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
 @property(nonatomic,assign) CGRect lastBounds;
@@ -47,7 +49,10 @@ static const NSUInteger NMStandbyLimit=128;
 static NSHashTable<UIView *> *standbyViews;
 static NSUInteger standbyLimitHits;
 static NSDictionary<NSString *,NSString *> *approvedRoles;
-static BOOL refreshScheduled, includeObservedSamples;
+static NSDictionary *verificationRecords;
+static BOOL refreshScheduled, includeObservedSamples, rescanHost, revisitContainers;
+static __weak UIWindow *hostWindow;
+static NSUInteger hostPasses, hostNodes, hostLimitHits;
 static NSUInteger tabGlassCount, playbarGlassCount, tabShadowCount, playbarShadowCount;
 static NSUInteger cornerCount, softeningCount;
 static NSUInteger layoutEpoch=1, reusedLayouts, policyChecks;
@@ -199,7 +204,10 @@ BOOL NMInterfaceVisualClearReviews(NSUInteger revision) {
 // A negative lookup on attach must not allocate a visual state or perform
 // per-view preference reads. Rebuild the index after every policy change.
 static NSDictionary<NSString *,NSString *> *NMApprovedRoles(void) {
-    if (!approvedRoles) approvedRoles=NMVisualApprovedRoles(NMInterfaceVerificationSnapshot());
+    if (!approvedRoles) {
+        verificationRecords=NMInterfaceVerificationSnapshot();
+        approvedRoles=NMVisualApprovedRoles(verificationRecords);
+    }
     return approvedRoles;
 }
 
@@ -214,6 +222,48 @@ static NMVisualEffects NMRequestedEffects(NSString *role) {
     if ((scope & NMVisualPlaybarShadow) && NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO)) flags|=NMVisualPlaybarShadow;
     if ((scope & NMVisualSoftening) && NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)) flags|=NMVisualSoftening;
     return flags;
+}
+
+static BOOL NMHostEffectsEnabled(void) {
+    return NMRequestedEffects(@"tab") || NMRequestedEffects(@"playbar") || NMRequestedEffects(@"player");
+}
+
+// Run only after a page appears or a switch changes, never from layout.
+// Visit shallow, frontmost siblings first. Lists, materials and the plugin
+// sheet are not search roots. The queue itself is bounded, not just visits.
+static void NMDiscoverHostContainers(void) {
+    UIWindow *window=hostWindow;
+    UIView *root=window.rootViewController.viewIfLoaded;
+    if (!root || root.window!=window || !NMHostEffectsEnabled()) return;
+    const NSUInteger limit=384;
+    NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
+    BOOL limited=NO;
+    for (NSUInteger i=0; i<queue.count; ++i) {
+        UIView *view=queue[i];
+        if (view.window!=window || NMInterfaceHierarchyIsSettingsView(view)) continue;
+        NMHostTrackContainer(view);
+        if (view.hidden || view.alpha<=0.01 || [view isKindOfClass:UITableView.class] ||
+            [view isKindOfClass:UICollectionView.class] || [view isKindOfClass:UIVisualEffectView.class])
+            continue;
+        for (UIView *child in view.subviews.reverseObjectEnumerator) {
+            if (queue.count>=limit) { limited=YES; break; }
+            [queue addObject:child];
+        }
+    }
+    hostPasses++;
+    hostNodes=queue.count;
+    if (limited) hostLimitHits++;
+}
+
+void NMInterfaceVisualAdapterHostAppeared(UIViewController *host) {
+    if (!host || !NSThread.isMainThread) return;
+    UIView *view=host.viewIfLoaded;
+    if (!view.window || view.window.windowLevel!=UIWindowLevelNormal ||
+        NMInterfaceHierarchyIsSettingsView(view)) return;
+    hostWindow=view.window;
+    if (!NMHostEffectsEnabled()) return;
+    rescanHost=YES;
+    NMScheduleVisualRefresh();
 }
 
 static CGFloat NMCornerTarget(NSString *role, CGFloat height) {
@@ -398,8 +448,12 @@ NMHomeBarLayout NMHomeBarLayoutForBounds(CGRect bounds, CGFloat safeBottom, NMHo
     return (NMHomeBarLayout){frame,MIN(frame.size.width,frame.size.height)*0.5*rounding};
 }
 
+static BOOL NMUseHomeLayout(UIView *view) {
+    return [NMHostRoleForView(view) isEqual:@"tab"];
+}
+
 static NMHomeBarLayout NMBarLayout(UIView *view) {
-    if (NMIsHomeTabBar(view))
+    if (NMUseHomeLayout(view))
         return NMHomeBarLayoutForBounds(view.bounds,view.safeAreaInsets.bottom,NMCurrentHomeStyle());
     return (NMHomeBarLayout){view.bounds,view.layer.cornerRadius};
 }
@@ -411,7 +465,7 @@ static void NMSelectedBarMaterial(UIView *view, NMInterfaceVisualState *state,
         *mode=style.playbarMode;
         *renderer=style.playbarRenderer;
     } else {
-        *mode=NMIsHomeTabBar(view) ? style.mode : NMBarMaterialStandard;
+        *mode=NMUseHomeLayout(view) ? style.mode : NMBarMaterialStandard;
         *renderer=style.renderer;
     }
 }
@@ -472,7 +526,7 @@ static BOOL NMBarBackgroundIntact(UIView *view, NMInterfaceVisualState *state) {
 
 static NSUInteger NMPrepareBarBackground(UIView *view, NMInterfaceVisualState *state, CGRect frame) {
     BOOL mini=[state.role isEqualToString:@"playbar"];
-    if (!NMIsHomeTabBar(view) && !mini) return 0;
+    if (!NMUseHomeLayout(view) && !mini) return 0;
     if (view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
         state.barBackground=view.backgroundColor;
         view.backgroundColor=UIColor.clearColor;
@@ -481,12 +535,22 @@ static NSUInteger NMPrepareBarBackground(UIView *view, NMInterfaceVisualState *s
     // custom container, label, control or accessibility element is a stop.
     NSUInteger index=0;
     for (UIView *child in view.subviews) {
+        // Keep a system bar's existing appearance and selection layers.
+        // Place the material just above the inert system backdrop when present.
+        if ([view isKindOfClass:UITabBar.class] && !child.userInteractionEnabled &&
+            [NSStringFromClass(object_getClass(child)) isEqual:@"_UIBarBackground"] &&
+            !child.isAccessibilityElement && !child.gestureRecognizers.count) {
+            index++;
+            continue;
+        }
         if (child.userInteractionEnabled || child.isAccessibilityElement || child.gestureRecognizers.count ||
             !CGRectContainsRect(child.frame,frame)) break;
         BOOL plain=NMPlainBarBacking(child,view);
         // A full-width player image can itself contain artwork. Preserve
         // its foreground position and stop at the first non-plain view.
-        if (mini && !plain) break;
+        BOOL emptyMaterial=[child isKindOfClass:UIVisualEffectView.class] &&
+            !((UIVisualEffectView *)child).contentView.subviews.count;
+        if (mini && !plain && !(emptyMaterial && [NMHostRoleForView(view) isEqual:@"playbar"])) break;
         BOOL backdrop=([child isKindOfClass:UIVisualEffectView.class] &&
                         !((UIVisualEffectView *)child).contentView.subviews.count) ||
             ((!child.subviews.count) && ([child isMemberOfClass:UIView.class] ||
@@ -643,7 +707,7 @@ static BOOL NMCanReuseLayoutCheck(UIView *view, NMInterfaceVisualState *state) {
         return NO;
     if (preview.running && [preview mustExpireAtUptime:NMPreviewNow()]) return NO;
     // Position may change even with identical bounds.
-    if (NMIsHomeTabBar(view) && state.homeFits!=NMHomeTabBarFitsWindow(view)) return NO;
+    if (state.hostContainer && state.hostFits!=[NMHostContainerStatus(view) isEqual:@"ready"]) return NO;
     return NMInstalledEffects(view,state)==state.active && NMMaterialGeometryMatches(view,state) &&
            state.checkedEpoch==layoutEpoch;
 }
@@ -658,10 +722,16 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         return;
     }
     NSDictionary *roles=NMApprovedRoles();
-    if (!roles.count && !state && !standbyViews.count) return;
+    NSString *hostRole=NMHostRoleForView(view);
+    if (!roles.count && !state && !hostRole && !standbyViews.count) return;
     Class checkedClass=view.class;
     NSString *name=NSStringFromClass(checkedClass);
     NSString *role=roles[name];
+    // Resolve only saved, explicitly requested effects on this instance.
+    // No evidence, verification records or preview targets are manufactured.
+    BOOL automatic=!role && hostRole && object_getClass(view)==checkedClass &&
+        NMHostContainerCanMatch(verificationRecords,name,hostRole) && NMRequestedEffects(hostRole);
+    if (automatic) role=hostRole;
     if (!role && !state) {
         [standbyViews removeObject:view];
         return;
@@ -678,12 +748,12 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     policyChecks++;
     NMVisualEffects saved=NMRequestedEffects(role);
     NMVisualEffects temporary=preview.activeEffect;
-    BOOL targeted=temporary && (NMVisualScope(role) & temporary) && [preview includesClass:name];
+    BOOL targeted=!automatic && temporary && (NMVisualScope(role) & temporary) && [preview includesClass:name];
     // A masked sibling still needs its saved bits for reversible tracking,
     // but has no preview bit of its own, even if both have the same role.
     NMVisualEffects requested=saved | (targeted ? temporary : NMVisualNone);
     // Even when all saved flags are off, the preview requires a fresh match.
-    BOOL approved=role && (!requested || NMInterfaceVerificationIsApproved(name,role));
+    BOOL approved=role && (automatic || !requested || NMInterfaceVerificationIsApproved(name,role));
     CGRect bounds=requested ? view.bounds : CGRectZero;
     CGSize size=bounds.size;
     NMVisualDecision decision=NMVisualResolveForPreviewTarget(role,state.role,attached,approved,
@@ -708,9 +778,18 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         state.role=role;
         objc_setAssociatedObject(view,NMVisualStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (NMIsHomeTabBar(view)) {
-        state.homeFits=NMHomeTabBarFitsWindow(view);
-        if (!state.homeFits) decision.effects=NMVisualNone;
+    state.automatic=automatic;
+    state.hostContainer=hostRole!=nil;
+    if (state.hostContainer) {
+        BOOL ready=[NMHostContainerStatus(view) isEqual:@"ready"];
+        if (ready!=state.hostFits && NMHostAttachedContainers().count>1) {
+            // Bring a sibling out of standby after a transition, or withdraw
+            // both when a duplicate becomes visible with unchanged bounds.
+            revisitContainers=YES;
+            NMScheduleVisualRefresh();
+        }
+        state.hostFits=ready;
+        if (!ready) decision.effects=NMVisualNone;
     }
     // First observe what the page left in place. Never repeatedly insert a
     // removed overlay or fight a layout routine resetting a layer property.
@@ -739,8 +818,15 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
 
 void NMInterfaceVisualAdapterApply(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
-    NMHomeTabBarTrackAttachment(view);
-    NMReconcileVisualState(view,objc_getAssociatedObject(view,NMVisualStateKey));
+    BOOL changed=NMHostTrackContainer(view);
+    NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
+    if (changed && (state || NMRequestedEffects(NMHostRoleForView(view)))) {
+        revisitContainers=YES;
+        NMScheduleVisualRefresh();
+        // Let a newly attached component finish constructing its controls.
+        if (view.window && !state) return;
+    }
+    NMReconcileVisualState(view,state);
 }
 
 void NMInterfaceVisualAdapterRefresh(UIView *view) {
@@ -761,6 +847,8 @@ void NMInterfaceVisualAdapterSettingsChanged(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ NMInterfaceVisualAdapterSettingsChanged(); });
         return;
     }
+    revisitContainers=YES;
+    rescanHost=hostWindow && NMHostEffectsEnabled();
     if (!NMFinishPreview(preview.generation,NMVisualPreviewEndSettings)) NMScheduleVisualRefresh();
 }
 
@@ -769,19 +857,22 @@ static void NMScheduleVisualRefresh(void) {
     // edit, approval/revocation, preview start and stop is a new policy.
     layoutEpoch++;
     approvedRoles=nil;
-    if (refreshScheduled || (!trackedViews.count && !standbyViews.count && !includeObservedSamples)) return;
+    if (refreshScheduled || (!trackedViews.count && !standbyViews.count && !includeObservedSamples &&
+                             !rescanHost && !revisitContainers)) return;
     refreshScheduled=YES;
     dispatch_async(dispatch_get_main_queue(), ^{
         refreshScheduled=NO;
         BOOL revisitSamples=includeObservedSamples;
         includeObservedSamples=NO;
 
-        // Only a verification edit can revisit previous opt-in samples. Never
-        // enumerate a window, its subviews, or unrelated process objects.
-        NSMutableArray *confirmed=nil;
+        BOOL scan=rescanHost, containers=revisitContainers || scan || revisitSamples;
+        rescanHost=NO;
+        revisitContainers=NO;
+        if (scan) NMDiscoverHostContainers();
+        NSMutableArray *confirmed=containers ? [NSMutableArray arrayWithArray:NMHostAttachedContainers()] : nil;
+        // Only a verification edit can revisit previous opt-in samples.
         if (revisitSamples) {
             NSDictionary *roles=NMApprovedRoles();
-            confirmed=[NSMutableArray arrayWithArray:NMHomeTabBarAttachments()];
             for (UIView *view in NMInterfaceHierarchyLiveSamples()) {
                 if (view.window && roles[NSStringFromClass(view.class)] && !NMIsHomeTabBar(view)) [confirmed addObject:view];
             }
@@ -827,8 +918,10 @@ static NMVisualEffects NMInstalledEffects(UIView *view, NMInterfaceVisualState *
 static void NMCaptureVisualSample(NSMutableArray *samples, UIView *view, NMInterfaceVisualState *state) {
     if (!view.window || state.updating || objc_getAssociatedObject(view,NMVisualStateKey)!=state ||
         NMInterfaceHierarchyIsSettingsView(view)) return;
+    if (state.automatic && (!state.hostFits || ![NMHostContainerStatus(view) isEqual:@"ready"])) return;
     CGSize size=view.bounds.size;
     [samples addObject:@{@"class":NSStringFromClass(view.class),
+                         @"automaticRole":state.automatic ? state.role : @"",
                          @"width":@(size.width), @"height":@(size.height),
                          @"nativeGlass":@(state.nativeGlass),
                          @"materialReason":state.materialReason ?: @"",
@@ -881,14 +974,17 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     for (NSString *key in [reasons.allObjects sortedArrayUsingSelector:@selector(compare:)])
         [summary addObject:[NSString stringWithFormat:@"%@=%lu",key,(unsigned long)[reasons countForObject:key]]];
     NSDictionary *live=NMVisualLiveMetricsForPreview(NMApprovedRoles(),samples,
-        previewState[@"identifier"],preview.running ? preview.targetClass : nil);
+        preview.running ? previewState[@"identifier"] : nil,preview.running ? preview.targetClass : nil);
+    NSDictionary *hostReport=NMHostContainerReport(verificationRecords);
     BOOL tabGlass=NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO);
     BOOL playbarGlass=NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO);
     BOOL tabShadow=NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO);
     BOOL playbarShadow=NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO);
     return @{
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
-        @"homeBarReady":@(NMHomeTabBarTicket()!=nil), @"nativeGlassMounted":@(glass), @"blurMounted":@(blur),
+        @"hostContainers":hostReport,@"hostPasses":@(hostPasses),@"hostNodes":@(hostNodes),
+        @"hostLimitHits":@(hostLimitHits),
+        @"homeBarReady":@([hostReport[@"byRole"][@"tab"] isEqual:@"ready"]), @"nativeGlassMounted":@(glass), @"blurMounted":@(blur),
         @"barMaterials":[summary componentsJoinedByString:@","],
         @"barMaterialDetails":[details.allObjects sortedArrayUsingSelector:@selector(compare:)],
         @"liveByFeature":live, @"standbyLimitHits":@(standbyLimitHits),
@@ -896,7 +992,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"reusedLayouts":@(reusedLayouts), @"policyChecks":@(policyChecks),
         @"applied":@(appliedCount), @"restored":@(restoredCount), @"refreshed":@(refreshedCount),
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),
-        @"policy":@"approved-role-isolated",
+        @"policy":@"verified-or-exact-live-host",
         @"glassEnabled":@(tabGlass || playbarGlass),
         @"floatingShadowEnabled":@(tabShadow || playbarShadow),
         @"playerSofteningEnabled":@(NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)),

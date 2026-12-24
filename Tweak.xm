@@ -86,6 +86,7 @@
     %orig;
     UIViewController *host=(UIViewController *)self;
     NMUniversalSettingsGestureInstall(host);
+    NMInterfaceVisualAdapterHostAppeared(host);
     if(NMSettingsHostLooksLikeSettings(host)) {
         NMHostLifecycleRecord(host,@"discovered-viewDidAppear");
         NMRecordSettingsRuntimeInventory(host,@"settings-discovery");

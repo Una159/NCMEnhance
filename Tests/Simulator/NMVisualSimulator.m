@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <Metal/Metal.h>
 #import "../../Sources/Core/NMFeatureRegistry.h"
+#import "../../Sources/Core/NMFeatureStatus.h"
 #import "../../Sources/Core/NMInterfaceVerificationStore.h"
 #import "../../Sources/Core/NMInterfaceComponentContract.h"
 #import "../../Sources/Features/NMSettingsEntry.h"
@@ -107,6 +108,18 @@ static NSUInteger Generation(void) {
 // Exact host names, defined only in this standalone simulator executable.
 @interface NMHomeTabbarView : NMFixtureSurface @end
 @implementation NMHomeTabbarView @end
+// No adapter callback on this fixture: the user can turn the switch on
+// after the regular media bar has finished attaching.
+@interface NMTabBarPlayingMediaView : UIView @end
+@implementation NMTabBarPlayingMediaView @end
+@interface NMTabBarPlayingMediaFloatingView : NMFixtureSurface @end
+@implementation NMTabBarPlayingMediaFloatingView @end
+@interface NMTabBarMediaSongView : NMFixtureSurface @end
+@implementation NMTabBarMediaSongView @end
+@interface NMPlayView : NMFixtureSurface @end
+@implementation NMPlayView @end
+@interface NMPlayViewController : UIViewController @end
+@implementation NMPlayViewController @end
 @interface NMSettingTabViewController : UIViewController <UITableViewDataSource> @end
 @implementation NMSettingTabViewController
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 4; }
@@ -428,6 +441,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) NMFixtureTabBar *tab;
 @property(nonatomic,strong) NMHomeTabbarView *homeBar;
+@property(nonatomic,strong) NMTabBarPlayingMediaView *hostMini;
+@property(nonatomic,strong) NMTabBarPlayingMediaFloatingView *floatingMini;
+@property(nonatomic,strong) NMPlayView *hostPlayer;
+@property(nonatomic,strong) NMTabBarMediaSongView *songContent;
 @property(nonatomic,strong) UITableView *settingsList;
 @property(nonatomic,strong) UICollectionView *settingsCollection;
 @property(nonatomic,strong) NMFixturePlayBar *bar;
@@ -1971,6 +1988,108 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Set(NMTabGlassID,NO);
         Set(@"experience.internal_ads",YES);
         app.trialSettings=Saved();
+    }];
+    [self add:@"prepare live host components before opt in" delay:0.25 check:^(NMVisualTestApp *app) {
+        for (NSString *identifier in NMVisualFeatureBits()) Set(identifier,NO);
+        app.beforeReview=NMInterfaceVerificationSnapshot();
+        app.window.rootViewController=[NMPlayViewController new];
+        [app.window makeKeyAndVisible];
+        UIView *root=app.window.rootViewController.view;
+        CGFloat w=root.bounds.size.width, h=root.bounds.size.height;
+        app.hostPlayer=[[NMPlayView alloc] initWithFrame:root.bounds];
+        app.homeBar=[[NMHomeTabbarView alloc] initWithFrame:CGRectMake(0,h-82,w,82)];
+        app.hostMini=[[NMTabBarPlayingMediaView alloc] initWithFrame:CGRectMake(12,h-154,w-24,60)];
+        app.hostMini.backgroundColor=UIColor.systemIndigoColor;
+        app.songContent=[[NMTabBarMediaSongView alloc] initWithFrame:app.hostMini.bounds];
+        [app.hostMini addSubview:app.songContent];
+        app.button=[UIButton buttonWithType:UIButtonTypeSystem];
+        app.button.frame=CGRectMake(18,6,52,48);
+        [app.hostMini addSubview:app.button];
+        [root addSubview:app.hostPlayer];
+        [root addSubview:app.homeBar];
+        [root addSubview:app.hostMini];
+        NMInterfaceVisualAdapterHostAppeared(app.window.rootViewController);
+        Check(!Material(app.homeBar) && !Material(app.hostMini) && !Material(app.hostPlayer) &&
+              ![NMHostAttachedContainers() containsObject:app.hostMini],@"Off state scanned or styled the page");
+        Set(NMPlaybarGlassID,YES);
+        Set(NMPlaybarShadowID,YES);
+    }];
+    [self add:@"discover already attached media without approving any class" delay:0.25 check:^(NMVisualTestApp *app) {
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        Check(Material(app.hostMini) && !Material(app.homeBar) && !Material(app.hostPlayer) &&
+              !Material(app.songContent) && app.hostMini.layer.shadowOpacity>0 &&
+              [app.hostMini hitTest:app.button.center withEvent:nil]==app.button,@"Mini hit area or role isolation failed");
+        Check([Live(NMPlaybarGlassID)[@"automatic"] isEqual:@1] &&
+              [Live(NMPlaybarGlassID)[@"mounted"] isEqual:@1] &&
+              [snapshot[@"hostNodes"] unsignedIntegerValue]<=384 &&
+              [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()] &&
+              !NMInterfaceHierarchyLiveSamples().count,@"Auto match wrote an approval or fabricated samples");
+        Set(NMTabGlassID,YES);
+        Set(NMTabShadowID,YES);
+        Set(@"interface.verified_visual_adapter",YES);
+        Set(@"interface.player_softening",YES);
+    }];
+    [self add:@"all six saved effects use exact live host roles" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(Material(app.homeBar) && Material(app.hostMini) && Material(app.hostPlayer) &&
+              app.homeBar.layer.shadowOpacity>0 && app.hostMini.layer.shadowOpacity>0 &&
+              app.homeBar.layer.cornerRadius>0 && !Material(app.songContent),@"Host styles did not mount separately");
+        for (NSString *identifier in NMVisualFeatureBits()) {
+            NSDictionary *live=Live(identifier);
+            Check([live[@"mounted"] unsignedIntegerValue]>0 && [live[@"automatic"] unsignedIntegerValue]>0,
+                  [@"Missing host effect " stringByAppendingString:identifier]);
+        }
+        NSUInteger scans=[NMInterfaceVisualAdapterSnapshot()[@"hostPasses"] unsignedIntegerValue];
+        Relayout(app.homeBar,256);
+        Check([NMInterfaceVisualAdapterSnapshot()[@"hostPasses"] unsignedIntegerValue]==scans &&
+              app.homeBar.materialInsertions==1,@"Stable layouts performed discovery or reinserted material");
+        CGRect initial=app.homeBar.frame;
+        app.homeBar.frame=CGRectMake(0,72,initial.size.width,initial.size.height);
+        NMInterfaceVisualAdapterRefresh(app.homeBar);
+        Check(!Material(app.homeBar) && Material(app.hostMini) &&
+              [NMHostContainerStatus(app.homeBar) isEqual:@"position"],@"Header was treated as bottom navigation");
+        app.homeBar.frame=initial;
+        NMInterfaceVisualAdapterRefresh(app.homeBar);
+        app.floatingMini=[[NMTabBarPlayingMediaFloatingView alloc] initWithFrame:app.hostMini.frame];
+        [app.hostMini.superview addSubview:app.floatingMini];
+    }];
+    [self add:@"ambiguous media transition suspends both matching views" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.hostMini) && !Material(app.floatingMini) && Material(app.homeBar) &&
+              [NMHostContainerStatus(app.hostMini) isEqual:@"ambiguous"] &&
+              [app.hostMini.backgroundColor isEqual:UIColor.systemIndigoColor],@"Duplicate media was styled");
+        app.hostMini.hidden=YES;
+        NMInterfaceVisualAdapterHostAppeared(app.window.rootViewController);
+    }];
+    [self add:@"floating media resumes and respects explicit refusal" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.hostMini) && Material(app.floatingMini) && Material(app.homeBar) &&
+              [Live(NMPlaybarGlassID)[@"mounted"] isEqual:@1] &&
+              [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],@"Failed to follow a unique floating player");
+        NMInterfaceVerificationRecord(@"NMTabBarPlayingMediaFloatingView",@"playbar",NO,@"simulated refusal");
+    }];
+    [self add:@"rejected floating media stays off with saved switches on" delay:0.25 check:^(NMVisualTestApp *app) {
+        NMInterfaceVisualAdapterRefresh(app.floatingMini);
+        Check(!Material(app.floatingMini) && [Saved()[NMPlaybarGlassID] boolValue] && Material(app.homeBar) &&
+              [Live(NMPlaybarGlassID)[@"mounted"] isEqual:@0],@"Refusal was overwritten by host matching");
+        [app.floatingMini removeFromSuperview];
+        app.hostMini.hidden=NO;
+        for (NSString *identifier in NMVisualFeatureBits()) Set(identifier,NO);
+    }];
+    [self add:@"live host cleanup keeps ads and original controls" delay:0.25 check:^(NMVisualTestApp *app) {
+        Check(!Material(app.homeBar) && !Material(app.hostMini) && !Material(app.hostPlayer) &&
+              !app.homeBar.layer.shadowOpacity && !app.homeBar.layer.cornerRadius &&
+              [app.hostMini.backgroundColor isEqual:UIColor.systemIndigoColor] &&
+              app.button.superview==app.hostMini && [Saved()[@"experience.internal_ads"] boolValue],
+              @"Releasing live styles changed host controls, fills or ad preferences");
+        [app.hostMini removeFromSuperview];
+        [app.homeBar removeFromSuperview];
+        [app.hostPlayer removeFromSuperview];
+        app.hostMini=nil;
+        app.floatingMini=nil;
+        app.hostPlayer=nil;
+        app.songContent=nil;
+        app.window.rootViewController=[UIViewController new];
+        app.window.rootViewController.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
+        [app.window makeKeyAndVisible];
+        for (NSString *identifier in NMVisualFeatureBits()) Set(identifier,[app.trialSettings[identifier] boolValue]);
     }];
     [self add:@"only one visible home bar is eligible without general sampling" delay:0.3 check:^(NMVisualTestApp *app) {
         UIView *root=app.window.rootViewController.view;

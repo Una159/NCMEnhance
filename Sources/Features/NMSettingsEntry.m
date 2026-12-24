@@ -1,5 +1,6 @@
 #import "NMSettingsEntry.h"
 #import "NMInterfaceHierarchyObserver.h"
+#import "NMInterfaceVisualAdapter.h"
 #import "NMSettingsHostAdapter.h"
 #import "NMNativeSettingsBridge.h"
 #import "../Settings/NMEnhanceSettingsController.h"
@@ -51,6 +52,7 @@ void NMSettingsEntryOpen(UIViewController *host) {
         // A gesture inside any plugin page must not open another plugin sheet.
         if ([navigation.viewControllers.firstObject isKindOfClass:NMEnhanceSettingsController.class]) return;
     }
+    NMInterfaceVisualAdapterHostAppeared(host);
     NMHostLifecycleRecord(host, @"openEnhanceSettings");
     NMEnhanceSettingsController *controller =
         [[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
