@@ -167,9 +167,17 @@ NSDictionary *NMHostContainerReport(NSDictionary *records) {
         if (![byRole[role] isEqual:@"ready"] && ![byRole[role] isEqual:@"ambiguous"] &&
             (![status isEqual:@"owner"] || !byRole[role])) byRole[role]=status;
         CGRect frame=[view convertRect:view.bounds toView:view.window];
+        // Preserve rejection evidence: an off-screen media view must not be
+        // force-mounted merely because its class name matches.
+        CGRect windowBounds=view.window.bounds;
+        CGRect intersection=CGRectIntersection(frame,windowBounds);
+        CGFloat visibleHeight=CGRectIsEmpty(intersection) ? 0 :
+            CGRectGetHeight(intersection)/MAX(1,CGRectGetHeight(frame));
+        CGFloat bottomGap=CGRectGetMaxY(windowBounds)-CGRectGetMaxY(frame);
         if (details.count<16) [details addObject:[NSString stringWithFormat:
-            @"%@ %@ frame=%.0f,%.0f %.0fx%.0f status=%@",role,name,
-            frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,status]];
+            @"%@ %@ frame=%.0f,%.0f %.0fx%.0f status=%@ bottomGap=%.0f visibleHeight=%.2f window=%.0fx%.0f",
+            role,name,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,
+            status,bottomGap,visibleHeight,CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds)]];
     }
     return @{@"checks":[details sortedArrayUsingSelector:@selector(compare:)],@"byRole":[byRole copy]};
 }
