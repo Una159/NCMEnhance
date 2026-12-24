@@ -134,7 +134,8 @@ static void NMRemoveSharedFile(NSURL *url) {
     search.searchBar.placeholder=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
     search.searchBar.accessibilityLabel=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
     self.settingsSearchController=search;
-    self.navigationItem.searchController=search;
+    // Search belongs to the root only; secondary pages retain native back navigation.
+    if (!self.categoryPage) self.navigationItem.searchController=search;
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
     self.definesPresentationContext=YES;
     [self applyAdaptiveAppearance];
@@ -209,7 +210,10 @@ static void NMRemoveSharedFile(NSURL *url) {
     UIBarButtonItem *testButton=[[UIBarButtonItem alloc] initWithTitle:@"单项测试"
         style:UIBarButtonItemStylePlain target:nil action:nil];
     testButton.menu=[UIMenu menuWithTitle:@"单项测试" children:@[actions]];
-    self.navigationItem.rightBarButtonItem=testButton;
+    // Keep single-feature testing available in the diagnostics category instead
+    // of placing a toolbar action in the minimal root navigation bar.
+    (void)testButton;
+    self.navigationItem.rightBarButtonItem=nil;
     // The navigation bar already identifies the plugin. A second fixed
     // header wasted space and clipped the title at accessibility sizes.
 }
@@ -297,7 +301,9 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (void)applyAdaptiveAppearance {
     self.adaptiveAppearance=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,NO);
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.tableView.separatorInset=UIEdgeInsetsMake(0,self.adaptiveAppearance ? 22 : 16,0,0);
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+    self.tableView.sectionHeaderTopPadding=0;
+    self.tableView.separatorInset=UIEdgeInsetsZero;
     self.tableView.estimatedRowHeight=68.0;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
 }
@@ -429,6 +435,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
     cell.imageView.image=nil;
     cell.imageView.tintColor=UIColor.systemBlueColor;
+    cell.separatorInset=UIEdgeInsetsZero;
     cell.accessoryType=UITableViewCellAccessoryNone;
     cell.selectionStyle=UITableViewCellSelectionStyleDefault;
     return cell;
@@ -440,7 +447,9 @@ static void NMRemoveSharedFile(NSURL *url) {
         NMSettingsHomeItem *home=NMSettingsHomeItemAt(indexPath.section,indexPath.row);
         cell.textLabel.text=home.title;
         [self updateHomeCell:cell item:home];
-        cell.imageView.image=[UIImage systemImageNamed:home.symbol];
+        // Root navigation is intentionally text-only; diagnostics stay in their own page.
+        cell.detailTextLabel.text=nil;
+        cell.imageView.image=nil;
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         return cell;
     }
@@ -463,12 +472,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         cell.detailTextLabel.text=item.detail;
         cell.accessoryView=nil;
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
-        if (item.kind==NMSettingsItemKindVisualPreview)
-            cell.imageView.image=[UIImage systemImageNamed:@"timer"];
-        else if (item.kind==NMSettingsItemKindHomeBarStyle)
-            cell.imageView.image=[UIImage systemImageNamed:@"slider.horizontal.3"];
-        else if (item.kind==NMSettingsItemKindInterfaceVerification)
-            cell.imageView.image=[UIImage systemImageNamed:@"checkmark.shield"];
+        cell.imageView.image=nil;
     }
     return cell;
 }
@@ -733,7 +737,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         if (![toggle.accessibilityIdentifier isEqual:item.feature.identifier]) continue;
         changed|=[self refreshFeature:item.feature inCell:cell toggle:toggle];
     }
-    if (changed) [self scheduleRowMeasurement];
+    if (changed && !home) [self scheduleRowMeasurement];
 }
 
 // Updating a subtitle in place does not invalidate UITableView's cached
