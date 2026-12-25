@@ -994,9 +994,16 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"open interface from the real table delegate" delay:0.4 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         VerifyRows(home,3);
-        Check(!home.tableView.tableHeaderView,@"Duplicate plugin title header");
+        Check(!home.tableView.tableHeaderView && !home.title.length,@"Duplicate plugin title header");
+        Check(home.tableView.numberOfSections==4 &&
+              [home.tableView numberOfRowsInSection:0]==2 && [home.tableView numberOfRowsInSection:1]==3 &&
+              [home.tableView numberOfRowsInSection:2]==2 && [home.tableView numberOfRowsInSection:3]==1,
+              @"Home categories no longer form three purposeful groups plus about");
+        if (@available(iOS 16.0,*))
+            Check(home.navigationItem.preferredSearchBarPlacement==UINavigationItemSearchBarPlacementStacked,
+                  @"Home search should prefer the top navigation stack");
         Capture(app.window,@"home-light.png");
-        NSIndexPath *path=[NSIndexPath indexPathForRow:2 inSection:0];
+        NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:1];
         Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"液态玻璃"],@"Missing interface category");
         [home.tableView.delegate tableView:home.tableView didSelectRowAtIndexPath:path];
     }];
@@ -1135,7 +1142,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"open grouped diagnostics and its original verification route" delay:0.3 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
-        Select(home,0,5);
+        Select(home,2,0);
     }];
     [self add:@"diagnostic actions remain reachable" delay:0.85 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
@@ -1155,7 +1162,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app.navigation popToRootViewControllerAnimated:NO];
     }];
     [self add:@"open interface again for large text" delay:0.25 check:^(NMVisualTestApp *app) {
-        Select((id)app.navigation.topViewController,0,2);
+        Select((id)app.navigation.topViewController,1,0);
     }];
     [self add:@"increase text size for plugin page only" delay:0.75 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
@@ -1239,7 +1246,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         search.searchBar.text=@"";
         [search.searchResultsUpdater updateSearchResultsForSearchController:search];
         VerifyRows(home,3);
-        Check(app.navigation.viewControllers.count==1 && home.tableView.numberOfSections==2 &&
+        Check(app.navigation.viewControllers.count==1 && home.tableView.numberOfSections==4 &&
               [app.beforePreview isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
               @"Stale results or mutation after returning home");
     }];
@@ -2181,7 +2188,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app.navigation popToRootViewControllerAnimated:NO];
     }];
     [self add:@"navigate to optional home glass" delay:0.3 check:^(NMVisualTestApp *app) {
-        Select((id)app.navigation.topViewController,0,2);
+        Select((id)app.navigation.topViewController,1,0);
     }];
     [self add:@"request home glass through the real switch" delay:0.7 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
@@ -2394,7 +2401,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app expectController:NMEnhanceSettingsController.class depth:1 search:NO];
     }];
     [self add:@"open interface for the home bar editor" delay:0.2 check:^(NMVisualTestApp *app) {
-        Select((id)app.navigation.topViewController,0,2);
+        Select((id)app.navigation.topViewController,1,0);
         [app expectController:NMEnhanceSettingsController.class depth:2 search:NO];
     }];
     [self add:@"open bar appearance without granting a component" delay:0.1 check:^(NMVisualTestApp *app) {
@@ -2408,6 +2415,13 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check([page isKindOfClass:NMHomeBarStyleViewController.class] &&
               page.tableView.numberOfSections==3 && !page.navigationItem.rightBarButtonItem.enabled,
               @"Unexpected editor or dirty initial state");
+        NMHomeBarStyle savedBeforePreset=NMHomeBarSavedStyle();
+        UISegmentedControl *presets=(id)NamedChild(page.view,@"NCMEnhance.style.preset");
+        Check(presets.numberOfSegments==4,@"Missing visual presets");
+        presets.selectedSegmentIndex=3;
+        [presets sendActionsForControlEvents:UIControlEventValueChanged];
+        Check(page.navigationItem.rightBarButtonItem.enabled &&
+              NMHomeBarStyleEqual(savedBeforePreset,NMHomeBarSavedStyle()),@"Preset must be a draft, not a preference write");
         ChangeStyle(page,FixtureStyle());
         UIView *sample=NamedChild(page.view,@"NCMEnhance.style.sample");
         UIVisualEffectView *material=(id)NamedChild(sample,@"NCMEnhance.style.material");

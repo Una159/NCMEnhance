@@ -10,6 +10,7 @@
 @interface NMProjectStatusViewController ()
 @property(nonatomic,copy) NSArray<NSArray<NSDictionary *> *> *rows;
 @property(nonatomic,copy) NSArray<NSString *> *titles;
+@property(nonatomic,assign) BOOL engineeringMode;
 - (void)checkForRelease:(BOOL)force;
 - (void)refreshReleaseRow;
 @end
@@ -23,23 +24,26 @@ static NSString *const NMReleasePage=@"https://github.com/Una159/NCMEnhance/rele
 @implementation NMProjectStatusViewController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title=@"关于 NCMEnhance";
+    self.title=self.engineeringMode ? @"工程状态" : @"关于";
+    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+    self.tableView.sectionHeaderTopPadding=8;
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight=54;
+    if (self.engineeringMode) { [self loadEngineeringStatus]; return; }
     self.titles=@[@"插件信息",@"开源项目"];
     self.rows=@[
-        @[@{@"t":@"NCMEnhance",@"d":@"网易云音乐体验增强"},
+        @[@{@"t":@"插件版本",@"d":[NSString stringWithFormat:@"%@ · 构建 %@",NMReleaseCurrentVersion,NM_BUILD_NUMBER]},
           @{@"t":@"宿主版本",@"d":[NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] description]?:@"未知"},
-          @{@"t":@"项目维护",@"d":@"Una159"}],
+          @{@"t":@"项目维护",@"d":@"Una159"},
+          @{@"t":@"工程状态",@"engineering":@YES}],
         @[@{@"t":@"源码",@"d":@"Una159/NCMEnhance",@"url":@"https://github.com/Una159/NCMEnhance"},
           @{@"t":@"检查更新",@"d":@"点击检查发行版",@"update":@YES},
-          @{@"t":@"发行版",@"d":@"GitHub Releases",@"url":NMReleasePage},
+          @{@"t":@"发行版",@"url":NMReleasePage},
           @{@"t":@"许可证",@"d":@"MIT",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/LICENSE"},
-          @{@"t":@"工程架构",@"d":@"Architecture",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/ARCHITECTURE.md"},
-          @{@"t":@"贡献者",@"d":@"GitHub Contributors",@"url":@"https://github.com/Una159/NCMEnhance/graphs/contributors"}]
+          @{@"t":@"工程架构",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/ARCHITECTURE.md"},
+          @{@"t":@"贡献者",@"url":@"https://github.com/Una159/NCMEnhance/graphs/contributors"}]
     ];
-    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.tableView.rowHeight=UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight=64;
-    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"工程状态" style:UIBarButtonItemStylePlain target:self action:@selector(loadEngineeringStatus)];
     [self checkForRelease:NO];
 }
 - (void)refreshReleaseRow {
@@ -148,16 +152,32 @@ static NSString *const NMReleasePage=@"https://github.com/Una159/NCMEnhance/rele
     NSDictionary *row=self.rows[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row];
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"NMAboutCell"];
     if(!cell)cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"NMAboutCell"];
+    cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+    cell.preservesSuperviewLayoutMargins=NO;
+    cell.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,17,0,17);
+    cell.contentView.directionalLayoutMargins=cell.directionalLayoutMargins;
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;
+    cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
+    cell.textLabel.numberOfLines=0;
     cell.accessoryType=UITableViewCellAccessoryNone;
     cell.selectionStyle=UITableViewCellSelectionStyleDefault;
     cell.textLabel.text=row[@"t"]; cell.detailTextLabel.text=row[@"d"]; cell.detailTextLabel.numberOfLines=0;
     cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
-    if(row[@"url"] || [row[@"update"] boolValue])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; else cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    if(row[@"url"] || [row[@"update"] boolValue] || [row[@"engineering"] boolValue])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; else cell.selectionStyle=UITableViewCellSelectionStyleNone;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSDictionary *row=self.rows[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row];
+    if ([row[@"engineering"] boolValue]) {
+        if (self.navigationController.topViewController!=self || self.navigationController.transitionCoordinator) return;
+        NMProjectStatusViewController *page=[[NMProjectStatusViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        page.engineeringMode=YES;
+        [self.navigationController pushViewController:page animated:YES];
+        return;
+    }
     if ([row[@"update"] boolValue]) { [self checkForRelease:YES]; return; }
     NSString *raw=row[@"url"]; if(!raw.length)return;
     NSURL *url=[NSURL URLWithString:raw]; if(url && [UIApplication.sharedApplication canOpenURL:url])[UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];

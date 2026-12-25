@@ -42,18 +42,21 @@ int main(void) {
     @autoreleasepool {
         NSArray *sections=NMSettingsHomeSections();
         Check(sections.count==NMSettingsHomeSectionTitles().count,@"section titles");
-        Check([sections[0] count]==7 && [sections[1] count]==1,@"seven categories and one about row");
+        Check(sections.count==4 && [sections[0] count]==2 && [sections[1] count]==3 &&
+              [sections[2] count]==2 && [sections[3] count]==1,@"three purposeful groups plus about");
         NSArray *actions=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup),
             @(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),
             @(NMSettingsHomeActionPersonalization),@(NMSettingsHomeActionDiagnostics),
-            @(NMSettingsHomeActionConfiguration)];
-        for (NSUInteger i=0;i<actions.count;i++) {
-            NMSettingsHomeItem *item=NMSettingsHomeItemAt(0,i);
-            Check(item.action==[actions[i] integerValue] &&
-                  [item.title isEqual:NMSettingsPanelTitle(item.action)] &&
-                  !item.symbol.length && !item.detail.length,@"text-only home destination");
-        }
-        Check(NMSettingsHomeItemAt(1,0).action==NMSettingsHomeActionAbout,@"about only at bottom");
+            @(NMSettingsHomeActionConfiguration),@(NMSettingsHomeActionAbout)];
+        NSUInteger position=0;
+        for (NSUInteger section=0;section<sections.count;section++)
+            for (NSUInteger row=0;row<[sections[section] count];row++) {
+                NMSettingsHomeItem *item=NMSettingsHomeItemAt(section,row);
+                Check(item.action==[actions[position++] integerValue] &&
+                      [item.title isEqual:NMSettingsPanelTitle(item.action)] &&
+                      !item.symbol.length && !item.detail.length,@"text-only home destination");
+            }
+        Check(position==actions.count && NMSettingsHomeItemAt(3,0).action==NMSettingsHomeActionAbout,@"about only at bottom");
         Check(!NMSettingsHomeItemAt(-1,0) && !NMSettingsHomeItemAt(99,0) && !NMSettingsHomeItemAt(0,99),@"bounds");
         CheckPageMetrics();
         NSLog(@"Settings home tests passed");

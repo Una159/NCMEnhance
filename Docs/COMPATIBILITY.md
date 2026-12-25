@@ -95,3 +95,11 @@ visible RN scroll container, and preserves the host's initial top and bottom
 insets when it inserts its own row. Legacy settings remain class-bound. This
 implementation is independent of the third-party reference; actual placement on
 the user's host remains a device acceptance requirement.
+
+The Pro root uses stacked navigation search, three text-only functional groups
+and a final about row. The about page shares the grouped system appearance and
+navigates to engineering details rather than replacing its own contents. The
+bottom-bar editor offers scoped draft presets for default, compatible clear,
+native clear and the tab-only floating layout. Presets update the local sample;
+only the existing Save action persists the parameters. Neither a preset nor its
+preview changes host appearance until the corresponding feature is enabled.

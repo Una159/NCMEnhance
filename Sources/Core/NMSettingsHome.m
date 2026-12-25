@@ -17,22 +17,26 @@ static NMSettingsHomeItem *NMHomeItem(NSString *title,NSString *symbol,NSString 
     return item;
 }
 NSArray<NSString *> *NMSettingsHomeSectionTitles(void) {
-    return @[@"",@""];
+    return @[@"",@"",@"",@""];
 }
 NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void) {
     static NSArray *sections; static dispatch_once_t once;
     dispatch_once(&once,^{
-        NSArray *actions=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup),
-            @(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),
-            @(NMSettingsHomeActionPersonalization),@(NMSettingsHomeActionDiagnostics),
-            @(NMSettingsHomeActionConfiguration)];
-        NSMutableArray *rows=[NSMutableArray array];
-        for (NSNumber *value in actions) {
-            NMSettingsHomeAction action=value.integerValue;
-            [rows addObject:NMHomeItem(NMSettingsPanelTitle(action),@"",@"",action)];
+        NSArray *groups=@[
+            @[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup)],
+            @[@(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),@(NMSettingsHomeActionPersonalization)],
+            @[@(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration)],
+            @[@(NMSettingsHomeActionAbout)]];
+        NSMutableArray *result=[NSMutableArray array];
+        for (NSArray *actions in groups) {
+            NSMutableArray *rows=[NSMutableArray array];
+            for (NSNumber *value in actions) {
+                NMSettingsHomeAction action=value.integerValue;
+                [rows addObject:NMHomeItem(NMSettingsPanelTitle(action),@"",@"",action)];
+            }
+            [result addObject:[rows copy]];
         }
-        sections=@[[rows copy],@[NMHomeItem(NMSettingsPanelTitle(NMSettingsHomeActionAbout),
-                                            @"",@"",NMSettingsHomeActionAbout)]];
+        sections=[result copy];
     });
     return sections;
 }

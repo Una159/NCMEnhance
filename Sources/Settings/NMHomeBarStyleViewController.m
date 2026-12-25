@@ -205,6 +205,7 @@
 @property(nonatomic,strong) UITableViewCell *previewCell;
 @property(nonatomic,strong) UISegmentedControl *surface;
 @property(nonatomic,strong) UISegmentedControl *materials;
+@property(nonatomic,strong) UISegmentedControl *presets;
 @property(nonatomic,strong) UISegmentedControl *renderers;
 @property(nonatomic,copy) NSArray<NMHomeBarAdjustmentCell *> *sliders;
 @end
@@ -216,6 +217,8 @@
     NMInterfaceHierarchyMarkSettingsRoot(self.view);
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"保存"
         style:UIBarButtonItemStyleDone target:self action:@selector(saveStyle)];
+    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
     self.tableView.estimatedRowHeight=84;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.original=NMHomeBarSavedStyle();
@@ -231,6 +234,10 @@
     self.surface.accessibilityIdentifier=@"NCMEnhance.style.surface";
     self.surface.accessibilityLabel=@"调整对象";
     [self.surface addTarget:self action:@selector(surfaceChanged:) forControlEvents:UIControlEventValueChanged];
+    self.presets=[[UISegmentedControl alloc] initWithItems:@[@"默认",@"轻透",@"通透",@"悬浮"]];
+    self.presets.accessibilityIdentifier=@"NCMEnhance.style.preset";
+    self.presets.accessibilityLabel=@"材质与布局预设（保存前仅预览）";
+    [self.presets addTarget:self action:@selector(presetChanged:) forControlEvents:UIControlEventValueChanged];
     self.materials=[[UISegmentedControl alloc] initWithItems:@[@"标准",@"通透",@"模糊"]];
     self.materials.accessibilityIdentifier=@"NCMEnhance.style.mode";
     self.materials.accessibilityLabel=@"底栏材质";
@@ -244,7 +251,7 @@
     self.renderers.accessibilityIdentifier=@"NCMEnhance.style.renderer";
     self.renderers.accessibilityLabel=rendererTitle.text;
     [self.renderers addTarget:self action:@selector(rendererChanged:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[self.sample,self.surface,self.materials,
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[self.sample,self.surface,self.presets,self.materials,
                                                                        rendererTitle,self.renderers]];
     stack.axis=UILayoutConstraintAxisVertical;
     stack.spacing=10;
@@ -310,9 +317,36 @@
     self.draft=style;
     [self displayDraft];
 }
+- (NMHomeBarStyle)styleForPreset:(NSInteger)preset from:(NMHomeBarStyle)draft playbar:(BOOL)mini {
+    NMHomeBarStyle style=NMResetBarSurfaceStyle(draft,mini);
+    if (preset==0) return style;
+    NMBarMaterialMode mode=preset==1 || preset==2 ? NMBarMaterialClear : NMBarMaterialStandard;
+    NMBarRenderer renderer=preset==1 ? NMBarRendererCompatible : preset==2 ? NMBarRendererNative : NMBarRendererAutomatic;
+    if (mini) {
+        style.playbarMode=mode; style.playbarRenderer=renderer;
+    } else {
+        style.mode=mode; style.renderer=renderer;
+        if (preset==3) { style.sideInset=16; style.verticalInset=6; style.roundness=100; }
+    }
+    return style;
+}
+- (void)presetChanged:(UISegmentedControl *)sender {
+    NSInteger preset=sender.selectedSegmentIndex;
+    if (sender!=self.presets || preset<0 || preset>3 || (self.editingPlaybar && preset==3)) return;
+    self.draft=[self styleForPreset:preset from:self.draft playbar:self.editingPlaybar];
+    [self displayDraft];
+}
 - (void)displayDraft {
     NMHomeBarStyle style=self.draft;
     BOOL mini=self.editingPlaybar;
+    [self.presets setEnabled:!mini forSegmentAtIndex:3];
+    NSInteger selected=UISegmentedControlNoSegment;
+    for (NSInteger i=0;i<(mini?3:4);i++) {
+        if (NMBarSurfaceStyleEqual(style,[self styleForPreset:i from:style playbar:mini],mini)) {
+            selected=i; break;
+        }
+    }
+    self.presets.selectedSegmentIndex=selected;
     self.materials.selectedSegmentIndex=mini ? style.playbarMode : style.mode;
     self.renderers.selectedSegmentIndex=mini ? style.playbarRenderer : style.renderer;
     self.materials.accessibilityLabel=mini ? @"播放条材质" : @"底栏材质";

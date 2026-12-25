@@ -1,5 +1,6 @@
 #import "NMEnhanceSettingsController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <objc/message.h>
 #import "../Core/NMConfigurationCodec.h"
 #import "../Core/NMConfigurationPlan.h"
 #import "NMSettingsDataSource.h"
@@ -221,7 +222,16 @@ static void NMRemoveSharedFile(NSURL *url) {
     search.searchBar.accessibilityLabel=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
     self.settingsSearchController=search;
     // Search belongs to the root only; secondary pages retain native back navigation.
-    if (!self.categoryPage) self.navigationItem.searchController=search;
+    if (!self.categoryPage) {
+        self.navigationItem.searchController=search;
+        if (@available(iOS 16.0,*))
+            self.navigationItem.preferredSearchBarPlacement=UINavigationItemSearchBarPlacementStacked;
+        // This public iOS 26 property opts out of bottom-toolbar integration.
+        // Resolve it at runtime so earlier SDK builds retain the stacked search.
+        SEL toolbar=NSSelectorFromString(@"setSearchBarPlacementAllowsToolbarIntegration:");
+        if ([self.navigationItem respondsToSelector:toolbar])
+            ((void(*)(id,SEL,BOOL))objc_msgSend)(self.navigationItem,toolbar,NO);
+    }
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
     self.definesPresentationContext=YES;
     [self applyAdaptiveAppearance];
@@ -482,10 +492,26 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].items.count : ((section>=0 && (NSUInteger)section<NMSettingsHomeSections().count) ? NMSettingsHomeSections()[(NSUInteger)section].count : 0);}
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].title : ((section>=0 && (NSUInteger)section<NMSettingsHomeSectionTitles().count) ? NMSettingsHomeSectionTitles()[(NSUInteger)section] : nil);}
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].footer : nil;}
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    if (self.categoryPage || self.showingGlobalSearch) return UITableViewAutomaticDimension;
+    return section==0 ? 10 : 13;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    if (self.categoryPage || self.showingGlobalSearch) return UITableViewAutomaticDimension;
+    return 0.1;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)path {
+    if (self.categoryPage || self.showingGlobalSearch) return UITableViewAutomaticDimension;
+    UIFont *font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:self.traitCollection];
+    return MAX(51,ceil(font.lineHeight)+22);
+}
 - (void)updateHomeCell:(UITableViewCell *)cell item:(NMSettingsHomeItem *)home {
     // Home is navigation only, including refresh after toggles and searches.
     cell.textLabel.text=home.title;
     cell.detailTextLabel.text=nil;
+    cell.preservesSuperviewLayoutMargins=NO;
+    cell.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,17,0,17);
+    cell.contentView.directionalLayoutMargins=cell.directionalLayoutMargins;
 }
 
 - (UITableViewCell *)settingsCellWithIdentifier:(NSString *)identifier {
