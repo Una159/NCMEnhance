@@ -153,6 +153,7 @@
     if (!self) return nil;
     self.selectionStyle=UITableViewCellSelectionStyleNone;
     self.isAccessibilityElement=NO;
+    self.backgroundColor=UIColor.clearColor;
     UILabel *label=[UILabel new];
     label.text=title;
     label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -218,7 +219,9 @@
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"保存"
         style:UIBarButtonItemStyleDone target:self action:@selector(saveStyle)];
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
+    self.tableView.separatorColor=UIColor.separatorColor;
+    self.tableView.separatorInset=UIEdgeInsetsMake(0,16,0,16);
     self.tableView.estimatedRowHeight=84;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.original=NMHomeBarSavedStyle();
@@ -420,6 +423,7 @@
     if (path.section==0) return self.previewCell;
     if (path.section==1) return self.sliders[path.row];
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.backgroundColor=UIColor.clearColor;
     cell.textLabel.text=self.editingPlaybar ? @"还原播放条默认外观" : @"还原底栏默认外观";
     cell.textLabel.textColor=self.view.tintColor;
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];

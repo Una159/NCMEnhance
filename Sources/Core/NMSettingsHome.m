@@ -17,7 +17,7 @@ static NMSettingsHomeItem *NMHomeItem(NSString *title,NSString *symbol,NSString 
     return item;
 }
 NSArray<NSString *> *NMSettingsHomeSectionTitles(void) {
-    return @[@"",@"",@"",@""];
+    return @[@"净化",@"外观与播放",@"工具",@""];
 }
 NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void) {
     static NSArray *sections; static dispatch_once_t once;

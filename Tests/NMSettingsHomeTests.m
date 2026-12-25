@@ -41,7 +41,7 @@ static void CheckPageMetrics(void) {
 int main(void) {
     @autoreleasepool {
         NSArray *sections=NMSettingsHomeSections();
-        Check(sections.count==NMSettingsHomeSectionTitles().count,@"section titles");
+        Check([NMSettingsHomeSectionTitles() isEqual:@[@"净化",@"外观与播放",@"工具",@""]],@"quiet native section headings");
         Check(sections.count==4 && [sections[0] count]==2 && [sections[1] count]==3 &&
               [sections[2] count]==2 && [sections[3] count]==1,@"three purposeful groups plus about");
         NSArray *actions=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup),

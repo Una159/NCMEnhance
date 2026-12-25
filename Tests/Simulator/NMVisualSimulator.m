@@ -1002,6 +1002,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         if (@available(iOS 16.0,*))
             Check(home.navigationItem.preferredSearchBarPlacement==UINavigationItemSearchBarPlacementStacked,
                   @"Home search should prefer the top navigation stack");
+        Check(home.tableView.separatorStyle==UITableViewCellSeparatorStyleSingleLine,@"Flat list needs native separators");
+        UITableViewCell *first=[home.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+        Check(!first.backgroundColor || [first.backgroundColor isEqual:UIColor.clearColor],
+              @"Home row should not recreate a white card");
         Capture(app.window,@"home-light.png");
         NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:1];
         Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"液态玻璃"],@"Missing interface category");

@@ -41,7 +41,9 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title=self.feature.title;
-    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
+    self.tableView.separatorColor=UIColor.separatorColor;
+    self.tableView.separatorInset=UIEdgeInsetsMake(0,16,0,16);
     UIRefreshControl *refresh=[UIRefreshControl new];
     [refresh addTarget:self action:@selector(refreshStatus) forControlEvents:UIControlEventValueChanged];
     self.refreshControl=refresh;
@@ -64,6 +66,7 @@
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.backgroundColor=UIColor.clearColor;
     cell.textLabel.numberOfLines=0;
     cell.detailTextLabel.numberOfLines=0;
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -397,9 +400,10 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (void)applyAdaptiveAppearance {
     self.adaptiveAppearance=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,NO);
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
+    self.tableView.separatorColor=UIColor.separatorColor;
+    self.tableView.separatorInset=UIEdgeInsetsMake(0,16,0,16);
     self.tableView.sectionHeaderTopPadding=0;
-    self.tableView.separatorInset=UIEdgeInsetsZero;
     self.tableView.estimatedRowHeight=68.0;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
 }
@@ -494,7 +498,9 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].footer : nil;}
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
     if (self.categoryPage || self.showingGlobalSearch) return UITableViewAutomaticDimension;
-    return section==0 ? 10 : 13;
+    if (section>=0 && (NSUInteger)section<NMSettingsHomeSectionTitles().count &&
+        [NMSettingsHomeSectionTitles()[(NSUInteger)section] length]) return UITableViewAutomaticDimension;
+    return 13;
 }
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
     if (self.categoryPage || self.showingGlobalSearch) return UITableViewAutomaticDimension;
@@ -528,10 +534,10 @@ static void NMRemoveSharedFile(NSURL *url) {
                                    compatibleWithTraitCollection:self.traitCollection];
     cell.textLabel.textColor=UIColor.labelColor;
     cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
-    cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+    cell.backgroundColor=UIColor.clearColor;
     cell.imageView.image=nil;
     cell.imageView.tintColor=UIColor.systemBlueColor;
-    cell.separatorInset=UIEdgeInsetsZero;
+    cell.separatorInset=UIEdgeInsetsMake(0,16,0,16);
     cell.accessoryType=UITableViewCellAccessoryNone;
     cell.selectionStyle=UITableViewCellSelectionStyleDefault;
     return cell;
