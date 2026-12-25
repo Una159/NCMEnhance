@@ -103,6 +103,10 @@ static NSUInteger Generation(void) {
 @implementation NMTestCommentInputView @end
 @interface NMTestCardView : UIView @end
 @implementation NMTestCardView @end
+@interface NMTestSemanticButton : UIView @end
+@implementation NMTestSemanticButton @end
+@interface NMLoadingCell : UITableViewCell @end
+@implementation NMLoadingCell @end
 @interface NMOtherTabBar : NMFixtureSurface @end
 @implementation NMOtherTabBar @end
 @interface NMReviewTabBar : NMFixtureSurface @end
@@ -2417,6 +2421,49 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Strong disable must restore colors and retain cumulative evidence");
         NSDictionary *lastHost=state[@"lastHostPass"];
         Check([lastHost[@"mounted"][@"tab"] unsignedIntegerValue]>0,@"Host mount evidence lost after shutdown");
+        UIButton *action=[UIButton buttonWithType:UIButtonTypeSystem];
+        action.frame=CGRectMake(20,100,84,44);
+        [action setTitle:@"播放" forState:UIControlStateNormal];
+        [action addTarget:app action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+        UIButton *sensitive=[UIButton buttonWithType:UIButtonTypeSystem];
+        sensitive.frame=CGRectMake(120,100,80,44);
+        [sensitive setTitle:@"开通会员" forState:UIControlStateNormal];
+        [sensitive addTarget:app action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+        UIButton *passive=[UIButton buttonWithType:UIButtonTypeSystem];
+        passive.frame=CGRectMake(220,100,66,44);
+        [root addSubview:action]; [root addSubview:sensitive]; [root addSubview:passive];
+        UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(220,340,100,44)];
+        [root addSubview:slider];
+        NMTestSemanticButton *semantic=[[NMTestSemanticButton alloc] initWithFrame:CGRectMake(20,340,106,44)];
+        semantic.isAccessibilityElement=YES; semantic.accessibilityTraits=UIAccessibilityTraitButton;
+        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:app action:@selector(tapped)];
+        [semantic addGestureRecognizer:tap]; [root addSubview:semantic];
+        NMLoadingCell *loading=[[NMLoadingCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        loading.frame=CGRectMake(10,400,200,48); [root addSubview:loading];
+        Check(!NMFeatureIsEnabled(NMFeatureWithIdentifier(NMStrongGlassID(@"buttons"))),@"New control effect must default off");
+        Set(NMStrongGlassID(@"buttons"),YES); Set(NMStrongGlassID(@"lists"),YES);
+        NMStrongGlassReconcileWindow(app.window);
+        UIVisualEffectView *glass=Material(action);
+        Check(glass && Material(semantic) && !Material(sensitive) && !Material(passive) && !Material(loading) && !Material(slider),
+              @"Automatic recognition styled a nonaction, protected button or loading row, or missed safe controls");
+        Check(!glass.userInteractionEnabled && glass.accessibilityElementsHidden &&
+              [action hitTest:CGPointMake(4,4) withEvent:nil]==action && tap.view==semantic,
+              @"Automatic material swallowed a native hit target or changed RN gesture ownership");
+        NSUInteger taps=app.taps;
+        [action sendActionsForControlEvents:UIControlEventTouchDown];
+        [action sendActionsForControlEvents:UIControlEventTouchUpInside];
+        Check(app.taps==taps+1,@"Host primary action changed by press feedback");
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(action)==glass,@"Repeated reconciliation replaced button material");
+        NSDictionary *buttons=NMStrongGlassSnapshot()[@"lastHostPass"][@"buttons"];
+        Check([buttons[@"eligible"] unsignedIntegerValue]>=2 &&
+              [buttons[@"notApplied"] unsignedIntegerValue]>=3 && [buttons[@"otherControl"] unsignedIntegerValue]>=1,@"Button evidence missing");
+        Set(NMStrongGlassID(@"buttons"),NO); Set(NMStrongGlassID(@"lists"),NO);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(!Material(action) && !Material(semantic) && tap.view==semantic &&
+              action.allTargets.count==1,@"Disabling glass did not restore native targets or RN gesture");
+        [action sendActionsForControlEvents:UIControlEventTouchUpInside];
+        Check(app.taps==taps+2,@"Original host action lost during restoration");
         Check(NMHomeBarSaveStyle(previousStyle,compatible),@"Restore renderer settings");
         NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",NO,@"restore fixture refusal");
         app.window.rootViewController=previous;

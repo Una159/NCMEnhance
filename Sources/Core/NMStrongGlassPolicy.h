@@ -16,6 +16,7 @@ static inline NSArray<NSArray<NSString *> *> *NMStrongGlassDescriptors(void) {
         @[@"menus",@"菜单面板液态化",@"处理可识别的普通菜单及工具面板，排除系统提示。"],
         @[@"cards",@"卡片液态化",@"适配可见的卡片容器，保留图片、文字和原始点击。"],
         @[@"lists",@"列表液态化",@"仅处理当前可见的少量列表行，滚动时不扫描。"],
+        @[@"buttons",@"功能键液态化",@"自动识别高置信度原生及 React Native 按钮；保留宿主点击和按压，未知或敏感控件仅观察。"],
         @[@"settings",@"设置界面液态化",@"适配插件及宿主实际设置页的导航、入口和可见设置行。"]
     ]; });
     return descriptors;

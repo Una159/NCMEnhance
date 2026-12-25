@@ -10,6 +10,7 @@
 static const NSUInteger NMStrongNodeBudget=360;
 static const NSUInteger NMStrongMaterialBudget=12;
 static const NSUInteger NMStrongRowBudget=5;
+static const NSUInteger NMStrongButtonBudget=6;
 static const NSTimeInterval NMStrongInterval=0.75;
 
 @interface NMStrongCandidate : NSObject
@@ -32,8 +33,26 @@ static const NSTimeInterval NMStrongInterval=0.75;
 @property(nonatomic,assign) NMBarMaterialMode mode;
 @property(nonatomic,assign) NMBarRenderer renderer;
 @property(nonatomic,copy) NSString *materialReason;
+- (void)buttonPressed:(UIControl *)sender;
+- (void)buttonReleased:(UIControl *)sender;
 @end
-@implementation NMStrongMount @end
+@implementation NMStrongMount
+- (void)setButtonPressed:(BOOL)pressed {
+    if (![self.role isEqual:@"buttons"] || !self.material.superview) return;
+    // Only the inert material changes. The control, hit target, labels,
+    // original targets and the host's highlighted state remain unmodified.
+    void (^change)(void)=^{
+        self.material.transform=pressed ? CGAffineTransformMakeScale(.96,.96) : CGAffineTransformIdentity;
+        self.material.alpha=pressed ? .82 : 1;
+    };
+    if (UIAccessibilityIsReduceMotionEnabled()) change();
+    else [UIView animateWithDuration:pressed ? .10 : .18 delay:0
+             options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction
+             animations:change completion:nil];
+}
+- (void)buttonPressed:(UIControl *)sender { if (sender==self.view) [self setButtonPressed:YES]; }
+- (void)buttonReleased:(UIControl *)sender { if (sender==self.view) [self setButtonPressed:NO]; }
+@end
 
 static NSMapTable<UIView *,NMStrongMount *> *mounts;
 static NSHashTable<UIView *> *conflicts;
@@ -183,7 +202,72 @@ static BOOL NMStrongRejected(NSSet<NSString *> *refused, UIView *view) {
 
 // Cheap type/name gate: do not convert geometry or walk responder chains
 // for the thousands of labels, images and unrelated layout containers.
+// An accessibility hint alone is not permission to style an arbitrary
+// wrapper. A visible native button must have an actual primary/touch action;
+// an RN view needs button semantics AND an enabled tap recognizer.
+static NSString *NMStrongButtonKind(UIView *view) {
+    if ([view isKindOfClass:UIButton.class]) return @"native";
+    NSString *name=NMStrongName(view);
+    if (view.isAccessibilityElement && (view.accessibilityTraits & UIAccessibilityTraitButton)) {
+        if ([name hasPrefix:@"RCT"] || [name hasPrefix:@"RN"] || [name hasPrefix:@"NM"]) return @"semantic";
+        return @"otherAccessible";
+    }
+    if ([view isKindOfClass:UIControl.class]) return @"otherControl";
+    return nil;
+}
+
+static BOOL NMStrongButtonSafe(UIView *view, CGRect rect, NSString *kind) {
+    CGFloat windowWidth=view.window.bounds.size.width;
+    if ((![kind isEqual:@"native"] && ![kind isEqual:@"semantic"]) ||
+        !view.userInteractionEnabled || view.layer.mask ||
+        rect.size.width<28 || rect.size.width>MIN(240,windowWidth*.62) ||
+        rect.size.height<28 || rect.size.height>84) return NO;
+    // These strings stay in process and are never exported or cached.
+    NSArray *sensitive=@[@"vip",@"member",@"purchase",@"pay",@"subscribe",@"login",@"sign in",
+        @"verify",@"permission",@"delete",@"logout",@"会员",@"购买",@"订阅",@"开通",@"续费",
+        @"支付",@"充值",@"登录",@"验证",@"授权",@"删除",@"注销",@"退出登录",@"免费听",@"领金币"];
+    for (UIView *node=view; node && node!=view.window; node=node.superview) {
+        if (NMStrongContains(NMStrongName(node),sensitive) ||
+            NMStrongContains(node.accessibilityLabel ?: @"",sensitive)) return NO;
+        if ([node isKindOfClass:UITextField.class] || [node isKindOfClass:UITextView.class] ||
+            [node isKindOfClass:UISwitch.class] || [node isKindOfClass:UISlider.class] ||
+            [node isKindOfClass:UISegmentedControl.class]) return NO;
+    }
+    if ([view isKindOfClass:UIButton.class]) {
+        UIButton *button=(id)view;
+        if (!button.enabled || !(button.allControlEvents & (UIControlEventTouchUpInside|UIControlEventPrimaryActionTriggered)) ||
+            NMStrongContains(button.currentTitle ?: @"",sensitive) || button.currentBackgroundImage) return NO;
+        // Ignore our own visual target when re-evaluating a previously
+        // mounted button whose real actions may have been removed.
+        NMStrongMount *own=[mounts objectForKey:button];
+        if (own) {
+            BOOL hostAction=NO;
+            for (id target in button.allTargets) if (target!=own) { hostAction=YES; break; }
+            if (!hostAction) return NO;
+        }
+        // Native configuration backgrounds can hide an inserted material.
+        // Do not overwrite them; leave such buttons for future adaptation.
+        if (@available(iOS 15.0,*)) {
+            UIButtonConfiguration *configuration=button.configuration;
+            if (configuration && (configuration.background.image ||
+                (configuration.background.backgroundColor &&
+                 CGColorGetAlpha(configuration.background.backgroundColor.CGColor)>.15))) return NO;
+        }
+        return YES;
+    }
+    if (view.accessibilityTraits & UIAccessibilityTraitNotEnabled) return NO;
+    for (UIGestureRecognizer *gesture in view.gestureRecognizers)
+        if ([gesture isKindOfClass:UITapGestureRecognizer.class] && gesture.enabled) return YES;
+    return NO;
+}
+
+static BOOL NMStrongPlaceholder(NSString *name) {
+    return NMStrongContains(name,@[@"loading",@"skeleton",@"placeholder",@"spinner",@"shimmer",
+                                   @"progresscell",@"emptycell",@"errorcell"]);
+}
+
 static BOOL NMStrongPotential(UIView *view, NSString *name) {
+    if (NMStrongPlaceholder(name)) return NO;
     if ([view isKindOfClass:UITableViewCell.class] || [view isKindOfClass:UICollectionViewCell.class] ||
         [view isKindOfClass:UINavigationBar.class] || [view isKindOfClass:UISearchTextField.class] ||
         [view isKindOfClass:UIToolbar.class] || [view isKindOfClass:UITabBar.class] ||
@@ -209,6 +293,9 @@ static NSString *NMStrongRole(UIView *view, CGRect rect, NSDictionary *requested
             return @"settings";
         }
         return nil;
+    }
+    if (requested[@"buttons"] && NMStrongButtonSafe(view,rect,NMStrongButtonKind(view))) {
+        *rank=50; return @"buttons";
     }
     if (!NMStrongPlainSurface(view) && !row && !navigation && !search && ![view isKindOfClass:UITabBar.class]) return nil;
     BOOL mini=[name isEqual:@"NMTabBarPlayingMediaFloatingView"] || [name isEqual:@"NMTabBarPlayingMediaView"];
@@ -277,6 +364,12 @@ static BOOL NMStrongNear(CGRect a, CGRect b) {
 
 static void NMStrongRestore(UIView *view, NMStrongMount *state) {
     if (!state) return;
+    if ([state.role isEqual:@"buttons"] && [view isKindOfClass:UIControl.class]) {
+        UIControl *control=(id)view;
+        [control removeTarget:state action:@selector(buttonPressed:) forControlEvents:UIControlEventTouchDown|UIControlEventTouchDragEnter];
+        [control removeTarget:state action:@selector(buttonReleased:) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel|UIControlEventTouchDragExit];
+    }
+    [state.material.layer removeAllAnimations];
     [state.material removeFromSuperview];
     if (state.originalFill && [view.backgroundColor isEqual:UIColor.clearColor])
         view.backgroundColor=state.originalFill;
@@ -350,6 +443,9 @@ static CGRect NMStrongFrame(UIView *view, NSString *role, CGFloat *radius, NMBar
     if ([role isEqual:@"playbar"]) *mode=style.playbarMode;
     else if ([role isEqual:@"navigation"] || [role isEqual:@"settings"]) *mode=NMBarMaterialClear;
     *radius=MIN(26,MAX(10,MIN(frame.size.width,frame.size.height)*.5));
+    if ([role isEqual:@"buttons"]) {
+        *radius=MIN(frame.size.width,frame.size.height)*.5;
+    }
     if ([role isEqual:@"lists"] || [role isEqual:@"cards"]) {
         *radius=14;
         if (frame.size.height>36) frame=CGRectInset(frame,4,2);
@@ -399,11 +495,13 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
         // A local rim gives the blur a distinguishable rounded glass edge
         // without replacing any host tint, icon, label or selection lens.
         state.material.layer.borderWidth=1.0/MAX(1,view.window.screen.scale);
-        if (view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
+        BOOL button=[candidate.role isEqual:@"buttons"];
+        if (!button && view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
             state.originalFill=view.backgroundColor;
             view.backgroundColor=UIColor.clearColor;
         }
-        NSUInteger index=NMStrongBackdropIndex(view,state);
+        // Do not clear button backgrounds or alter native highlight fills.
+        NSUInteger index=button ? 0 : NMStrongBackdropIndex(view,state);
         [mounts setObject:state forKey:view];
         [view insertSubview:state.material atIndex:index];
         if (!NMStrongIntact(view,state)) {
@@ -411,6 +509,11 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
             conflictCount++;
             NMVisualRemember(conflicts,view,128);
             return;
+        }
+        if (button && [view isKindOfClass:UIButton.class]) {
+            UIControl *control=(id)view;
+            [control addTarget:state action:@selector(buttonPressed:) forControlEvents:UIControlEventTouchDown|UIControlEventTouchDragEnter];
+            [control addTarget:state action:@selector(buttonReleased:) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel|UIControlEventTouchDragExit];
         }
         NMStrongCount(applied,state.role);
         lastTarget[state.role]=NMStrongName(view);
@@ -423,7 +526,12 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
             state.mode=mode;
             state.reducedTransparency=reduce;
         }
-        if (!NMStrongNear(frame,state.material.frame)) state.material.frame=frame;
+        // While a native button is pressed, assigning frame under a
+        // nonidentity transform is undefined. Update only its bounds/center.
+        if ([candidate.role isEqual:@"buttons"]) {
+            state.material.bounds=(CGRect){CGPointZero,frame.size};
+            state.material.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
+        } else if (!NMStrongNear(frame,state.material.frame)) state.material.frame=frame;
         if (fabs(state.material.layer.cornerRadius-radius)>.1) state.material.layer.cornerRadius=radius;
         state.frame=frame;
     }
@@ -480,17 +588,26 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         NSMutableArray<NMStrongCandidate *> *candidates=[NSMutableArray array];
         NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
         NSMutableDictionary *matched=[NSMutableDictionary dictionary];
+        NSMutableDictionary *buttonEvidence=[NSMutableDictionary dictionary];
         NSUInteger visited=0;
         BOOL limited=NO;
         for (NSUInteger i=0; i<queue.count; i++) {
             UIView *view=queue[i];
             visited++;
             if (view.window!=window || view.hidden || view.alpha<0.05 ||
-                [view isKindOfClass:UIVisualEffectView.class] || NMStrongSensitiveName(NMStrongName(view))) continue;
+                [view isKindOfClass:UIVisualEffectView.class] || NMStrongSensitiveName(NMStrongName(view)) ||
+                NMStrongPlaceholder(NMStrongName(view))) continue;
             CGRect rect;
             NSUInteger rank=0;
-            if (NMStrongPotential(view,NMStrongName(view)) && NMStrongVisibleRect(view,window,&rect)) {
+            NSString *buttonKind=requested[@"buttons"] ? NMStrongButtonKind(view) : nil;
+            if ((buttonKind || NMStrongPotential(view,NMStrongName(view))) && NMStrongVisibleRect(view,window,&rect)) {
                 NSString *role=NMStrongRole(view,rect,requested,&rank);
+                if (buttonKind && !NMInterfaceHierarchyIsSettingsView(view)) {
+                    NMStrongCount(buttonEvidence,buttonKind);
+                    if ([role isEqual:@"buttons"] && !NMStrongRejected(refused,view) && !NMStrongSensitive(view))
+                        NMStrongCount(buttonEvidence,@"eligible");
+                    else NMStrongCount(buttonEvidence,@"notApplied");
+                }
                 if (role && !NMStrongRejected(refused,view) && !NMStrongSensitive(view)) {
                     NMStrongCandidate *candidate=[NMStrongCandidate new];
                     candidate.view=view; candidate.role=role; candidate.rank=rank; candidate.rect=rect;
@@ -520,13 +637,15 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         }];
         NSMutableArray<NMStrongCandidate *> *selected=[NSMutableArray array];
         NSMutableDictionary *selectedRoles=[NSMutableDictionary dictionary];
-        NSUInteger rows=0;
+        NSUInteger rows=0, buttons=0;
         for (NMStrongCandidate *candidate in candidates) {
             if (selected.count>=NMStrongMaterialBudget) break;
             if ([conflicts containsObject:candidate.view]) continue;
             BOOL row=[candidate.view isKindOfClass:UITableViewCell.class] ||
                 [candidate.view isKindOfClass:UICollectionViewCell.class];
             if (row && rows>=NMStrongRowBudget) continue;
+            BOOL button=[candidate.role isEqual:@"buttons"];
+            if (button && buttons>=NMStrongButtonBudget) continue;
             BOOL unique=[@[@"tab",@"playbar",@"navigation",@"search",@"player",@"lyrics",@"comments",@"menus"]
                          containsObject:candidate.role];
             if (unique && selectedRoles[candidate.role]) continue;
@@ -537,7 +656,15 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
                     // Its bottom-only strip is safe if the rectangles do not overlap.
                     BOOL dockPair=([candidate.role isEqual:@"tab"] && [prior.role isEqual:@"playbar"]) ||
                         ([candidate.role isEqual:@"playbar"] && [prior.role isEqual:@"tab"]);
-                    if (!dockPair || !CGRectIsEmpty(CGRectIntersection(candidate.rect,prior.rect))) {
+                    // The main tab/mini-player already owns its material.
+                    // Elsewhere an actionable child may have its own inert
+                    // material when the parent is a toolbar or navigation shell.
+                    NSArray *shellRoles=@[@"navigation",@"player",@"lyrics",@"comments",@"menus"];
+                    BOOL buttonInShell=(button && [candidate.view isDescendantOfView:prior.view] &&
+                        [shellRoles containsObject:prior.role]) ||
+                        ([prior.role isEqual:@"buttons"] && [prior.view isDescendantOfView:candidate.view] &&
+                         [shellRoles containsObject:candidate.role]);
+                    if (!buttonInShell && (!dockPair || !CGRectIsEmpty(CGRectIntersection(candidate.rect,prior.rect)))) {
                         overlap=YES; break;
                     }
                 }
@@ -546,6 +673,7 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
             [selected addObject:candidate];
             NMStrongCount(selectedRoles,candidate.role);
             if (row) rows++;
+            if (button) buttons++;
         }
         NSHashTable *keep=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
         for (NMStrongCandidate *candidate in selected) [keep addObject:candidate.view];
@@ -565,7 +693,8 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         }
         BOOL plugin=NMInterfaceHierarchyIsSettingsView(root);
         lastPass=@{@"matched":[matched copy],@"mounted":[live copy],@"native":[native copy],
-            @"nodes":@(visited),@"limited":@(limited),@"scene":plugin ? @"plugin-settings" : @"host",
+            @"nodes":@(visited),@"limited":@(limited),@"buttons":[buttonEvidence copy],
+            @"scene":plugin ? @"plugin-settings" : @"host",
             @"uptime":@(NSProcessInfo.processInfo.systemUptime)};
         // Opening a diagnostic sheet changes the visible root. Keep the last
         // host observation without alleging that its materials are still live.

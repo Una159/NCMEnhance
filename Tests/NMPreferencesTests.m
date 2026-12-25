@@ -135,7 +135,7 @@ int main(void) {
             NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,
             NMPreferenceHostNavigationDiagnostics,NMPreferencePlaybackSurfaceDiagnostics];
         Check(keys.count==13,@"all thirteen original independent preferences");
-        Check(NMStrongGlassDescriptors().count==10,@"ten separate strong glass preferences");
+        Check(NMStrongGlassDescriptors().count==11,@"eleven separate strong glass preferences");
         for (NSArray<NSString *> *entry in NMStrongGlassDescriptors()) {
             NSString *key=NMStrongGlassPreferenceKey(entry[0]);
             id old=[defaults objectForKey:key];

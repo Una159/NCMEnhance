@@ -304,6 +304,12 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             if ([lastHost count])
                 [text appendFormat:@"- strongGlass lastHost uptime=%@ matched=%@ mounted=%@ native=%@\n",
                     lastHost[@"uptime"],lastHost[@"matched"],lastHost[@"mounted"],lastHost[@"native"]];
+            if ([lastHost[@"buttons"] count])
+                [text appendFormat:@"- automatic buttons native=%@ semantic=%@ otherControls=%@ otherAccessible=%@ eligible=%@ notApplied=%@ mounted=%@\n",
+                    lastHost[@"buttons"][@"native"] ?: @0,lastHost[@"buttons"][@"semantic"] ?: @0,
+                    lastHost[@"buttons"][@"otherControl"] ?: @0,lastHost[@"buttons"][@"otherAccessible"] ?: @0,
+                    lastHost[@"buttons"][@"eligible"] ?: @0,lastHost[@"buttons"][@"notApplied"] ?: @0,
+                    lastHost[@"mounted"][@"buttons"] ?: @0];
             for (NSString *role in [[strong[@"requested"] allKeys] sortedArrayUsingSelector:@selector(compare:)])
                 [text appendFormat:@"- strongGlass %@ matched=%@ mounted=%@ applied=%@ restored=%@ lastClass=%@\n",
                     role,strong[@"lastPass"][@"matched"][role] ?: @0,strong[@"active"][role] ?: @0,
