@@ -331,6 +331,8 @@ def validate_result(result):
         "reset prompt is non-destructive until confirmed",
         "stale observation generation and stale saved decisions rejected",
         "saved component remains revocable after reset and opt out",
+        "rejected restoration sheet offers no direct approval",
+        "unobserved rejected component restores without enabling effects",
         "prepare two independently approved tab classes",
         "offer a component picker for multiple confirmed classes",
         "picker lists only eligible classes plus an explicit group",
@@ -374,6 +376,7 @@ def validate_result(result):
         "honor reclaimed header and schedule a replacement table",
         "preserve native header and both occupied slots",
         "collection inset survives host takeover and late list changes",
+        "present RN settings fixture and settle navigation",
         "RN settings entry preserves nonzero native insets",
         "prepare live host components before opt in",
         "discover already attached media without approving any class",
@@ -414,6 +417,7 @@ EDITOR_ROUTES = {
     "saving appearance is independent of all switches": ("NMEnhanceSettingsController", 2, False),
 }
 SEARCH_ROUTES = {
+    "present RN settings fixture and settle navigation": ("NMRCTPageViewController", 1, False),
     "start real home search": ("NMEnhanceSettingsController", 1, True),
     "select a search result twice with a different pending query": ("NMInterfaceVerificationViewController", 2, False),
 }
