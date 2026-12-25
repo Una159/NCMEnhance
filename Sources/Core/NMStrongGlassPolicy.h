@@ -7,7 +7,7 @@ static inline NSArray<NSArray<NSString *> *> *NMStrongGlassDescriptors(void) {
     static NSArray *descriptors;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ descriptors=@[
-        @[@"strategy",@"全量强兼策略",@"已开启的底栏、播放条和播放页柔化改用强兼材质；其他模块各自独立。"],
+        @[@"strategy",@"全量强兼策略",@"已开启的底栏、播放条和播放页由强兼匹配；底栏与播放条沿用独立渲染选择，其他模块自动选择系统材质。"],
         @[@"navigation",@"导航栏液态化",@"适配当前页面的原生导航栏和可识别的导航容器。"],
         @[@"search",@"搜索栏液态化",@"适配搜索输入框的局部材质，保留文字和输入行为。"],
         @[@"player",@"完整播放页液态化",@"柔化播放器背景及播放控制容器，保留封面、歌词和原始控制。"],

@@ -55,6 +55,8 @@
 @property(nonatomic,assign,readwrite) NMFeatureCategory selectedCategory;
 @property(nonatomic,assign,readwrite) NMSettingsFeatureFilter featureFilter;
 @property(nonatomic,assign) BOOL globalScope;
+@property(nonatomic,assign) BOOL proScope;
+@property(nonatomic,assign) NMSettingsHomeAction panelAction;
 - (instancetype)initWithCategory:(NMFeatureCategory)category global:(BOOL)global;
 @end
 
@@ -181,6 +183,60 @@ static NSString *NMCategorySectionIdentifier(NMFeatureCategory category) {
     return @"other";
 }
 
+static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
+    if (item.kind==NMSettingsItemKindFeature) {
+        NSString *key=item.feature.identifier;
+        if (item.feature.category==NMFeatureCategoryExperience) {
+            if ([key isEqual:@"experience.popup_suppression"] ||
+                [key isEqual:@"experience.ad_surface.push_guide"] ||
+                [key isEqual:@"experience.ad_surface.promotion"]) return NMSettingsHomeActionCleanup;
+            return NMSettingsHomeActionExperience;
+        }
+        if (item.feature.category==NMFeatureCategoryDiagnostics ||
+            [key isEqual:@"interface.runtime_observer"] ||
+            [key isEqual:@"interface.navigation_diagnostics"] ||
+            [key isEqual:@"interface.playback_diagnostics"]) return NMSettingsHomeActionDiagnostics;
+        if ([key isEqual:@"interface.adaptive_settings"] ||
+            [key isEqual:@"interface.verified_visual_adapter"]) return NMSettingsHomeActionPersonalization;
+        if ([key isEqual:@"interface.player_softening"] ||
+            [key isEqual:NMStrongGlassID(@"player")] ||
+            [key isEqual:NMStrongGlassID(@"lyrics")]) return NMSettingsHomeActionPlayback;
+        return NMSettingsHomeActionInterface;
+    }
+    switch (item.kind) {
+        case NMSettingsItemKindExperienceStatistics: return NMSettingsHomeActionExperience;
+        case NMSettingsItemKindHomeBarStyle:
+        case NMSettingsItemKindVisualPreview: return NMSettingsHomeActionInterface;
+        case NMSettingsItemKindExportConfiguration:
+        case NMSettingsItemKindImportConfiguration:
+        case NMSettingsItemKindResetConfiguration:
+        case NMSettingsItemKindUndoConfiguration: return NMSettingsHomeActionConfiguration;
+        case NMSettingsItemKindAbout: return NMSettingsHomeActionAbout;
+        default: return NMSettingsHomeActionDiagnostics;
+    }
+}
+
+static NSArray<NMSettingsSection *> *NMProProject(NSArray<NMSettingsSection *> *sections, NMSettingsHomeAction action) {
+    NSMutableArray *result=[NSMutableArray array];
+    for (NMSettingsSection *section in sections) {
+        NSMutableArray *rows=[NSMutableArray array];
+        for (NMSettingsItem *item in section.items) {
+            NMSettingsHomeAction owner=NMProPanelForItem(item);
+            // About is a single root row. The component verification route
+            // remains discoverable from both advanced and the visual workflow.
+            if (owner==NMSettingsHomeActionAbout) continue;
+            if (action==NMSettingsHomeActionAll || owner==action ||
+                (action==NMSettingsHomeActionInterface && item.kind==NMSettingsItemKindInterfaceVerification))
+                [rows addObject:item];
+        }
+        if (!rows.count) continue;
+        if (rows.count==section.items.count) [result addObject:section];
+        else [result addObject:[[NMSettingsSection alloc] initWithIdentifier:section.identifier
+            title:section.title footer:section.footer items:rows]];
+    }
+    return result;
+}
+
 static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettingsSection *> *next) {
     if (!previous || previous.count!=next.count) return NO;
     for (NSUInteger i=0;i<previous.count;i++) {
@@ -203,6 +259,17 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
 
 + (instancetype)globalSearchDataSource {
     return [[self alloc] initWithCategory:NMFeatureCategoryExperience global:YES];
+}
+
+- (instancetype)initWithPanelAction:(NMSettingsHomeAction)action {
+    self=[super init];
+    if (self) {
+        _globalScope=YES;
+        _proScope=YES;
+        _panelAction=action;
+        [self reload];
+    }
+    return self;
 }
 
 - (instancetype)initWithCategory:(NMFeatureCategory)category global:(BOOL)global {
@@ -250,7 +317,7 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
         }
     }
     [sections addObject:NMAboutSection()];
-    self.allSections=sections;
+    self.allSections=self.proScope ? NMProProject(sections,self.panelAction) : sections;
     self.sections=nil;
     self.appliedTerms=nil;
     [self updateQuery:self.query ?: @"" featureFilter:self.featureFilter];
@@ -262,6 +329,7 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
         return;
     }
     self.globalScope=NO;
+    self.proScope=NO;
     self.selectedCategory=category;
     [self reload];
 }

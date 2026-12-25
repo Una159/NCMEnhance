@@ -61,8 +61,10 @@ this renderer. Navigation, search, player, lyrics controls, comment tools, ordin
 menus, cards, visible list rows and settings have individual opt-ins and detail
 pages. No newly registered switch enables itself during an upgrade.
 
-Compatible rendering uses UIKit thin blur and a subtle rim; it is a visual fallback
-rather than a claim of native UIGlassEffect refraction. The selector prioritizes
+Matching and material selection are separate: tab and mini-player honor their independently saved
+renderer preferences, while other candidates use the automatic system material policy.
+The compatible option is UIKit thin blur with a subtle rim, not native refraction.
+A native effect object does not establish visible refraction on the real host. The selector prioritizes
 visible, geometrically valid dock/player instances, including the observed flat
 dock host with tab-content evidence. It excludes top headers masquerading as
 bottom tabs, offscreen views, explicit component refusals and sensitive surfaces.
@@ -73,6 +75,23 @@ Each mounted component retains original controls and touch behavior. The timed
 preview keeps its existing isolation and suspends strong compatibility.
 
 Diagnostic output separates current mounts from cumulative applications and
-restorations. Actual host visibility and visual quality still require iPhone
+restorations. The last host scan records monotonic uptime and separate matched,
+mounted and native-effect counts; entering a plugin sheet does not overwrite it. Actual host visibility and visual quality still require iPhone
 validation. A class-name/geometry match alone must not be reported as a verified
 screen effect; unrecognized custom controls are left unchanged.
+
+
+### Pro settings navigation
+
+The root is a text-only seven-category menu, with project status at its bottom.
+Existing preference IDs, default values, import/export formats and rollback
+semantics are unchanged. Feature categories are presentation projections of the
+existing registry, not new feature implementations. Global search excludes the
+root-only project status. Component verification remains reachable from the
+visual workflow as well as advanced settings.
+
+The RN settings route accepts only the specific settings module, selects its
+visible RN scroll container, and preserves the host's initial top and bottom
+insets when it inserts its own row. Legacy settings remain class-bound. This
+implementation is independent of the third-party reference; actual placement on
+the user's host remains a device acceptance requirement.

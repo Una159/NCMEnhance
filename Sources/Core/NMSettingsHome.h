@@ -8,7 +8,27 @@ typedef NS_ENUM(NSInteger,NMSettingsHomeAction) {
     NMSettingsHomeActionImport,
     NMSettingsHomeActionReset,
     NMSettingsHomeActionUndo,
+    NMSettingsHomeActionCleanup,
+    NMSettingsHomeActionPlayback,
+    NMSettingsHomeActionPersonalization,
+    NMSettingsHomeActionConfiguration,
+    NMSettingsHomeActionAbout,
+    NMSettingsHomeActionAll, // search only, never a home row
 };
+
+static inline NSString *NMSettingsPanelTitle(NMSettingsHomeAction action) {
+    switch (action) {
+        case NMSettingsHomeActionExperience: return @"广告净化";
+        case NMSettingsHomeActionCleanup: return @"界面净化";
+        case NMSettingsHomeActionInterface: return @"液态玻璃";
+        case NMSettingsHomeActionPlayback: return @"播放增强";
+        case NMSettingsHomeActionPersonalization: return @"个性化设置";
+        case NMSettingsHomeActionDiagnostics: return @"高级设置";
+        case NMSettingsHomeActionConfiguration: return @"配置管理";
+        case NMSettingsHomeActionAbout: return @"项目状态与开源信息";
+        default: return @"";
+    }
+}
 
 @interface NMSettingsHomeItem : NSObject
 @property(nonatomic,copy,readonly) NSString *title;

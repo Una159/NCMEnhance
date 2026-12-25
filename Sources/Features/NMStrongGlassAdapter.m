@@ -30,6 +30,8 @@ static const NSTimeInterval NMStrongInterval=0.75;
 @property(nonatomic,assign) BOOL reducedTransparency;
 @property(nonatomic,assign) CGRect frame;
 @property(nonatomic,assign) NMBarMaterialMode mode;
+@property(nonatomic,assign) NMBarRenderer renderer;
+@property(nonatomic,copy) NSString *materialReason;
 @end
 @implementation NMStrongMount @end
 
@@ -37,7 +39,7 @@ static NSMapTable<UIView *,NMStrongMount *> *mounts;
 static NSHashTable<UIView *> *conflicts;
 static NSMutableDictionary<NSString *,NSNumber *> *applied, *restored;
 static NSMutableDictionary<NSString *,NSString *> *lastTarget;
-static NSDictionary *lastPass;
+static NSDictionary *lastPass, *lastHostPass;
 static __weak UIWindow *preferredWindow;
 static NSTimer *reconcileTimer;
 static BOOL pending, reconciling;
@@ -86,7 +88,7 @@ static void NMStrongInitialize(void) {
     applied=[NSMutableDictionary dictionary];
     restored=[NSMutableDictionary dictionary];
     lastTarget=[NSMutableDictionary dictionary];
-    lastPass=@{};
+    lastPass=@{}; lastHostPass=@{};
 }
 
 static BOOL NMStrongHasAncestor(UIView *view, NSString *name) {
@@ -369,6 +371,9 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
     NMBarMaterialMode mode;
     CGRect frame=NMStrongFrame(view,candidate.role,&radius,&mode);
     BOOL reduce=UIAccessibilityIsReduceTransparencyEnabled();
+    NMHomeBarStyle savedStyle=NMHomeBarSavedStyle();
+    NMBarRenderer renderer=[candidate.role isEqual:@"tab"] ? savedStyle.renderer :
+        [candidate.role isEqual:@"playbar"] ? savedStyle.playbarRenderer : NMBarRendererAutomatic;
     if (state && ![state.role isEqual:candidate.role]) {
         NMStrongRestore(view,state);
         state=nil;
@@ -380,7 +385,10 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
         state.frame=frame;
         state.mode=mode;
         state.reducedTransparency=reduce;
-        UIVisualEffect *effect=NMCreateBarMaterial(mode,NMBarRendererCompatible,NULL);
+        state.renderer=renderer;
+        NSString *reason=nil;
+        UIVisualEffect *effect=NMCreateBarMaterial(mode,renderer,&reason);
+        state.materialReason=reason;
         state.material=[[UIVisualEffectView alloc] initWithEffect:effect];
         state.material.userInteractionEnabled=NO;
         state.material.accessibilityElementsHidden=YES;
@@ -407,8 +415,11 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
         NMStrongCount(applied,state.role);
         lastTarget[state.role]=NMStrongName(view);
     } else {
-        if (state.mode!=mode || state.reducedTransparency!=reduce) {
-            state.material.effect=NMCreateBarMaterial(mode,NMBarRendererCompatible,NULL);
+        if (state.mode!=mode || state.renderer!=renderer || state.reducedTransparency!=reduce) {
+            NSString *reason=nil;
+            state.material.effect=NMCreateBarMaterial(mode,renderer,&reason);
+            state.materialReason=reason;
+            state.renderer=renderer;
             state.mode=mode;
             state.reducedTransparency=reduce;
         }
@@ -545,7 +556,20 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         if (limited) budgetHits++;
         lastMilliseconds=(CACurrentMediaTime()-start)*1000;
         maxMilliseconds=MAX(lastMilliseconds,maxMilliseconds);
-        lastPass=@{@"matched":[matched copy],@"nodes":@(visited),@"limited":@(limited)};
+        NSMutableDictionary *live=[NSMutableDictionary dictionary], *native=[NSMutableDictionary dictionary];
+        for (UIView *view in mounts.keyEnumerator.allObjects) {
+            NMStrongMount *mount=[mounts objectForKey:view];
+            if (!view.window || !NMStrongIntact(view,mount)) continue;
+            NMStrongCount(live,mount.role);
+            if (NMIsLiquidGlass(mount.material.effect)) NMStrongCount(native,mount.role);
+        }
+        BOOL plugin=NMInterfaceHierarchyIsSettingsView(root);
+        lastPass=@{@"matched":[matched copy],@"mounted":[live copy],@"native":[native copy],
+            @"nodes":@(visited),@"limited":@(limited),@"scene":plugin ? @"plugin-settings" : @"host",
+            @"uptime":@(NSProcessInfo.processInfo.systemUptime)};
+        // Opening a diagnostic sheet changes the visible root. Keep the last
+        // host observation without alleging that its materials are still live.
+        if (!plugin) lastHostPass=lastPass;
     } @finally { reconciling=NO; }
 }
 
@@ -615,5 +639,6 @@ NSDictionary *NMStrongGlassSnapshot(void) {
         @"restored":[restored copy] ?: @{},@"lastTarget":[lastTarget copy] ?: @{},
         @"lastPass":lastPass ?: @{},@"passes":@(passes),@"budgetHits":@(budgetHits),@"conflicts":@(conflictCount),
         @"lastMilliseconds":@(lastMilliseconds),@"maxMilliseconds":@(maxMilliseconds),
-        @"renderer":@"compatible-thin-material",@"timerActive":@(reconcileTimer!=nil)};
+        @"renderer":@"per-surface-selection",@"lastHostPass":lastHostPass ?: @{},
+        @"timerActive":@(reconcileTimer!=nil)};
 }

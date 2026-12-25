@@ -373,6 +373,7 @@ def validate_result(result):
         "honor reclaimed header and schedule a replacement table",
         "preserve native header and both occupied slots",
         "collection inset survives host takeover and late list changes",
+        "RN settings entry preserves nonzero native insets",
         "prepare live host components before opt in",
         "discover already attached media without approving any class",
         "all six saved effects use exact live host roles",

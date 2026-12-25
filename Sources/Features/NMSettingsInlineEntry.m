@@ -10,7 +10,7 @@ static const void *NMInlineEntryKey=&NMInlineEntryKey;
 BOOL NMSettingsIsTabHost(UIViewController *host) {
     if (!host) return NO;
     Class legacy=NSClassFromString(@"NMSettingTabViewController");
-    if (legacy && [host isKindOfClass:legacy]) return YES;
+    if (legacy && object_getClass(host)==legacy) return YES;
     Class rn=NSClassFromString(@"NEReactViewController");
     Class page=NSClassFromString(@"NMRCTPageViewController");
     if ((!rn || ![host isKindOfClass:rn]) && (!page || ![host isKindOfClass:page])) return NO;
@@ -45,9 +45,6 @@ BOOL NMSettingsIsTabHost(UIViewController *host) {
     self.accessibilityTraits=UIAccessibilityTraitButton;
     self.accessibilityLabel=@"NCMEnhance";
     self.accessibilityHint=@"打开插件设置";
-    UIImageView *symbol=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"slider.horizontal.3"]];
-    symbol.tintColor=UIColor.systemRedColor;
-    symbol.contentMode=UIViewContentModeCenter;
     UIImageView *chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]];
     chevron.tintColor=UIColor.tertiaryLabelColor;
     chevron.contentMode=UIViewContentModeCenter;
@@ -59,7 +56,7 @@ BOOL NMSettingsIsTabHost(UIViewController *host) {
     label.adjustsFontSizeToFitWidth=YES;
     label.minimumScaleFactor=0.6;
     [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[symbol,label,chevron]];
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[label,chevron]];
     stack.userInteractionEnabled=NO;
     stack.spacing=12;
     stack.layer.cornerRadius=13;
@@ -74,7 +71,6 @@ BOOL NMSettingsIsTabHost(UIViewController *host) {
         [stack.trailingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.trailingAnchor constant:-16],
         [stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
         [stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-6],
-        [symbol.widthAnchor constraintEqualToConstant:24],
         [chevron.widthAnchor constraintEqualToConstant:16]
     ]];
     [self addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
@@ -103,6 +99,14 @@ static BOOL NMVisibleSettingsList(UIScrollView *list, UIView *root) {
         CGRectGetHeight(visible)>=MAX(160,CGRectGetHeight(root.bounds)*0.45);
 }
 
+static BOOL NMIsRNScroll(UIScrollView *list, UIView *root) {
+    Class rnScroll=NSClassFromString(@"RCTScrollView");
+    if (!rnScroll || !list || !root) return NO;
+    for (UIView *node=list; node && node!=root; node=node.superview)
+        if ([node isKindOfClass:rnScroll]) return YES;
+    return NO;
+}
+
 static UIScrollView *NMFindSettingsList(UIView *root) {
     NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
     UIScrollView *found=nil;
@@ -110,13 +114,7 @@ static UIScrollView *NMFindSettingsList(UIView *root) {
         UIView *node=queue[i];
         if (node.hidden || node.alpha<0.05 || !node.userInteractionEnabled ||
             [node isKindOfClass:UITableViewCell.class] || [node isKindOfClass:UICollectionReusableView.class]) continue;
-        Class rnScroll=NSClassFromString(@"RCTScrollView");
-        BOOL isRNScroll=NO;
-        if ([node isKindOfClass:UIScrollView.class] && rnScroll) {
-            for (UIView *parent=node.superview; parent && parent!=root; parent=parent.superview) {
-                if ([parent isKindOfClass:rnScroll]) { isRNScroll=YES; break; }
-            }
-        }
+        BOOL isRNScroll=[node isKindOfClass:UIScrollView.class] && NMIsRNScroll((UIScrollView *)node,root);
         if ([node isKindOfClass:UITableView.class] || [node isKindOfClass:UICollectionView.class] || isRNScroll) {
             UIScrollView *list=(UIScrollView *)node;
             if (!NMVisibleSettingsList(list,root)) continue;
@@ -201,7 +199,7 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
         else table.tableFooterView=self.row;
     }
 }
-- (NMInlineSlot)freeSlot:(UIScrollView *)list {
+- (NMInlineSlot)freeSlot:(UIScrollView *)list root:(UIView *)root {
     if ([list isKindOfClass:UITableView.class]) {
         UITableView *table=(UITableView *)list;
         if (!table.tableHeaderView) return NMInlineSlotHeader;
@@ -212,8 +210,13 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
     if ([layout isKindOfClass:UICollectionViewFlowLayout.class] &&
         ((UICollectionViewFlowLayout *)layout).scrollDirection!=UICollectionViewScrollDirectionVertical)
         return NMInlineSlotNone;
+    // RN settings commonly provide a native top inset. Reserve additional
+    // space without replacing it; non-RN layouts retain the strict gate.
+    BOOL react=NMIsRNScroll(list,root);
+    CGFloat top=list.contentInset.top;
+    BOOL validTop=isfinite(top) && (react ? (top>=0 && top<=CGRectGetHeight(list.bounds)*0.25) : fabs(top)<=0.5);
     if (!list.scrollEnabled || list.refreshControl || list.alwaysBounceHorizontal ||
-        list.contentSize.width>CGRectGetWidth(list.bounds)+1 || fabs(list.contentInset.top)>0.5)
+        list.contentSize.width>CGRectGetWidth(list.bounds)+1 || !validTop)
         return NMInlineSlotNone;
     return NMInlineSlotInset;
 }
@@ -237,7 +240,7 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
         }
         if (self.row) [self detach];
         UIScrollView *list=NMFindSettingsList(root);
-        NMInlineSlot slot=list && list!=self.rejectedList ? [self freeSlot:list] : NMInlineSlotNone;
+        NMInlineSlot slot=list && list!=self.rejectedList ? [self freeSlot:list root:root] : NMInlineSlotNone;
         if (!slot) {
             if (!self.reportedMissing) NMEventRecord(NMEventLevelInfo,@"settings.entry",
                 @"waiting for an available settings list slot",@{@"listFound":@(list!=nil)});
@@ -256,7 +259,7 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
             [self detach];
             return;
         }
-        NSString *position=slot==NMInlineSlotHeader ? @"header" : (slot==NMInlineSlotFooter ? @"footer" : @"collection");
+        NSString *position=slot==NMInlineSlotHeader ? @"header" : (slot==NMInlineSlotFooter ? @"footer" : (NMIsRNScroll(list,root) ? @"react-scroll" : @"collection"));
         NMEventRecord(NMEventLevelInfo,@"settings.entry",@"inline settings entry installed",@{@"slot":position});
     } @finally {
         self.updating=NO;

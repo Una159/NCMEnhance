@@ -250,6 +250,34 @@ static void CheckVisualGroups(void) {
     testRegistry=nil;
 }
 
+static void CheckProProjection(void) {
+    NSArray *categories=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup),
+        @(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),
+        @(NMSettingsHomeActionPersonalization),@(NMSettingsHomeActionDiagnostics),
+        @(NMSettingsHomeActionConfiguration)];
+    NSMutableSet *allFeatures=[NSMutableSet set], *allActions=[NSMutableSet set];
+    for (NSNumber *category in categories) {
+        NMSettingsDataSource *source=[[NMSettingsDataSource alloc] initWithPanelAction:category.integerValue];
+        for (NMSettingsItem *item in VisibleItems(source)) {
+            Check(item.kind!=NMSettingsItemKindAbout,@"about leaked into a category");
+            if (item.feature) {
+                Check(![allFeatures containsObject:item.feature.identifier],@"feature repeated across categories");
+                [allFeatures addObject:item.feature.identifier];
+            } else {
+                Check(item.kind==NMSettingsItemKindInterfaceVerification ||
+                      ![allActions containsObject:@(item.kind)],@"action repeated across categories");
+                [allActions addObject:@(item.kind)];
+            }
+        }
+    }
+    NMSettingsDataSource *global=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionAll];
+    Check(!CountAction(global,NMSettingsItemKindAbout),@"about leaked into search");
+    Check(CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"global verification unique");
+    Check(allFeatures.count==NMAllFeatures().count,@"all original feature IDs remain reachable");
+    NMSettingsDataSource *config=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionConfiguration];
+    Check(VisibleItems(config).count==4 && CountAction(config,NMSettingsItemKindUndoConfiguration)==1,@"configuration actions preserved");
+}
+
 int main(void) {
     @autoreleasepool {
         enabledFeatures=[NSMutableSet setWithObject:@"experience.ads"];
@@ -309,6 +337,7 @@ int main(void) {
         [source applySearchQuery:@"does-not-exist"];
         Check(source.sections.count==0,@"no results");
         CheckGlobalIndex();
+        CheckProProjection();
         CheckCombinedFilter();
         CheckVisualGroups();
         NSLog(@"Settings data source tests passed");

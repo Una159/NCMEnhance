@@ -299,6 +299,10 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             [text appendFormat:@"- strongGlass strategy=%@ passes=%@ budgetHits=%@ conflicts=%@ lastMS=%@ maxMS=%@ renderer=%@\n",
                 strong[@"strategy"],strong[@"passes"],strong[@"budgetHits"],strong[@"conflicts"],
                 strong[@"lastMilliseconds"],strong[@"maxMilliseconds"],strong[@"renderer"]];
+            NSDictionary *lastHost=strong[@"lastHostPass"];
+            if ([lastHost count])
+                [text appendFormat:@"- strongGlass lastHost uptime=%@ matched=%@ mounted=%@ native=%@\n",
+                    lastHost[@"uptime"],lastHost[@"matched"],lastHost[@"mounted"],lastHost[@"native"]];
             for (NSString *role in [[strong[@"requested"] allKeys] sortedArrayUsingSelector:@selector(compare:)])
                 [text appendFormat:@"- strongGlass %@ matched=%@ mounted=%@ applied=%@ restored=%@ lastClass=%@\n",
                     role,strong[@"lastPass"][@"matched"][role] ?: @0,strong[@"active"][role] ?: @0,

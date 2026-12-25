@@ -100,7 +100,7 @@
     UIViewController *host=(UIViewController *)self;
     NMUniversalSettingsGestureInstall(host);
     NMInterfaceVisualAdapterHostAppeared(host);
-    if(NMSettingsHostLooksLikeSettings(host)) {
+    if(NMSettingsIsTabHost(host) || NMSettingsHostLooksLikeSettings(host)) {
         NMHostLifecycleRecord(host,@"discovered-viewDidAppear");
         NMRecordSettingsRuntimeInventory(host,@"settings-discovery");
         NMSettingsEntryAttach(host);

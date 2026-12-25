@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "../Core/NMFeatureRegistry.h"
+#import "../Core/NMSettingsHome.h"
 
 typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindFeature = 0,
@@ -66,6 +67,8 @@ typedef NS_ENUM(NSUInteger, NMSettingsFeatureFilter) {
 // index lazily and uses one query pass for all categories.
 - (instancetype)initWithFeatureCategory:(NMFeatureCategory)category;
 + (instancetype)globalSearchDataSource;
+// The Pro presentation projects the same registry; no preference IDs change.
+- (instancetype)initWithPanelAction:(NMSettingsHomeAction)action;
 // YES only when the new section/row membership requires a table reload.
 // Enabled/disabled filters always re-read live preferences.
 - (BOOL)updateQuery:(NSString *)query featureFilter:(NMSettingsFeatureFilter)filter;

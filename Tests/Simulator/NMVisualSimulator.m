@@ -138,6 +138,13 @@ static NSUInteger Generation(void) {
 @end
 @interface NMLookalikeSettings : NMSettingTabViewController @end
 @implementation NMLookalikeSettings @end
+@interface NMRCTPageViewController : UIViewController
+@property(nonatomic,copy) NSString *moduleName;
+@end
+@implementation NMRCTPageViewController @end
+@interface RCTScrollView : UIView @end
+@implementation RCTScrollView @end
+
 
 @interface NMEnhanceSettingsController (NMFixtureActions)
 - (void)confirmConfigurationForSingleFeature:(NMFeatureDescriptor *)target;
@@ -271,9 +278,9 @@ static void Query(UITableViewController *page, NSString *term) {
 
 static void CheckSurfaceGroups(UITableViewController *page) {
     UITableView *table=page.tableView;
-    Check(table.numberOfSections==7,@"Expected six interface groups and the existing about section");
-    NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"界面诊断",@"全量强兼",@"关于"];
-    NSArray *counts=@[@3,@2,@2,@4,@2,@10,@1];
+    Check(table.numberOfSections==5,@"Expected five visual groups without repeated about");
+    NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"全量强兼"];
+    NSArray *counts=@[@2,@2,@2,@1,@8];
     for (NSUInteger i=0;i<headers.count;i++) {
         Check([[table.dataSource tableView:table titleForHeaderInSection:i] isEqual:headers[i]],
               @"Interface section order changed");
@@ -989,8 +996,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         VerifyRows(home,3);
         Check(!home.tableView.tableHeaderView,@"Duplicate plugin title header");
         Capture(app.window,@"home-light.png");
-        NSIndexPath *path=[NSIndexPath indexPathForRow:1 inSection:0];
-        Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"界面功能"],@"Missing interface category");
+        NSIndexPath *path=[NSIndexPath indexPathForRow:2 inSection:0];
+        Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"液态玻璃"],@"Missing interface category");
         [home.tableView.delegate tableView:home.tableView didSelectRowAtIndexPath:path];
     }];
     [self add:@"light layout, real switch and saved state" delay:0.65 check:^(NMVisualTestApp *app) {
@@ -1128,18 +1135,18 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"open grouped diagnostics and its original verification route" delay:0.3 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
-        Select(home,1,0);
+        Select(home,0,5);
     }];
     [self add:@"diagnostic actions remain reachable" delay:0.85 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         VerifyRows(panel,4);
         Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections==5,
-              @"Expected four diagnostics groups plus about");
+              @"Expected five advanced groups, no repeated configuration or about");
         NSUInteger rows=0;
-        for (NSInteger i=0;i<4;i++) rows+=[panel.tableView numberOfRowsInSection:i];
-        Check(rows==16,@"Lost a diagnostic or configuration action");
+        for (NSInteger i=0;i<5;i++) rows+=[panel.tableView numberOfRowsInSection:i];
+        Check(rows==15,@"Lost an advanced action or observation switch");
         Capture(app.window,@"diagnostics-light.png");
-        Select(panel,1,0);
+        Select(panel,0,0);
     }];
     [self add:@"confirmation view from diagnostics" delay:0.75 check:^(NMVisualTestApp *app) {
         Check(app.navigation.viewControllers.count==3 &&
@@ -1148,7 +1155,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app.navigation popToRootViewControllerAnimated:NO];
     }];
     [self add:@"open interface again for large text" delay:0.25 check:^(NMVisualTestApp *app) {
-        Select((id)app.navigation.topViewController,0,1);
+        Select((id)app.navigation.topViewController,0,2);
     }];
     [self add:@"increase text size for plugin page only" delay:0.75 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
@@ -1173,10 +1180,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(tab.textLabel.font.pointSize>app.normalFontSize,@"Content size did not affect the title");
         VerifyDetailFits(tab);
         Capture(app.window,@"interface-large.png");
-        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:4]
+        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:2]
                       atScrollPosition:UITableViewScrollPositionBottom animated:NO];
         VerifyRows(panel,2);
-        VerifyDetailFits(VisibleSwitch(panel,@"interface.playback_diagnostics"));
+        VerifyDetailFits(VisibleSwitch(panel,NMPlaybarShadowID));
         [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
                       atScrollPosition:UITableViewScrollPositionTop animated:NO];
         [table layoutIfNeeded];
@@ -1232,7 +1239,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         search.searchBar.text=@"";
         [search.searchResultsUpdater updateSearchResultsForSearchController:search];
         VerifyRows(home,3);
-        Check(app.navigation.viewControllers.count==1 && home.tableView.numberOfSections==3 &&
+        Check(app.navigation.viewControllers.count==1 && home.tableView.numberOfSections==2 &&
               [app.beforePreview isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
               @"Stale results or mutation after returning home");
     }];
@@ -1996,6 +2003,36 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Set(@"experience.internal_ads",YES);
         app.trialSettings=Saved();
     }];
+    [self add:@"RN settings entry preserves nonzero native insets" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMRCTPageViewController *host=[NMRCTPageViewController new];
+        host.moduleName=@"rn-setting";
+        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:host];
+        app.window.rootViewController=nav;
+        [app.window makeKeyAndVisible];
+        [host.view layoutIfNeeded];
+        RCTScrollView *wrapper=[[RCTScrollView alloc] initWithFrame:host.view.bounds];
+        UIScrollView *list=[[UIScrollView alloc] initWithFrame:wrapper.bounds];
+        list.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+        list.contentSize=CGSizeMake(CGRectGetWidth(list.bounds),CGRectGetHeight(list.bounds)*2);
+        list.contentInset=UIEdgeInsetsMake(18,0,12,0);
+        list.contentOffset=CGPointMake(0,-18);
+        [wrapper addSubview:list]; [host.view addSubview:wrapper];
+        Check(NMSettingsIsTabHost(host),@"Known RN settings route not recognized");
+        NMSettingsEntryAttach(host);
+        UIView *entry=NamedChild(list,@"NCMEnhance.inlineEntry");
+        CGFloat top=list.contentInset.top;
+        NMSettingsEntryAttach(host);
+        Check(entry && NamedChild(list,@"NCMEnhance.inlineEntry")==entry &&
+              top>18 && list.contentInset.top==top && list.contentInset.bottom==12,
+              @"RN row did not preserve native insets or duplicated itself");
+        host.moduleName=@"rn-account";
+        Check(!NMSettingsIsTabHost(host),@"Unrelated RN module was accepted");
+        NMSettingsInlineScheduleLayout(host);
+        Check(!NamedChild(list,@"NCMEnhance.inlineEntry") &&
+              list.contentInset.top==18 && list.contentInset.bottom==12,@"RN route change did not restore original insets");
+        app.window.rootViewController=[UIViewController new];
+        [app.window makeKeyAndVisible];
+    }];
     [self add:@"prepare live host components before opt in" delay:0.25 check:^(NMVisualTestApp *app) {
         for (NSString *identifier in NMVisualFeatureBits()) Set(identifier,NO);
         app.beforeReview=NMInterfaceVerificationSnapshot();
@@ -2144,7 +2181,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app.navigation popToRootViewControllerAnimated:NO];
     }];
     [self add:@"navigate to optional home glass" delay:0.3 check:^(NMVisualTestApp *app) {
-        Select((id)app.navigation.topViewController,0,1);
+        Select((id)app.navigation.topViewController,0,2);
     }];
     [self add:@"request home glass through the real switch" delay:0.7 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
@@ -2262,6 +2299,11 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [root addSubview:top]; [root addSubview:bottom]; [root addSubview:mini];
         UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
         button.frame=CGRectMake(8,0,80,44); [mini addSubview:button];
+        NMHomeBarStyle previousStyle=NMHomeBarSavedStyle();
+        NMHomeBarStyle compatible=previousStyle;
+        compatible.renderer=NMBarRendererCompatible;
+        compatible.playbarRenderer=NMBarRendererCompatible;
+        Check(NMHomeBarSaveStyle(compatible,previousStyle),@"Select compatible material");
         Set(NMStrongGlassID(@"strategy"),YES);
         Set(NMTabGlassID,YES); Set(NMPlaybarGlassID,YES);
         NMStrongGlassReconcileWindow(app.window);
@@ -2271,6 +2313,16 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(Material(bottom) && Material(mini) && !Material(top),@"Strong compatibility must select onscreen bottom surfaces");
         Check([Material(bottom).effect isKindOfClass:UIBlurEffect.class] && !Material(mini).userInteractionEnabled &&
               button.superview==mini,@"Strong compatibility must preserve host controls and use blur");
+        NMHomeBarStyle native=compatible;
+        native.renderer=NMBarRendererNative;
+        Check(NMHomeBarSaveStyle(native,compatible),@"Select explicit native renderer");
+        NMStrongGlassReconcileWindow(app.window);
+        UIVisualEffect *expected=NMCreateBarMaterial(native.mode,native.renderer,NULL);
+        Check(Material(bottom) && NMIsLiquidGlass(Material(bottom).effect)==NMIsLiquidGlass(expected) &&
+              [Material(mini).effect isKindOfClass:UIBlurEffect.class] && button.superview==mini,
+              @"Strong matching ignored per-surface material selection");
+        Check(NMHomeBarSaveStyle(compatible,native),@"Restore compatible renderer");
+        NMStrongGlassReconcileWindow(app.window);
         mini.hidden=YES;
         NMStrongGlassReconcileWindow(app.window);
         Check(!Material(mini) && [mini.backgroundColor isEqual:fill],@"Hidden mini player must restore");
@@ -2298,6 +2350,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(![state[@"active"] count] && [state[@"applied"][@"playbar"] unsignedIntegerValue]>=2 &&
               [card.backgroundColor isEqual:fill] && [bottom.backgroundColor isEqual:fill],
               @"Strong disable must restore colors and retain cumulative evidence");
+        NSDictionary *lastHost=state[@"lastHostPass"];
+        Check([lastHost[@"mounted"][@"tab"] unsignedIntegerValue]>0,@"Host mount evidence lost after shutdown");
+        Check(NMHomeBarSaveStyle(previousStyle,compatible),@"Restore renderer settings");
         NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",NO,@"restore fixture refusal");
         app.window.rootViewController=previous;
         [app.window makeKeyAndVisible];
@@ -2339,7 +2394,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         [app expectController:NMEnhanceSettingsController.class depth:1 search:NO];
     }];
     [self add:@"open interface for the home bar editor" delay:0.2 check:^(NMVisualTestApp *app) {
-        Select((id)app.navigation.topViewController,0,1);
+        Select((id)app.navigation.topViewController,0,2);
         [app expectController:NMEnhanceSettingsController.class depth:2 search:NO];
     }];
     [self add:@"open bar appearance without granting a component" delay:0.1 check:^(NMVisualTestApp *app) {

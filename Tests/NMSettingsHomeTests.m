@@ -42,14 +42,18 @@ int main(void) {
     @autoreleasepool {
         NSArray *sections=NMSettingsHomeSections();
         Check(sections.count==NMSettingsHomeSectionTitles().count,@"section titles");
-        Check([sections[0] count]==2 && [sections[1] count]==1 && [sections[2] count]==4,@"section rows");
-        Check(NMSettingsHomeItemAt(0,0).action==NMSettingsHomeActionExperience,@"experience");
-        Check(NMSettingsHomeItemAt(0,1).action==NMSettingsHomeActionInterface,@"interface");
-        Check(NMSettingsHomeItemAt(1,0).action==NMSettingsHomeActionDiagnostics,@"diagnostics");
-        Check(NMSettingsHomeItemAt(2,0).action==NMSettingsHomeActionExport,@"export");
-        Check(NMSettingsHomeItemAt(2,1).action==NMSettingsHomeActionImport,@"import");
-        Check(NMSettingsHomeItemAt(2,2).action==NMSettingsHomeActionReset,@"reset");
-        Check(NMSettingsHomeItemAt(2,3).action==NMSettingsHomeActionUndo,@"undo");
+        Check([sections[0] count]==7 && [sections[1] count]==1,@"seven categories and one about row");
+        NSArray *actions=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup),
+            @(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),
+            @(NMSettingsHomeActionPersonalization),@(NMSettingsHomeActionDiagnostics),
+            @(NMSettingsHomeActionConfiguration)];
+        for (NSUInteger i=0;i<actions.count;i++) {
+            NMSettingsHomeItem *item=NMSettingsHomeItemAt(0,i);
+            Check(item.action==[actions[i] integerValue] &&
+                  [item.title isEqual:NMSettingsPanelTitle(item.action)] &&
+                  !item.symbol.length && !item.detail.length,@"text-only home destination");
+        }
+        Check(NMSettingsHomeItemAt(1,0).action==NMSettingsHomeActionAbout,@"about only at bottom");
         Check(!NMSettingsHomeItemAt(-1,0) && !NMSettingsHomeItemAt(99,0) && !NMSettingsHomeItemAt(0,99),@"bounds");
         CheckPageMetrics();
         NSLog(@"Settings home tests passed");

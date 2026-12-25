@@ -84,9 +84,12 @@
         cell.textLabel.text=NMFeatureStatusWithVisualSnapshot(self.feature.identifier,enabled,self.feature.availability,snapshot);
         NSString *role=NMStrongGlassFeatureRole(self.feature.identifier);
         NSDictionary *strong=snapshot[@"strongGlass"];
-        if ([role isEqual:@"strategy"]) cell.detailTextLabel.text=@"使用兼容薄材质；各功能仍由独立开关控制。";
-        else cell.detailTextLabel.text=[NSString stringWithFormat:@"本次累计挂载 %@ 次 · 最近组件 %@",
-            strong[@"applied"][role] ?: @0,strong[@"lastTarget"][role] ?: @"尚未识别"];
+        if ([role isEqual:@"strategy"]) cell.detailTextLabel.text=@"强兼负责匹配组件；底栏和播放条仍按各自材质设置渲染。";
+        else cell.detailTextLabel.text=[NSString stringWithFormat:@"本次累计挂载 %@ 次 · 最近组件 %@\n最近宿主匹配 %@ · 挂载 %@ · 原生 %@",
+            strong[@"applied"][role] ?: @0,strong[@"lastTarget"][role] ?: @"尚未识别",
+            strong[@"lastHostPass"][@"matched"][role] ?: @"未采样",
+            strong[@"lastHostPass"][@"mounted"][role] ?: @"未采样",
+            strong[@"lastHostPass"][@"native"][role] ?: @"未采样"];
         cell.selectionStyle=UITableViewCellSelectionStyleNone;
     } else {
         cell.textLabel.text=@"恢复默认";
@@ -118,6 +121,7 @@ typedef void (^NMSettingsRoute)(NMEnhanceSettingsController *owner);
 @property(nonatomic,strong) UISearchController *settingsSearchController;
 @property(nonatomic,assign) BOOL categoryPage;
 @property(nonatomic,assign) NMFeatureCategory initialCategory;
+@property(nonatomic,assign) NMSettingsHomeAction panelAction;
 @property(nonatomic,copy) NSString *lastSearchQuery;
 @property(nonatomic,assign) NSUInteger searchGeneration;
 @property(nonatomic,assign) BOOL adaptiveAppearance;
@@ -183,18 +187,19 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (void)viewDidLoad {
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
     [super viewDidLoad];
-    self.title=@"NCMEnhance";
+    self.title=@"";
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(visualPreviewChanged:)
         name:NMVisualPreviewDidChangeNotification object:nil];
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
+    self.navigationItem.backButtonDisplayMode=UINavigationItemBackButtonDisplayModeMinimal;
     self.lastSearchQuery=@"";
     self.appliedSearchQuery=@"";
     self.showingGlobalSearch=NO;
     if (!self.categoryPage) [self setupCategoryHome];
     else {
-        self.settingsDataSource=[[NMSettingsDataSource alloc] initWithFeatureCategory:self.initialCategory];
-        self.title=NMFeatureCategoryTitle(self.initialCategory);
-        if (self.initialCategory!=NMFeatureCategoryDiagnostics) {
+        self.settingsDataSource=[[NMSettingsDataSource alloc] initWithPanelAction:self.panelAction];
+        self.title=NMSettingsPanelTitle(self.panelAction);
+        if (self.panelAction!=NMSettingsHomeActionDiagnostics && self.panelAction!=NMSettingsHomeActionConfiguration) {
             [self updateFeatureFilterMenu];
         }
     }
@@ -432,7 +437,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         if (changed) self.visualSnapshot=nil;
         self.showingGlobalSearch=active;
         if (active) {
-            if (!self.settingsDataSource) self.settingsDataSource=[NMSettingsDataSource globalSearchDataSource];
+            if (!self.settingsDataSource) self.settingsDataSource=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionAll];
             BOOL rowsChanged=[self.settingsDataSource updateQuery:self.appliedSearchQuery
                                                     featureFilter:NMSettingsFeatureFilterAll];
             changed=changed || rowsChanged;
@@ -478,25 +483,9 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].title : ((section>=0 && (NSUInteger)section<NMSettingsHomeSectionTitles().count) ? NMSettingsHomeSectionTitles()[(NSUInteger)section] : nil);}
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section{return (self.categoryPage || self.showingGlobalSearch) ? [self visibleSectionAtIndex:section].footer : nil;}
 - (void)updateHomeCell:(UITableViewCell *)cell item:(NMSettingsHomeItem *)home {
-    if (home.action==NMSettingsHomeActionExperience || home.action==NMSettingsHomeActionInterface) {
-        NMFeatureCategory category=home.action==NMSettingsHomeActionExperience ? NMFeatureCategoryExperience : NMFeatureCategoryInterface;
-        NSArray<NMFeatureDescriptor *> *features=NMFeaturesInCategory(category);
-        NSUInteger enabled=0;
-        for (NMFeatureDescriptor *feature in features) if (NMFeatureIsEnabled(feature)) enabled++;
-        NSDictionary *preview=category==NMFeatureCategoryInterface ? NMInterfaceVisualPreviewSnapshot() : nil;
-        if ([preview[@"active"] boolValue]) {
-            NMFeatureDescriptor *target=NMFeatureWithIdentifier(preview[@"identifier"]);
-            cell.detailTextLabel.text=[NSString stringWithFormat:@"临时预览：%@",target.title];
-        } else {
-            cell.detailTextLabel.text=[NSString stringWithFormat:@"已开启 %lu / %lu",(unsigned long)enabled,(unsigned long)features.count];
-        }
-    } else if (home.action==NMSettingsHomeActionUndo) {
-        NMConfigurationPlan *undo=NMRecentConfigurationUndo;
-        if (!undo.changedIdentifiers.count) cell.detailTextLabel.text=@"本次运行中暂无可撤销的配置更改";
-        else if (NMConfigurationConflicts(undo,[self configurationValuesForIdentifiers:undo.baseline.allKeys]).count)
-            cell.detailTextLabel.text=@"相关开关已变化，需要手动调整";
-        else cell.detailTextLabel.text=[NSString stringWithFormat:@"可撤销 %lu 项开关更改",(unsigned long)undo.changedIdentifiers.count];
-    } else cell.detailTextLabel.text=home.detail;
+    // Home is navigation only, including refresh after toggles and searches.
+    cell.textLabel.text=home.title;
+    cell.detailTextLabel.text=nil;
 }
 
 - (UITableViewCell *)settingsCellWithIdentifier:(NSString *)identifier {
@@ -717,10 +706,13 @@ static void NMRemoveSharedFile(NSURL *url) {
     [navigation pushViewController:controller animated:YES];
 }
 
-- (void)openCategory:(NMFeatureCategory)category {
+- (void)openPanel:(NMSettingsHomeAction)action {
     NMEnhanceSettingsController *child=[[NMEnhanceSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     child.categoryPage=YES;
-    child.initialCategory=category;
+    child.panelAction=action;
+    child.initialCategory=(action==NMSettingsHomeActionExperience || action==NMSettingsHomeActionCleanup)
+        ? NMFeatureCategoryExperience : (action==NMSettingsHomeActionDiagnostics || action==NMSettingsHomeActionConfiguration)
+        ? NMFeatureCategoryDiagnostics : NMFeatureCategoryInterface;
     child.settingsOriginHost=self.settingsOriginHost;
     [self pushSettingsController:child];
 }
@@ -775,19 +767,14 @@ static void NMRemoveSharedFile(NSURL *url) {
 
 - (void)openHomeItem:(NMSettingsHomeItem *)home {
     if (!home) return;
-    NMFeatureCategory category;
-    switch (home.action) {
-        case NMSettingsHomeActionExport: [self requestSettingsAction:NMSettingsItemKindExportConfiguration]; return;
-        case NMSettingsHomeActionImport: [self requestSettingsAction:NMSettingsItemKindImportConfiguration]; return;
-        case NMSettingsHomeActionReset: [self requestSettingsAction:NMSettingsItemKindResetConfiguration]; return;
-        case NMSettingsHomeActionUndo: [self requestSettingsAction:NMSettingsItemKindUndoConfiguration]; return;
-        case NMSettingsHomeActionExperience: category=NMFeatureCategoryExperience; break;
-        case NMSettingsHomeActionInterface: category=NMFeatureCategoryInterface; break;
-        case NMSettingsHomeActionDiagnostics: category=NMFeatureCategoryDiagnostics; break;
-        default: return;
+    if (home.action==NMSettingsHomeActionAbout) {
+        [self requestSettingsAction:NMSettingsItemKindAbout];
+        return;
     }
+    NMSettingsHomeAction action=home.action;
+    if (!NMSettingsPanelTitle(action).length || action==NMSettingsHomeActionAll) return;
     [self routeAfterSearch:^(NMEnhanceSettingsController *owner) {
-        [owner openCategory:category];
+        [owner openPanel:action];
     }];
 }
 
