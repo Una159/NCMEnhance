@@ -92,7 +92,9 @@ static void CheckVerificationIndex(void) {
     Check(!NMVisualApprovedRoles(nil).count,@"empty defaults are opt-in");
 
     NSDictionary *groups=NMVisualReviewGroups(@[],records);
-    Check([groups[@"approved"] count]==1 && ![groups[@"pending"] count],@"saved decision revocable without observer");
+    Check([groups[@"approved"] count]==1 && ![groups[@"pending"] count] &&
+          [groups[@"rejected"] count]==1 && [groups[@"rejected"][0][@"observations"] isEqual:@0],
+          @"saved decisions remain accessible without observer");
     NSDictionary *saved=[groups[@"approved"] firstObject];
     Check([saved[@"approved"] boolValue] && [saved[@"observations"] isEqual:@0],@"do not invent fresh observations");
     NSDictionary *stable=@{@"class":@"SamplePlayBar",@"role":@"playbar",@"stableCandidate":@YES,
@@ -107,9 +109,11 @@ static void CheckVerificationIndex(void) {
         @{@"class":@"OtherPlayBar",@"role":@"tab",@"stableCandidate":@YES,@"uiView":@YES,@"observations":@5}
     ];
     groups=NMVisualReviewGroups(candidates,records);
-    Check([groups[@"approved"] count]==1 && [groups[@"pending"] count]==1,@"filter unstable, duplicate and incompatible candidates");
-    NSDictionary *pending=[groups[@"pending"] firstObject];
-    Check([pending[@"class"] isEqual:@"SamplePlayBar"] && [pending[@"rejected"] boolValue],@"prior rejection distinct from pending");
+    Check([groups[@"approved"] count]==1 && [groups[@"pending"] count]==0 &&
+          [groups[@"rejected"] count]==1,@"filter unstable, duplicate and incompatible candidates");
+    NSDictionary *denied=[groups[@"rejected"] firstObject];
+    Check([denied[@"class"] isEqual:@"SamplePlayBar"] && [denied[@"rejected"] boolValue] &&
+          [denied[@"observations"] isEqual:@2],@"prior rejection remains distinct from pending with genuine evidence");
     Check([[[groups[@"approved"] firstObject] objectForKey:@"observations"] isEqual:@3],@"saved and observed rows merged");
 }
 
