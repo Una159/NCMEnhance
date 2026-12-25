@@ -25,6 +25,7 @@ FOUNDATION_EXPORT NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifi
                                                               NSInteger availability, NSDictionary *snapshot);
 
 // Previously approved entries can be revoked without observing the UI again.
+// Rejected entries remain visible in their own group even with zero samples.
 // Only stable, role-compatible observations are offered for a new approval.
 FOUNDATION_EXPORT NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroups(
     NSArray<NSDictionary *> *candidates, NSDictionary *records);

@@ -185,6 +185,27 @@ static void CheckScopedReview(void) {
           @"Malformed observations must not even appear as collecting");
     Check([NMVisualReviewGroups(stable,records) isEqual:NMVisualReviewGroupsForFeature(stable,records,nil)],
           @"The original unfiltered entry point is preserved");
+    NSString *nav=@"FixtureNavigation", *role=@"navigation", *key=NMVisualRecordKey(nav,role);
+    NSDictionary *denial=@{@"class":nav,@"role":role,@"approved":@NO};
+    NSDictionary *restored=@{@"class":nav,@"role":role,@"approved":@NO,@"reviewPending":@YES};
+    groups=NMVisualReviewGroups(@[],@{key:denial});
+    Check([ReviewClasses(groups,@"rejected") isEqual:[NSSet setWithObject:nav]] &&
+          [groups[@"rejected"][0][@"observations"] isEqual:@0],@"rejections survive a cleared observation round");
+    groups=NMVisualReviewGroups(stable,@{key:denial});
+    Check([ReviewClasses(groups,@"rejected") containsObject:nav] &&
+          ![ReviewClasses(groups,@"pending") containsObject:nav],@"rejected sample cannot masquerade as pending");
+    Check(![NMVisualReviewGroupsForFeature(stable,@{key:denial},NMTabGlassID)[@"rejected"] count],
+          @"rejection obeys effect scope");
+    groups=NMVisualReviewGroups(@[],@{key:restored});
+    Check(![groups[@"rejected"] count] && [ReviewClasses(groups,@"collecting") containsObject:nav] &&
+          [groups[@"collecting"][0][@"observations"] isEqual:@0] &&
+          [groups[@"collecting"][0][@"reviewPending"] boolValue],@"reconsideration persists without inventing samples");
+    groups=NMVisualReviewGroups(stable,@{key:restored});
+    Check([ReviewClasses(groups,@"pending") containsObject:nav] &&
+          ![NMVisualApprovedRoles(@{key:restored}) count],@"reconsideration needs explicit confirmation");
+    Check(!NMHostContainerCanMatch(@{@"tab|NMHomeTabbarView":@{@"class":@"NMHomeTabbarView",@"role":@"tab",
+          @"approved":@NO,@"reviewPending":@YES}},@"NMHomeTabbarView",@"tab"),@"restored rejection still blocks automatic host matching");
+    Check(![NMVisualReviewGroups(@[],@{@"wrong":denial})[@"rejected"] count],@"invalid saved key cannot become a rejection row");
     NSLog(@"Component review passed: 6 effect scopes, deduplication and malformed observations");
 }
 

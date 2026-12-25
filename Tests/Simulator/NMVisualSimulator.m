@@ -218,6 +218,13 @@ static NSUInteger InterfaceReloadCount(void) {
     return 0;
 }
 
+static NSInteger ReviewSection(UITableViewController *page, NSString *title) {
+    for (NSInteger section=0;section<page.tableView.numberOfSections;section++)
+        if ([[page tableView:page.tableView titleForHeaderInSection:section] isEqual:title]) return section;
+    Check(NO,[NSString stringWithFormat:@"Missing review section %@",title]);
+    return NSNotFound;
+}
+
 static void Select(UITableViewController *page, NSInteger section, NSInteger row) {
     NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:section];
     [page.tableView.delegate tableView:page.tableView didSelectRowAtIndexPath:path];
@@ -1155,7 +1162,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Expected five advanced groups, no repeated configuration or about");
         NSUInteger rows=0;
         for (NSInteger i=0;i<5;i++) rows+=[panel.tableView numberOfRowsInSection:i];
-        Check(rows==15,@"Lost an advanced action or observation switch");
+        Check(rows==13,@"Expected one complete diagnostic export; remaining advanced actions preserved");
         Capture(app.window,@"diagnostics-light.png");
         Select(panel,0,0);
     }];
@@ -1304,8 +1311,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check([page isKindOfClass:NMInterfaceVerificationViewController.class] &&
               app.navigation.viewControllers.count==3 && !page.presentedViewController,
               @"Unapproved preview must open exactly one scoped verification page");
-        VerifyRows(page,1);
-        Check(page.tableView.numberOfSections==1 && page.navigationItem.rightBarButtonItems.count==1 &&
+        VerifyRows(page,2);
+        NSInteger denied=ReviewSection(page,@"已拒绝");
+        Check(page.tableView.numberOfSections==2 && [page.tableView numberOfRowsInSection:denied]==2 && page.navigationItem.rightBarButtonItems.count==1 &&
               [[page tableView:page.tableView titleForHeaderInSection:0] isEqual:NMFeatureWithIdentifier(NMTabGlassID).title],
               @"Other approvals or global reset leaked into the filtered view");
         Check([Saved() isEqual:app.beforePreview] && [NMInterfaceVerificationSnapshot() isEqual:app.beforeReview] &&
@@ -1370,13 +1378,14 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"single tab sample stays read only in filtered view" delay:0.3 check:^(NMVisualTestApp *app) {
         NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
         VerifyRows(page,2);
-        NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:1];
-        UITableViewCell *cell=[page.tableView cellForRowAtIndexPath:path];
-        Check(page.tableView.numberOfSections==2 && [page.tableView numberOfRowsInSection:1]==1 &&
+        NSInteger collecting=ReviewSection(page,@"样本不足");
+        NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:collecting];
+        UITableViewCell *cell=[page tableView:page.tableView cellForRowAtIndexPath:path];
+        Check(page.tableView.numberOfSections==3 && [page.tableView numberOfRowsInSection:collecting]==1 &&
               [cell.detailTextLabel.text isEqual:@"NMReviewTabBar"] && [cell.textLabel.text containsString:@"1/2"] &&
               ![page tableView:page.tableView willSelectRowAtIndexPath:path],@"One instance became actionable or scope leaked");
         Capture(app.window,@"components-scoped.png");
-        Select(page,1,0);
+        Select(page,collecting,0);
         NSDictionary *one=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
         NSDictionary *incomplete=[one[@"groups"][@"collecting"] firstObject];
         [app.window addSubview:[NMReviewTabBar new]];
@@ -1388,10 +1397,11 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"stable component requires explicit confirmation sheet" delay:0.25 check:^(NMVisualTestApp *app) {
         NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
         VerifyRows(page,2);
-        UITableViewCell *row=[page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:1]];
+        NSInteger pending=ReviewSection(page,@"可核对");
+        UITableViewCell *row=[page tableView:page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:pending]];
         Check([row.textLabel.text containsString:@"待确认"] && [row.detailTextLabel.text containsString:@"2 个实例"],
               @"Second independent instance did not unlock manual review");
-        Select(page,1,0);
+        Select(page,pending,0);
     }];
     [self add:@"review sheet cannot silently approve or start preview" delay:0.8 check:^(NMVisualTestApp *app) {
         UIAlertController *sheet=(id)app.navigation.topViewController.presentedViewController;
@@ -1409,10 +1419,13 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"full review groups and explicit observation reset" delay:0.45 check:^(NMVisualTestApp *app) {
         NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
         VerifyRows(page,4);
-        Check(page.tableView.numberOfSections==4 &&
-              [page.tableView numberOfRowsInSection:1]==2 && [page.tableView numberOfRowsInSection:2]==2 &&
-              [page.tableView numberOfRowsInSection:3]==1 && page.navigationItem.rightBarButtonItems.count==2,
-              @"Expected two approvals, two stable candidates and one incomplete class");
+        Check(page.tableView.numberOfSections==5 &&
+              [page.tableView numberOfRowsInSection:ReviewSection(page,@"已拒绝")]==2 &&
+              [page.tableView numberOfRowsInSection:ReviewSection(page,@"已确认")]==2 &&
+              [page.tableView numberOfRowsInSection:ReviewSection(page,@"可核对")]==2 &&
+              [page.tableView numberOfRowsInSection:ReviewSection(page,@"样本不足")]==1 &&
+              page.navigationItem.rightBarButtonItems.count==2,
+              @"Expected two rejections, two approvals, two stable candidates and one incomplete class");
         Capture(app.window,@"components.png");
         PressItem(page.navigationItem.rightBarButtonItems.lastObject);
     }];
@@ -1443,17 +1456,35 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(NMInterfaceCommitReviewDecision(row,nil,generation,NO),@"Fresh rejection failed");
         Check(!NMInterfaceCommitReviewDecision(row,nil,generation,YES),@"Stale unreviewed state overrode a rejection");
         NSDictionary *rejected=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
-        NSDictionary *retry=[rejected[@"groups"][@"pending"] firstObject];
+        NSDictionary *retry=nil;
+        for (NSDictionary *entry in rejected[@"groups"][@"rejected"])
+            if ([entry[@"class"] isEqual:@"NMReviewTabBar"]) retry=entry;
         NSDictionary *record=rejected[@"records"][@"tab|NMReviewTabBar"];
-        Check([retry[@"rejected"] boolValue] && NMInterfaceCommitReviewDecision(retry,record,generation,YES),
-              @"Explicit reconsideration did not work");
+        Check([retry[@"rejected"] boolValue] && !NMInterfaceCommitReviewDecision(retry,record,generation,YES),
+              @"Rejected row cannot skip restoration");
+        Check(NMInterfaceRestoreRejectedReview(retry,record) &&
+              !NMInterfaceRestoreRejectedReview(retry,record) &&
+              !NMInterfaceVerificationIsApproved(@"NMReviewTabBar",@"tab") && !Material(first),
+              @"Reconsideration failed, enabled a style, or accepted stale state");
+        NSDictionary *pendingReview=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        NSDictionary *pendingRecord=pendingReview[@"records"][@"tab|NMReviewTabBar"];
+        Check([pendingRecord[@"reviewPending"] boolValue] &&
+              NMInterfaceCommitReviewDecision([pendingReview[@"groups"][@"pending"] firstObject],pendingRecord,generation,YES),
+              @"Explicit fresh confirmation after restoration did not work");
         Check([[[NMInterfaceStableCandidates() firstObject] objectForKey:@"safeToModify"] boolValue] &&
               !Material(first) && ![Saved()[NMTabGlassID] boolValue],@"Approval changed a switch or failed to update contract");
         NMInterfaceVerificationRecord(@"NMReviewTabBar",@"tab",NO,@"different editor rejected again");
         Check(!NMInterfaceCommitReviewDecision(retry,record,generation,YES),@"Same boolean, different decision was accepted");
         NSDictionary *current=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        NSDictionary *freshRejected=nil;
+        for (NSDictionary *entry in current[@"groups"][@"rejected"])
+            if ([entry[@"class"] isEqual:@"NMReviewTabBar"]) freshRejected=entry;
+        Check(!NMInterfaceRestoreRejectedReview(retry,record) &&
+              NMInterfaceRestoreRejectedReview(freshRejected,current[@"records"][@"tab|NMReviewTabBar"]),
+              @"Stale denial can overwrite a newer decision, or current denial was not restorable");
+        current=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
         Check(NMInterfaceCommitReviewDecision([current[@"groups"][@"pending"] firstObject],
-              current[@"records"][@"tab|NMReviewTabBar"],generation,YES),@"Cannot approve after refresh");
+              current[@"records"][@"tab|NMReviewTabBar"],generation,YES),@"Cannot approve after explicit restore and refresh");
         PressItem(app.navigation.topViewController.navigationItem.rightBarButtonItems.firstObject);
     }];
     [self add:@"saved component remains revocable after reset and opt out" delay:0.3 check:^(NMVisualTestApp *app) {
@@ -1471,6 +1502,28 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"A pending trial, preference write or observation survived cleanup");
         PressItem(page.navigationItem.rightBarButtonItems.firstObject);
         Check(!page.navigationItem.rightBarButtonItems.lastObject.enabled,@"Clear must be disabled on an empty round");
+        NSDictionary *denied=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        NSDictionary *deniedRow=nil;
+        for (NSDictionary *entry in denied[@"groups"][@"rejected"])
+            if ([entry[@"class"] isEqual:@"NMReviewTabBar"]) deniedRow=entry;
+        Check([deniedRow[@"observations"] isEqual:@0],@"Saved refusal disappeared after observations cleared");
+        NSInteger deniedSection=ReviewSection(page,@"已拒绝");
+        NSInteger rowIndex=[denied[@"groups"][@"rejected"] indexOfObject:deniedRow];
+        Select(page,deniedSection,rowIndex);
+        UIAlertController *sheet=(id)page.presentedViewController;
+        Check([sheet isKindOfClass:UIAlertController.class] && [sheet.actions.firstObject.title isEqual:@"恢复待核对"] &&
+              sheet.actions.count==2 && !NMInterfaceVerificationIsApproved(@"NMReviewTabBar",@"tab"),
+              @"Rejected component must offer only restoration and cancel");
+        [sheet dismissViewControllerAnimated:NO completion:nil];
+        Check(NMInterfaceRestoreRejectedReview(deniedRow,denied[@"records"][@"tab|NMReviewTabBar"]),
+              @"Refusal cannot be restored without observations");
+        NSDictionary *restored=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        NSDictionary *collecting=[restored[@"groups"][@"collecting"] firstObject];
+        Check([collecting[@"class"] isEqual:@"NMReviewTabBar"] && [collecting[@"observations"] isEqual:@0] &&
+              !NMInterfaceCommitReviewDecision(collecting,restored[@"records"][@"tab|NMReviewTabBar"],
+                [restored[@"generation"] unsignedIntegerValue],YES) &&
+              !NMInterfaceVerificationIsApproved(@"NMReviewTabBar",@"tab") && [Saved() isEqual:app.beforePreview],
+              @"Unobserved reconsideration cannot grant approval or change switches");
     }];
 }
 
@@ -2186,8 +2239,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
     [self add:@"singleton verification appears without observer opt in" delay:0.7 check:^(NMVisualTestApp *app) {
         NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
-        Check(page.tableView.numberOfSections==2 && [page.tableView numberOfRowsInSection:1]==1 &&
-              [[page tableView:page.tableView titleForHeaderInSection:1] isEqual:@"可核对"],
+        NSInteger pending=ReviewSection(page,@"可核对");
+        Check([page.tableView numberOfRowsInSection:pending]==1,
               @"Live home bar missing from verification under the plugin sheet");
         [app.navigation popToRootViewControllerAnimated:NO];
     }];
@@ -2280,8 +2333,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"home cleanup leaves no overlay or fabricated samples" delay:0.25 check:^(NMVisualTestApp *app) {
         Check(!Material(app.homeBar) && [app.homeBar.backgroundColor isEqual:UIColor.systemTealColor] &&
               [Saved()[NMTabGlassID] boolValue] && [Saved()[@"experience.internal_ads"] boolValue] &&
-              [NMInterfaceComponentReviewSnapshot(NMTabGlassID)[@"homeCandidate"][@"rejected"] boolValue],
-              @"Revocation mutated saved feature switches or lost the rejection");
+              ![NMInterfaceComponentReviewSnapshot(NMTabGlassID)[@"homeCandidate"] count] &&
+              NMVisualDenialMatches(NMInterfaceVerificationSnapshot()[@"tab|NMHomeTabbarView"],@"NMHomeTabbarView",@"tab"),
+              @"Revocation mutated saved feature switches, exposed a direct approval or lost the rejection");
         [app.homeBar removeFromSuperview];
         Check(!NMHomeTabBarTicket() && !NMHomeTabBarAttachments().count && !NMInterfaceHierarchyLiveSamples().count,
               @"Detached bar left evidence");

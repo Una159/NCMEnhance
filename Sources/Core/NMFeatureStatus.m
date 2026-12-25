@@ -217,23 +217,43 @@ NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroupsForFeatu
     }
 
     NSMutableArray *saved=[NSMutableArray array], *pending=[NSMutableArray array];
-    NSMutableArray *collecting=[NSMutableArray array];
+    NSMutableArray *collecting=[NSMutableArray array], *rejected=[NSMutableArray array];
+    NSMutableSet<NSString *> *handled=[NSMutableSet set];
     for (NSString *name in [approved.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         if (!NMReviewIncludesRole(approved[name],identifier)) continue;
         [saved addObject:@{@"class":name,@"role":approved[name],@"observations":seen[name] ?: @0,
                            @"approved":@YES,@"rejected":@NO}];
+        [handled addObject:name];
+    }
+    // Persisted rejections remain discoverable after restart or observation
+    // reset. A restored denial remains blocked until the user confirms it.
+    NSMutableDictionary<NSString *,NSDictionary *> *denied=[NSMutableDictionary dictionary];
+    for (id key in records) {
+        id entry=records[key];
+        if (![entry isKindOfClass:NSDictionary.class]) continue;
+        NSString *name=entry[@"class"], *role=NMVisualRoleForClassName(name);
+        if (!NMReviewIncludesRole(role,identifier) || ![key isEqual:NMVisualRecordKey(name,role)] ||
+            !NMVisualDenialMatches(entry,name,role)) continue;
+        denied[name]=entry;
+    }
+    for (NSString *name in [denied.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSDictionary *entry=denied[name];
+        NSNumber *count=seen[name] ?: @0;
+        BOOL reconsidering=NMVisualReviewIsPending(entry,name,entry[@"role"]);
+        NSMutableArray *destination=reconsidering ? (count.unsignedIntegerValue>=2 ? pending : collecting) : rejected;
+        [destination addObject:@{@"class":name,@"role":entry[@"role"],@"observations":count,
+                                 @"approved":@NO,@"rejected":@(!reconsidering),@"reviewPending":@(reconsidering)}];
+        [handled addObject:name];
     }
     for (NSString *name in [seen.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        if (approved[name]) continue;
+        if ([handled containsObject:name]) continue;
         NSString *role=NMVisualRoleForClassName(name);
-        NSDictionary *entry=records[NMVisualRecordKey(name,role)];
-        BOOL rejected=[entry isKindOfClass:NSDictionary.class] && [entry[@"class"] isEqual:name] &&
-                      [entry[@"role"] isEqual:role] && [entry[@"approved"] isEqual:@NO];
         NSMutableArray *destination=seen[name].unsignedIntegerValue>=2 ? pending : collecting;
         [destination addObject:@{@"class":name,@"role":role,@"observations":seen[name],
-                                 @"approved":@NO,@"rejected":@(rejected)}];
+                                 @"approved":@NO,@"rejected":@NO}];
     }
-    return @{@"approved":[saved copy],@"pending":[pending copy],@"collecting":[collecting copy]};
+    return @{@"approved":[saved copy],@"pending":[pending copy],@"collecting":[collecting copy],
+             @"rejected":[rejected copy]};
 }
 
 NSDictionary<NSString *,NSArray<NSDictionary *> *> *NMVisualReviewGroups(

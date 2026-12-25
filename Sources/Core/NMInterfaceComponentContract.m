@@ -59,16 +59,17 @@ NSDictionary *NMInterfaceComponentReviewSnapshot(NSString *effectIdentifier) {
     NSDictionary *previous=records[NMVisualRecordKey(home,@"tab")];
     NSNumber *seen=evidence[@"counts"][home] ?: @0;
     NSDictionary *direct=nil;
-    if (ticket && seen.unsignedIntegerValue<2 && !NMVisualApprovalMatches(previous,home,@"tab")) {
-        BOOL rejected=[previous isKindOfClass:NSDictionary.class] && [previous[@"approved"] isEqual:@NO];
+    BOOL explicitlyRejected=NMVisualDenialMatches(previous,home,@"tab") &&
+                            !NMVisualReviewIsPending(previous,home,@"tab");
+    if (ticket && seen.unsignedIntegerValue<2 && !explicitlyRejected && !NMVisualApprovalMatches(previous,home,@"tab")) {
         direct=@{@"class":home,@"role":@"tab",@"observations":seen,@"approved":@NO,
-                 @"rejected":@(rejected),@"homeTicket":ticket};
+                 @"rejected":@NO,@"reviewPending":@(NMVisualReviewIsPending(previous,home,@"tab")),@"homeTicket":ticket};
         NSMutableArray *pending=[groups[@"pending"] mutableCopy];
         [pending insertObject:direct atIndex:0];
         NSMutableArray *collecting=[NSMutableArray array];
         for (NSDictionary *row in groups[@"collecting"])
             if (![row[@"class"] isEqual:home]) [collecting addObject:row];
-        groups=@{@"approved":groups[@"approved"],@"pending":[pending copy],@"collecting":[collecting copy]};
+        groups=@{@"approved":groups[@"approved"],@"pending":[pending copy],@"collecting":[collecting copy],@"rejected":groups[@"rejected"]};
     }
     return @{@"groups":groups,@"records":records,@"count":@([evidence[@"samples"] count]),
              @"homeCandidate":direct ?: @{},
@@ -87,6 +88,7 @@ BOOL NMInterfaceCommitReviewDecision(NSDictionary *row, NSDictionary *expectedRe
     if (current!=expectedRecord && ![current isEqual:expectedRecord]) return NO;
     BOOL wasApproved=NMVisualApprovalMatches(current,name,role);
     if (![row[@"approved"] isEqual:@(wasApproved)]) return NO;
+    if (NMVisualDenialMatches(current,name,role) && !NMVisualReviewIsPending(current,name,role)) return NO;
     if (wasApproved) {
         if (approve) return NO;
     } else if (row[@"homeTicket"]) {
@@ -106,4 +108,12 @@ BOOL NMInterfaceCommitReviewDecision(NSDictionary *row, NSDictionary *expectedRe
         approve ? (row[@"homeTicket"] ? @"confirmed live home bar" : @"approved from on-device candidate inspector") :
         (wasApproved ? @"revoked from on-device candidate inspector" : @"rejected from on-device candidate inspector"));
     return YES;
+}
+
+BOOL NMInterfaceRestoreRejectedReview(NSDictionary *row, NSDictionary *expectedRecord) {
+    if (!NSThread.isMainThread || ![row isKindOfClass:NSDictionary.class] ||
+        ![row[@"rejected"] isEqual:@YES] || ![row[@"approved"] isEqual:@NO]) return NO;
+    NSString *name=row[@"class"], *role=NMVisualRoleForClassName(name);
+    if (!role || ![role isEqual:row[@"role"]]) return NO;
+    return NMInterfaceVerificationReconsider(name,role,expectedRecord);
 }

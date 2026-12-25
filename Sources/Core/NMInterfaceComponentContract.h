@@ -9,3 +9,5 @@ FOUNDATION_EXPORT NSDictionary *NMInterfaceComponentReviewSnapshot(NSString *eff
 // approved class remains revocable even after all observations are cleared.
 FOUNDATION_EXPORT BOOL NMInterfaceCommitReviewDecision(NSDictionary *row, NSDictionary *expectedRecord,
                                                        NSUInteger generation, BOOL approve);
+// A rejection may only be returned to pending, without authorization.
+FOUNDATION_EXPORT BOOL NMInterfaceRestoreRejectedReview(NSDictionary *row, NSDictionary *expectedRecord);

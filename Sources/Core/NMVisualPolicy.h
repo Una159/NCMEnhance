@@ -42,6 +42,18 @@ static inline BOOL NMVisualApprovalMatches(id record, NSString *name, NSString *
            [approved isKindOfClass:NSNumber.class] && [approved isEqualToNumber:@YES];
 }
 
+// Reconsideration is persisted as a denied record until a fresh explicit
+// confirmation. It must never become permission through automatic discovery.
+static inline BOOL NMVisualDenialMatches(id record, NSString *name, NSString *role) {
+    if (![record isKindOfClass:NSDictionary.class] || !name.length || !role.length) return NO;
+    NSDictionary *entry=record;
+    return [entry[@"class"] isEqual:name] && [entry[@"role"] isEqual:role] &&
+           [entry[@"approved"] isKindOfClass:NSNumber.class] && [entry[@"approved"] isEqualToNumber:@NO];
+}
+static inline BOOL NMVisualReviewIsPending(id record, NSString *name, NSString *role) {
+    return NMVisualDenialMatches(record,name,role) && [record[@"reviewPending"] isEqual:@YES];
+}
+
 // Require a verified class or an eligible, explicitly requested host instance.
 // An attached view can initially have zero size: wait for valid geometry.
 static inline NMVisualEffects NMVisualPlan(NSString *role, NMVisualEffects requested,
