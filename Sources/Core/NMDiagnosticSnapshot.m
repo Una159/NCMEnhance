@@ -300,6 +300,9 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             [text appendFormat:@"- strongGlass strategy=%@ passes=%@ budgetHits=%@ conflicts=%@ lastMS=%@ maxMS=%@ renderer=%@\n",
                 strong[@"strategy"],strong[@"passes"],strong[@"budgetHits"],strong[@"conflicts"],
                 strong[@"lastMilliseconds"],strong[@"maxMilliseconds"],strong[@"renderer"]];
+            [text appendFormat:@"- strongGlass scanMS=%@ renderMS=%@ clippedBranches=%@\n",
+                strong[@"lastScanMilliseconds"] ?: @0,strong[@"lastRenderMilliseconds"] ?: @0,
+                strong[@"clippedBranches"] ?: @0];
             NSDictionary *lastHost=strong[@"lastHostPass"];
             if ([lastHost count])
                 [text appendFormat:@"- strongGlass lastHost uptime=%@ matched=%@ mounted=%@ native=%@\n",
@@ -310,6 +313,12 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
                     lastHost[@"buttons"][@"otherControl"] ?: @0,lastHost[@"buttons"][@"otherAccessible"] ?: @0,
                     lastHost[@"buttons"][@"eligible"] ?: @0,lastHost[@"buttons"][@"notApplied"] ?: @0,
                     lastHost[@"mounted"][@"buttons"] ?: @0];
+            NSDictionary *roleEvidence=strong[@"lastRoleEvidence"];
+            for (NSString *role in [[roleEvidence allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+                NSDictionary *entry=roleEvidence[role];
+                [text appendFormat:@"- strongGlass observed %@ uptime=%@ limited=%@ classes=%@\n",
+                    role,entry[@"uptime"],entry[@"limited"],entry[@"classes"]];
+            }
             for (NSString *role in [[strong[@"requested"] allKeys] sortedArrayUsingSelector:@selector(compare:)])
                 [text appendFormat:@"- strongGlass %@ matched=%@ mounted=%@ applied=%@ restored=%@ lastClass=%@\n",
                     role,strong[@"lastPass"][@"matched"][role] ?: @0,strong[@"active"][role] ?: @0,

@@ -2442,6 +2442,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Set(NMStrongGlassID(@"cards"),YES);
         NMStrongGlassReconcileWindow(app.window);
         Check(Material(card) && Material(comment),@"Independent card switch does not mount");
+        NSDictionary *observed=NMStrongGlassSnapshot()[@"lastRoleEvidence"];
+        Check([observed[@"comments"][@"classes"][@"NMTestCommentInputView"][@"eligible"] unsignedIntegerValue]>0 &&
+              [observed[@"cards"][@"classes"][@"NMTestCardView"][@"eligible"] unsignedIntegerValue]>0,
+              @"Role discovery must distinguish eligible real surfaces and preserve per-role evidence");
         Set(NMStrongGlassID(@"comments"),NO);
         NMStrongGlassReconcileWindow(app.window);
         Check(!Material(comment) && Material(card),@"Disabling comments touched another scope");
@@ -2454,6 +2458,26 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Strong disable must restore colors and retain cumulative evidence");
         NSDictionary *lastHost=state[@"lastHostPass"];
         Check([lastHost[@"mounted"][@"tab"] unsignedIntegerValue]>0,@"Host mount evidence lost after shutdown");
+        UISearchBar *searchBar=[[UISearchBar alloc] initWithFrame:CGRectMake(10,470,size.width-20,56)];
+        [root addSubview:searchBar];
+        [searchBar layoutIfNeeded];
+        UIView *clipped=[[UIView alloc] initWithFrame:CGRectMake(0,size.height+100,200,60)];
+        clipped.clipsToBounds=YES;
+        [root addSubview:clipped];
+        UISearchTextField *offscreen=[[UISearchTextField alloc] initWithFrame:CGRectMake(0,0,180,44)];
+        [clipped addSubview:offscreen];
+        Set(NMStrongGlassID(@"search"),YES);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(searchBar.searchTextField) && !Material(offscreen) &&
+              searchBar.searchTextField.userInteractionEnabled,@"Visible search input must render without touching clipped subtree");
+        NSDictionary *searchEvidence=NMStrongGlassSnapshot();
+        Check([searchEvidence[@"clippedBranches"] unsignedIntegerValue]>0 &&
+              [searchEvidence[@"lastRoleEvidence"][@"search"][@"classes"] count]>0,
+              @"Search role and clipping diagnostics missing");
+        Set(NMStrongGlassID(@"search"),NO);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(!Material(searchBar.searchTextField),@"Search switch off did not restore");
+        [searchBar removeFromSuperview]; [clipped removeFromSuperview];
         UIButton *action=[UIButton buttonWithType:UIButtonTypeSystem];
         action.frame=CGRectMake(20,100,84,44);
         [action setTitle:@"播放" forState:UIControlStateNormal];

@@ -64,6 +64,9 @@ static NSTimer *reconcileTimer;
 static BOOL pending, reconciling;
 static NSUInteger passes, budgetHits, conflictCount;
 static double lastMilliseconds, maxMilliseconds;
+static double lastScanMilliseconds, lastRenderMilliseconds;
+static NSUInteger clippedBranches;
+static NSMutableDictionary<NSString *,NSDictionary *> *lastRoleEvidence;
 
 static NSString *NMStrongName(id object) {
     return object ? NSStringFromClass(object_getClass(object)) : @"";
@@ -107,7 +110,7 @@ static void NMStrongInitialize(void) {
     applied=[NSMutableDictionary dictionary];
     restored=[NSMutableDictionary dictionary];
     lastTarget=[NSMutableDictionary dictionary];
-    lastPass=@{}; lastHostPass=@{};
+    lastPass=@{}; lastHostPass=@{}; lastRoleEvidence=[NSMutableDictionary dictionary];
 }
 
 static BOOL NMStrongHasAncestor(UIView *view, NSString *name) {
@@ -266,22 +269,89 @@ static BOOL NMStrongPlaceholder(NSString *name) {
                                    @"progresscell",@"emptycell",@"errorcell"]);
 }
 
+// The 9.6.43 trace contained this UIKit search shell rather than a
+// UISearchTextField candidate. Only recognize it with an actual attached
+// public search input; never mount on the observed background/label.
+static BOOL NMStrongSearchShell(NSString *name) {
+    return [name isEqual:@"_UISearchBarSearchContainerView"];
+}
+
+static BOOL NMStrongContainsSearchInput(UIView *view, UIWindow *window) {
+    NSMutableArray<UIView *> *nodes=[NSMutableArray array];
+    for (UIView *child in view.subviews) {
+        if (nodes.count>=32) break;
+        [nodes addObject:child];
+    }
+    for (NSUInteger i=0; i<nodes.count && i<32; i++) {
+        UIView *node=nodes[i];
+        if (node.hidden || node.alpha<.05 || node.window!=window) continue;
+        if ([node isKindOfClass:UISearchTextField.class] ||
+            [node isKindOfClass:UITextField.class]) {
+            CGRect rect;
+            if (NMStrongVisibleRect(node,window,&rect) && rect.size.width>=64) return YES;
+        }
+        for (UIView *child in node.subviews) {
+            if (nodes.count>=32) break;
+            [nodes addObject:child];
+        }
+    }
+    return NO;
+}
+
+static NSString *NMStrongObservedRole(UIView *view, NSString *name, NSDictionary *requested) {
+    // Cache class semantics only, not instances, visibility or approvals.
+    // Keep the map bounded: runtime subclasses and unknown RN wrappers
+    // must not cause unbounded growth over a long listening session.
+    static NSCache<NSString *,NSString *> *roles;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ roles=[NSCache new]; roles.countLimit=512; });
+    NSString *role=[roles objectForKey:name];
+    if (!role) {
+        if ([view isKindOfClass:UISearchTextField.class] || NMStrongSearchShell(name)) role=@"search";
+        else if ([view isKindOfClass:UINavigationBar.class]) role=@"navigation";
+        else if ([name hasPrefix:@"NM"] || [name hasPrefix:@"RN"] || [name hasPrefix:@"RCT"]) {
+            NSString *lower=name.lowercaseString;
+            if ([lower containsString:@"search"]) role=@"search";
+            else if ([lower containsString:@"lyric"] || [lower containsString:@"lrc"]) role=@"lyrics";
+            else if ([lower containsString:@"comment"] || [lower containsString:@"reply"]) role=@"comments";
+            else if ([lower containsString:@"menu"] || [lower containsString:@"actionpanel"]) role=@"menus";
+            else if ([lower containsString:@"card"]) role=@"cards";
+            else if ([lower containsString:@"navigationbar"] || [lower containsString:@"navibar"]) role=@"navigation";
+        }
+        if (!role) role=@"";
+        [roles setObject:role forKey:name];
+    }
+    return role.length && requested[role] ? role : nil;
+}
+
+static void NMStrongRecordRole(NSMutableDictionary *evidence, NSString *role, NSString *name, NSString *reason) {
+    if (!role || !name.length) return;
+    NSMutableDictionary *classes=evidence[role];
+    if (!classes) { classes=[NSMutableDictionary dictionary]; evidence[role]=classes; }
+    NSMutableDictionary *reasons=classes[name];
+    if (!reasons) {
+        if (classes.count>=12) return;
+        reasons=[NSMutableDictionary dictionary]; classes[name]=reasons;
+    }
+    NMStrongCount(reasons,reason);
+}
+
 static BOOL NMStrongPotential(UIView *view, NSString *name) {
     if (NMStrongPlaceholder(name)) return NO;
     if ([view isKindOfClass:UITableViewCell.class] || [view isKindOfClass:UICollectionViewCell.class] ||
         [view isKindOfClass:UINavigationBar.class] || [view isKindOfClass:UISearchTextField.class] ||
         [view isKindOfClass:UIToolbar.class] || [view isKindOfClass:UITabBar.class] ||
         [view.accessibilityIdentifier isEqual:@"NCMEnhance.inlineEntry"]) return YES;
-    if ([name isEqual:@"_UIBottomTabBarGroupView"] || [name containsString:@"_UITabBarPlatterView"]) return YES;
+    if (NMStrongSearchShell(name) || [name isEqual:@"_UIBottomTabBarGroupView"] || [name containsString:@"_UITabBarPlatterView"]) return YES;
     return [name hasPrefix:@"NM"] && NMStrongContains(name,@[@"tabbar",@"playview",
         @"navigation",@"navibar",@"search",@"lyric",@"lrc",@"comment",@"reply",@"menu",
-        @"card",@"control",@"toolbar",@"actionbar",@"operationbar",@"buttonbar",@"bottomview"]);
+        @"card",@"control",@"toolbar",@"actionbar",@"operationbar",@"buttonbar",@"bottomview",@"toolview",@"toolpanel"]);
 }
 
-static NSString *NMStrongRole(UIView *view, CGRect rect, NSDictionary *requested, NSUInteger *rank) {
-    NSString *name=NMStrongName(view), *role=nil;
-    BOOL plugin=NMInterfaceHierarchyIsSettingsView(view);
-    BOOL hostSettings=NMStrongOwner(view,@"NMSettingTabViewController");
+static NSString *NMStrongRole(UIView *view, NSString *name, NSString *buttonKind, CGRect rect,
+                              NSDictionary *requested, BOOL plugin, NSUInteger *rank) {
+    NSString *role=nil;
+    BOOL hostSettings=!plugin && NMStrongOwner(view,@"NMSettingTabViewController");
     BOOL row=[view isKindOfClass:UITableViewCell.class] || [view isKindOfClass:UICollectionViewCell.class];
     BOOL navigation=[view isKindOfClass:UINavigationBar.class];
     BOOL search=[view isKindOfClass:UISearchTextField.class];
@@ -294,7 +364,7 @@ static NSString *NMStrongRole(UIView *view, CGRect rect, NSDictionary *requested
         }
         return nil;
     }
-    if (requested[@"buttons"] && NMStrongButtonSafe(view,rect,NMStrongButtonKind(view))) {
+    if (buttonKind && NMStrongButtonSafe(view,rect,buttonKind)) {
         *rank=50; return @"buttons";
     }
     if (!NMStrongPlainSurface(view) && !row && !navigation && !search && ![view isKindOfClass:UITabBar.class]) return nil;
@@ -318,11 +388,16 @@ static NSString *NMStrongRole(UIView *view, CGRect rect, NSDictionary *requested
         return @"tab";
     }
     if (search && requested[@"search"]) { *rank=85; return @"search"; }
+    if (requested[@"search"] && NMStrongSearchShell(name) &&
+        rect.size.height>=28 && rect.size.height<=100 && rect.size.width>=88 &&
+        NMStrongContainsSearchInput(view,view.window)) {
+        *rank=80; return @"search";
+    }
     if (navigation && requested[@"navigation"]) { *rank=75; return @"navigation"; }
     BOOL host=[name hasPrefix:@"NM"];
-    BOOL play=NMStrongOwner(view,@"NMPlayViewController");
+    BOOL playRoot=[name isEqual:@"NMPlayView"];
     // Full player is a background-only surface. Prefer its visible controls.
-    if (play && [name isEqual:@"NMPlayView"] && requested[@"player"] &&
+    if (playRoot && requested[@"player"] && NMStrongOwner(view,@"NMPlayViewController") &&
         rect.size.width>=view.window.bounds.size.width*.80 &&
         rect.size.height>=view.window.bounds.size.height*.55) {
         *rank=9; return @"player";
@@ -330,11 +405,13 @@ static NSString *NMStrongRole(UIView *view, CGRect rect, NSDictionary *requested
     BOOL compact=rect.size.height>=28 && rect.size.height<=180 &&
         rect.size.width>=88 && view.subviews.count>0;
     BOOL tool=NMStrongContains(name,@[@"toolbar",@"controlview",@"controlsview",@"actionbar",
-        @"inputbar",@"inputview",@"operateview",@"operationbar",@"buttonbar",@"bottomview"]);
+        @"inputbar",@"inputview",@"operateview",@"operationbar",@"buttonbar",@"bottomview",
+        @"toolview",@"toolpanel",@"controlcontainer",@"actioncontainer",@"inputcontainer"]);
     if (compact && (host || [view isKindOfClass:UIToolbar.class])) {
         if (tool && NMStrongContains(name,@[@"lyric",@"lyrics",@"lrc"])) role=@"lyrics";
         else if (tool && NMStrongContains(name,@[@"comment",@"reply"])) role=@"comments";
-        else if (play && (tool || [view isKindOfClass:UIToolbar.class])) role=@"player";
+        else if (requested[@"player"] && (tool || [view isKindOfClass:UIToolbar.class]) &&
+                 NMStrongOwner(view,@"NMPlayViewController")) role=@"player";
         else if (host && NMStrongContains(name,@[@"navigationbar",@"navibar",@"navigationview"])) role=@"navigation";
         else if (host && NMStrongContains(name,@[@"searchbar",@"searchinput",@"searchbox"])) role=@"search";
         if (role && requested[role]) { *rank=60; return role; }
@@ -540,6 +617,12 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
     state.material.layer.borderColor=rim.CGColor;
 }
 
+static BOOL NMStrongClippedBranch(UIView *view, UIWindow *window) {
+    if (!view.clipsToBounds || view==window || !view.subviews.count) return NO;
+    CGRect frame=[view convertRect:view.bounds toView:window];
+    return !CGRectIntersectsRect(frame,window.bounds);
+}
+
 static UIView *NMStrongRoot(UIWindow *window) {
     UIViewController *controller=window.rootViewController;
     if (!controller) return nil;
@@ -589,35 +672,49 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
         NSMutableDictionary *matched=[NSMutableDictionary dictionary];
         NSMutableDictionary *buttonEvidence=[NSMutableDictionary dictionary];
+        NSMutableDictionary *roleEvidence=[NSMutableDictionary dictionary];
+        NSUInteger clipped=0;
+        BOOL pluginRoot=NMInterfaceHierarchyIsSettingsView(root);
         NSUInteger visited=0;
         BOOL limited=NO;
         for (NSUInteger i=0; i<queue.count; i++) {
             UIView *view=queue[i];
             visited++;
+            NSString *name=NMStrongName(view);
             if (view.window!=window || view.hidden || view.alpha<0.05 ||
-                [view isKindOfClass:UIVisualEffectView.class] || NMStrongSensitiveName(NMStrongName(view)) ||
-                NMStrongPlaceholder(NMStrongName(view))) continue;
+                [view isKindOfClass:UIVisualEffectView.class] || NMStrongSensitiveName(name) ||
+                NMStrongPlaceholder(name)) continue;
+            if (NMStrongClippedBranch(view,window)) { clipped++; continue; }
             CGRect rect;
             NSUInteger rank=0;
             NSString *buttonKind=requested[@"buttons"] ? NMStrongButtonKind(view) : nil;
-            if ((buttonKind || NMStrongPotential(view,NMStrongName(view))) && NMStrongVisibleRect(view,window,&rect)) {
-                NSString *role=NMStrongRole(view,rect,requested,&rank);
-                if (buttonKind && !NMInterfaceHierarchyIsSettingsView(view)) {
+            NSString *observed=pluginRoot ? nil : NMStrongObservedRole(view,name,requested);
+            BOOL potential=buttonKind || NMStrongPotential(view,name);
+            if (potential && NMStrongVisibleRect(view,window,&rect)) {
+                BOOL plugin=pluginRoot || NMInterfaceHierarchyIsSettingsView(view);
+                NSString *role=NMStrongRole(view,name,buttonKind,rect,requested,plugin,&rank);
+                BOOL rejected=role && NMStrongRejected(refused,view);
+                BOOL sensitive=role && !rejected && NMStrongSensitive(view);
+                BOOL eligible=role && !rejected && !sensitive;
+                if (buttonKind && !plugin) {
                     NMStrongCount(buttonEvidence,buttonKind);
-                    if ([role isEqual:@"buttons"] && !NMStrongRejected(refused,view) && !NMStrongSensitive(view))
-                        NMStrongCount(buttonEvidence,@"eligible");
-                    else NMStrongCount(buttonEvidence,@"notApplied");
+                    NMStrongCount(buttonEvidence,[role isEqual:@"buttons"] && eligible ? @"eligible" : @"notApplied");
                 }
-                if (role && !NMStrongRejected(refused,view) && !NMStrongSensitive(view)) {
+                if (!plugin && observed)
+                    NMStrongRecordRole(roleEvidence,observed,name,rejected ? @"refused" : sensitive ? @"protected" :
+                        [role isEqual:observed] ? @"eligible" : @"shapeOrOwner");
+                if (eligible) {
                     NMStrongCandidate *candidate=[NMStrongCandidate new];
                     candidate.view=view; candidate.role=role; candidate.rank=rank; candidate.rect=rect;
-                    if ([role isEqual:@"tab"] && [NMStrongName(view) isEqual:@"NMFlatTabBarHostView"]) {
+                    if ([role isEqual:@"tab"] && [name isEqual:@"NMFlatTabBarHostView"]) {
                         CGFloat radius; NMBarMaterialMode mode;
                         candidate.rect=[view convertRect:NMStrongFrame(view,role,&radius,&mode) toView:window];
                     }
                     [candidates addObject:candidate];
                     NMStrongCount(matched,role);
                 }
+            } else if (observed) {
+                NMStrongRecordRole(roleEvidence,observed,name,potential ? @"notVisible" : @"observeOnly");
             }
             if ([view isKindOfClass:UITextField.class] || [view isKindOfClass:UITextView.class] ||
                 [view isKindOfClass:UIImageView.class] || [view isKindOfClass:UILabel.class]) continue;
@@ -630,6 +727,9 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
                 [queue addObject:child];
             }
         }
+        lastScanMilliseconds=(CACurrentMediaTime()-start)*1000;
+        CFTimeInterval renderStart=CACurrentMediaTime();
+        clippedBranches=clipped;
         [candidates sortUsingComparator:^NSComparisonResult(NMStrongCandidate *a,NMStrongCandidate *b) {
             if (a.rank!=b.rank) return a.rank>b.rank ? NSOrderedAscending : NSOrderedDescending;
             CGFloat aa=a.rect.size.width*a.rect.size.height, bb=b.rect.size.width*b.rect.size.height;
@@ -682,6 +782,7 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         for (NMStrongCandidate *candidate in selected) NMStrongMountCandidate(candidate);
         passes++;
         if (limited) budgetHits++;
+        lastRenderMilliseconds=(CACurrentMediaTime()-renderStart)*1000;
         lastMilliseconds=(CACurrentMediaTime()-start)*1000;
         maxMilliseconds=MAX(lastMilliseconds,maxMilliseconds);
         NSMutableDictionary *live=[NSMutableDictionary dictionary], *native=[NSMutableDictionary dictionary];
@@ -691,14 +792,19 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
             NMStrongCount(live,mount.role);
             if (NMIsLiquidGlass(mount.material.effect)) NMStrongCount(native,mount.role);
         }
-        BOOL plugin=NMInterfaceHierarchyIsSettingsView(root);
+        BOOL plugin=pluginRoot;
         lastPass=@{@"matched":[matched copy],@"mounted":[live copy],@"native":[native copy],
             @"nodes":@(visited),@"limited":@(limited),@"buttons":[buttonEvidence copy],
             @"scene":plugin ? @"plugin-settings" : @"host",
             @"uptime":@(NSProcessInfo.processInfo.systemUptime)};
         // Opening a diagnostic sheet changes the visible root. Keep the last
         // host observation without alleging that its materials are still live.
-        if (!plugin) lastHostPass=lastPass;
+        if (!plugin) {
+            lastHostPass=lastPass;
+            for (NSString *role in roleEvidence)
+                lastRoleEvidence[role]=@{@"classes":[roleEvidence[role] copy],
+                    @"uptime":lastPass[@"uptime"],@"limited":@(limited)};
+        }
     } @finally { reconciling=NO; }
 }
 
@@ -768,6 +874,8 @@ NSDictionary *NMStrongGlassSnapshot(void) {
         @"restored":[restored copy] ?: @{},@"lastTarget":[lastTarget copy] ?: @{},
         @"lastPass":lastPass ?: @{},@"passes":@(passes),@"budgetHits":@(budgetHits),@"conflicts":@(conflictCount),
         @"lastMilliseconds":@(lastMilliseconds),@"maxMilliseconds":@(maxMilliseconds),
+        @"lastScanMilliseconds":@(lastScanMilliseconds),@"lastRenderMilliseconds":@(lastRenderMilliseconds),
+        @"clippedBranches":@(clippedBranches),@"lastRoleEvidence":[lastRoleEvidence copy] ?: @{},
         @"renderer":@"per-surface-selection",@"lastHostPass":lastHostPass ?: @{},
         @"timerActive":@(reconcileTimer!=nil)};
 }
