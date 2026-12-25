@@ -65,7 +65,8 @@ static BOOL pending, reconciling;
 static NSUInteger passes, budgetHits, conflictCount;
 static double lastMilliseconds, maxMilliseconds;
 static double lastScanMilliseconds, lastRenderMilliseconds;
-static NSUInteger clippedBranches;
+static NSUInteger clippedBranches, rescuedStableCandidates;
+static NSMutableDictionary<NSString *,NSDictionary *> *lastHostRolePass;
 static NSMutableDictionary<NSString *,NSDictionary *> *lastRoleEvidence;
 
 static NSString *NMStrongName(id object) {
@@ -111,6 +112,7 @@ static void NMStrongInitialize(void) {
     restored=[NSMutableDictionary dictionary];
     lastTarget=[NSMutableDictionary dictionary];
     lastPass=@{}; lastHostPass=@{}; lastRoleEvidence=[NSMutableDictionary dictionary];
+    lastHostRolePass=[NSMutableDictionary dictionary];
 }
 
 static BOOL NMStrongHasAncestor(UIView *view, NSString *name) {
@@ -662,6 +664,15 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         CFTimeInterval start=CACurrentMediaTime();
         UIView *root=NMStrongRoot(window);
         if (!root || root.window!=window) { NMStrongRestoreAll(); lastPass=@{}; return; }
+        BOOL pluginRoot=NMInterfaceHierarchyIsSettingsView(root);
+        // The diagnostic/settings sheet is not a music host. If its own
+        // styling is disabled, restore overlays once and avoid traversing it.
+        if (pluginRoot && !requested[@"settings"]) {
+            NMStrongRestoreAll();
+            lastPass=@{@"scene":@"plugin-settings",@"nodes":@0,@"limited":@NO,
+                       @"uptime":@(NSProcessInfo.processInfo.systemUptime)};
+            return;
+        }
         NSDictionary *records=NMInterfaceVerificationSnapshot();
         NSMutableSet *refused=[NSMutableSet set];
         for (id record in records.allValues) {
@@ -674,7 +685,6 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         NSMutableDictionary *buttonEvidence=[NSMutableDictionary dictionary];
         NSMutableDictionary *roleEvidence=[NSMutableDictionary dictionary];
         NSUInteger clipped=0;
-        BOOL pluginRoot=NMInterfaceHierarchyIsSettingsView(root);
         NSUInteger visited=0;
         BOOL limited=NO;
         for (NSUInteger i=0; i<queue.count; i++) {
@@ -687,7 +697,7 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
             if (NMStrongClippedBranch(view,window)) { clipped++; continue; }
             CGRect rect;
             NSUInteger rank=0;
-            NSString *buttonKind=requested[@"buttons"] ? NMStrongButtonKind(view) : nil;
+            NSString *buttonKind=!pluginRoot && requested[@"buttons"] ? NMStrongButtonKind(view) : nil;
             NSString *observed=pluginRoot ? nil : NMStrongObservedRole(view,name,requested);
             BOOL potential=buttonKind || NMStrongPotential(view,name);
             if (potential && NMStrongVisibleRect(view,window,&rect)) {
@@ -727,6 +737,62 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
                 [queue addObject:child];
             }
         }
+        // The #346 device report hit the breadth limit frequently.
+        // Do not equate a truncated search with a target disappearing.
+        // Revalidate only a small set of already tracked or previously
+        // mounted stable host containers. Never retain a recycled row or
+        // arbitrary button on the strength of historical identity.
+        NSUInteger rescued=0;
+        if (!pluginRoot) {
+            NSHashTable<UIView *> *included=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+            for (NMStrongCandidate *candidate in candidates) [included addObject:candidate.view];
+            NSMutableArray<UIView *> *fallback=[NSMutableArray array];
+            if (limited) {
+                for (UIView *view in mounts.keyEnumerator.allObjects) {
+                    NSString *role=[mounts objectForKey:view].role;
+                    if ([@[@"tab",@"playbar",@"navigation",@"search",@"player",@"lyrics",@"comments",@"menus"]
+                         containsObject:role]) [fallback addObject:view];
+                }
+            }
+            if ((requested[@"tab"] && !matched[@"tab"]) || (requested[@"playbar"] && !matched[@"playbar"])) {
+                // This index is populated by attachment hooks, not by a new
+                // unbounded scan. Candidates still pass ordinary geometry,
+                // owner, refusal, visibility, and material-budget rules.
+                for (UIView *view in NMHostAttachedContainers()) {
+                    NSString *role=NMHostRoleForView(view);
+                    if ([role isEqual:@"tab"] || [role isEqual:@"playbar"]) {
+                        if (fallback.count>=24) break;
+                        if (![fallback containsObject:view]) [fallback addObject:view];
+                    }
+                }
+            }
+            for (UIView *view in fallback) {
+                if (rescued>=NMStrongMaterialBudget || [included containsObject:view] ||
+                    (view!=root && ![view isDescendantOfView:root]) ||
+                    NMInterfaceHierarchyIsSettingsView(view)) continue;
+                CGRect rect;
+                if (!NMStrongVisibleRect(view,window,&rect) || NMStrongRejected(refused,view) ||
+                    NMStrongSensitive(view)) continue;
+                NSString *name=NMStrongName(view);
+                NSUInteger rank=0;
+                NSString *role=NMStrongRole(view,name,nil,rect,requested,NO,&rank);
+                if (!role || ![@[@"tab",@"playbar",@"navigation",@"search",@"player",@"lyrics",@"comments",@"menus"]
+                               containsObject:role]) continue;
+                NMStrongMount *mount=[mounts objectForKey:view];
+                if (mount && ![mount.role isEqual:role]) continue;
+                NMStrongCandidate *candidate=[NMStrongCandidate new];
+                candidate.view=view; candidate.role=role; candidate.rank=rank; candidate.rect=rect;
+                if ([role isEqual:@"tab"] && [name isEqual:@"NMFlatTabBarHostView"]) {
+                    CGFloat radius; NMBarMaterialMode mode;
+                    candidate.rect=[view convertRect:NMStrongFrame(view,role,&radius,&mode) toView:window];
+                }
+                [candidates addObject:candidate];
+                [included addObject:view];
+                NMStrongCount(matched,role);
+                rescued++;
+            }
+        }
+        rescuedStableCandidates=rescued;
         lastScanMilliseconds=(CACurrentMediaTime()-start)*1000;
         CFTimeInterval renderStart=CACurrentMediaTime();
         clippedBranches=clipped;
@@ -801,6 +867,14 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         // host observation without alleging that its materials are still live.
         if (!plugin) {
             lastHostPass=lastPass;
+            // A small transitional or unrelated page may have zero matches.
+            // Preserve the independently timestamped most recent positive
+            // sample for each role, while retaining the honest raw last pass.
+            for (NSString *role in matched) {
+                lastHostRolePass[role]=@{@"matched":matched[role],@"mounted":live[role] ?: @0,
+                    @"native":native[role] ?: @0,@"uptime":lastPass[@"uptime"],
+                    @"limited":@(limited),@"nodes":@(visited)};
+            }
             for (NSString *role in roleEvidence)
                 lastRoleEvidence[role]=@{@"classes":[roleEvidence[role] copy],
                     @"uptime":lastPass[@"uptime"],@"limited":@(limited)};
@@ -875,7 +949,8 @@ NSDictionary *NMStrongGlassSnapshot(void) {
         @"lastPass":lastPass ?: @{},@"passes":@(passes),@"budgetHits":@(budgetHits),@"conflicts":@(conflictCount),
         @"lastMilliseconds":@(lastMilliseconds),@"maxMilliseconds":@(maxMilliseconds),
         @"lastScanMilliseconds":@(lastScanMilliseconds),@"lastRenderMilliseconds":@(lastRenderMilliseconds),
-        @"clippedBranches":@(clippedBranches),@"lastRoleEvidence":[lastRoleEvidence copy] ?: @{},
+        @"clippedBranches":@(clippedBranches),@"rescuedStableCandidates":@(rescuedStableCandidates),
+        @"lastHostRolePass":[lastHostRolePass copy] ?: @{},@"lastRoleEvidence":[lastRoleEvidence copy] ?: @{},
         @"renderer":@"per-surface-selection",@"lastHostPass":lastHostPass ?: @{},
         @"timerActive":@(reconcileTimer!=nil)};
 }

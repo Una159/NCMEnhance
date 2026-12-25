@@ -101,33 +101,68 @@ static BOOL NMVisibleSettingsList(UIScrollView *list, UIView *root) {
 
 static BOOL NMIsRNScroll(UIScrollView *list, UIView *root) {
     Class rnScroll=NSClassFromString(@"RCTScrollView");
-    if (!rnScroll || !list || !root) return NO;
-    for (UIView *node=list; node && node!=root; node=node.superview)
-        if ([node isKindOfClass:rnScroll]) return YES;
+    if (!list || !root) return NO;
+    for (UIView *node=list; node && node!=root; node=node.superview) {
+        NSString *name=NSStringFromClass(object_getClass(node));
+        if ((rnScroll && [node isKindOfClass:rnScroll]) ||
+            [name isEqual:@"RCTCustomScrollView"] ||
+            [name isEqual:@"RCTScrollViewComponentView"]) return YES;
+    }
+    return NO;
+}
+
+// FlashList is backed by a React scroll view; a settings page can also
+// contain other scroll views for banners or horizontal controls. Use its
+// concrete container classes as evidence, never copy or move virtual cells.
+static BOOL NMFlashListEvidence(UIScrollView *list) {
+    if (!list.window) return NO;
+    NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:list];
+    for (NSUInteger i=0; i<queue.count; i++) {
+        UIView *node=queue[i];
+        NSString *name=NSStringFromClass(object_getClass(node));
+        if ([name isEqual:@"RNFlashList.AutoLayoutView"] ||
+            [name isEqual:@"RNFlashList.CellContainer"]) return YES;
+        if (node!=list && [node isKindOfClass:UIScrollView.class]) continue;
+        for (UIView *child in node.subviews) {
+            if (queue.count>=48) break;
+            [queue addObject:child];
+        }
+    }
     return NO;
 }
 
 static UIScrollView *NMFindSettingsList(UIView *root) {
     NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
     UIScrollView *found=nil;
+    NSUInteger bestScore=0;
+    BOOL tied=NO, limited=NO;
     for (NSUInteger i=0; i<queue.count; i++) {
         UIView *node=queue[i];
         if (node.hidden || node.alpha<0.05 || !node.userInteractionEnabled ||
-            [node isKindOfClass:UITableViewCell.class] || [node isKindOfClass:UICollectionReusableView.class]) continue;
-        BOOL isRNScroll=[node isKindOfClass:UIScrollView.class] && NMIsRNScroll((UIScrollView *)node,root);
-        if ([node isKindOfClass:UITableView.class] || [node isKindOfClass:UICollectionView.class] || isRNScroll) {
+            [node isKindOfClass:UITableViewCell.class] || [node isKindOfClass:UICollectionReusableView.class] ||
+            [node isKindOfClass:UIVisualEffectView.class] ||
+            [NSStringFromClass(object_getClass(node)) isEqual:@"RNFlashList.CellContainer"]) continue;
+        BOOL scroll=[node isKindOfClass:UIScrollView.class];
+        if (scroll) {
             UIScrollView *list=(UIScrollView *)node;
-            if (!NMVisibleSettingsList(list,root)) continue;
-            if (found) return nil;
-            found=list;
-            continue; // Never descend into reusable cells.
+            BOOL native=[list isKindOfClass:UITableView.class] || [list isKindOfClass:UICollectionView.class];
+            BOOL react=NMIsRNScroll(list,root);
+            if ((native || react) && NMVisibleSettingsList(list,root) &&
+                !list.alwaysBounceHorizontal && list.contentSize.width<=CGRectGetWidth(list.bounds)+1) {
+                NSUInteger score=react && NMFlashListEvidence(list) ? 3 : native ? 2 : 1;
+                if (score>bestScore) { found=list; bestScore=score; tied=NO; }
+                else if (score==bestScore && found!=list) tied=YES;
+                continue; // Never descend into reusable cells.
+            }
         }
         for (UIView *child in node.subviews) {
-            if (queue.count>=96) return nil;
+            if (queue.count>=160) { limited=YES; break; }
             [queue addObject:child];
         }
     }
-    return found;
+    // A bounded search may not establish uniqueness for generic scroll
+    // views. Only a unique, explicitly evidenced FlashList can survive it.
+    return !tied && (!limited || bestScore==3) ? found : nil;
 }
 
 typedef NS_ENUM(NSUInteger, NMInlineSlot) {
@@ -260,7 +295,11 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
             return;
         }
         NSString *position=slot==NMInlineSlotHeader ? @"header" : (slot==NMInlineSlotFooter ? @"footer" : (NMIsRNScroll(list,root) ? @"react-scroll" : @"collection"));
-        NMEventRecord(NMEventLevelInfo,@"settings.entry",@"inline settings entry installed",@{@"slot":position});
+        NMEventRecord(NMEventLevelInfo,@"settings.entry",@"inline settings entry installed",@{@"slot":position,
+            @"listClass":NSStringFromClass(object_getClass(list)),
+            @"flashListEvidence":@(NMFlashListEvidence(list)),
+            @"rowHeight":@(CGRectGetHeight(self.row.frame)),
+            @"originalTopInset":@(self.originalTop)});
     } @finally {
         self.updating=NO;
     }

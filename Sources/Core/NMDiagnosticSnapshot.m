@@ -313,6 +313,14 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
                     lastHost[@"buttons"][@"otherControl"] ?: @0,lastHost[@"buttons"][@"otherAccessible"] ?: @0,
                     lastHost[@"buttons"][@"eligible"] ?: @0,lastHost[@"buttons"][@"notApplied"] ?: @0,
                     lastHost[@"mounted"][@"buttons"] ?: @0];
+            [text appendFormat:@"- strongGlass rescuedStableCandidates=%@\n",strong[@"rescuedStableCandidates"] ?: @0];
+            NSDictionary *hostRolePass=strong[@"lastHostRolePass"];
+            for (NSString *role in [[hostRolePass allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+                NSDictionary *entry=hostRolePass[role];
+                [text appendFormat:@"- strongGlass previousMatchingHost %@ uptime=%@ matched=%@ mounted=%@ native=%@ nodes=%@ limited=%@\n",
+                    role,entry[@"uptime"],entry[@"matched"],entry[@"mounted"],entry[@"native"],
+                    entry[@"nodes"],entry[@"limited"]];
+            }
             NSDictionary *roleEvidence=strong[@"lastRoleEvidence"];
             for (NSString *role in [[roleEvidence allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
                 NSDictionary *entry=roleEvidence[role];
