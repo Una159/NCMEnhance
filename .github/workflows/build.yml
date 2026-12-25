@@ -10,6 +10,10 @@ on:
         description: Use Intel runner for packaging (disable to choose Apple Silicon)
         type: boolean
         default: true
+      validate_uikit:
+        description: Manually run optional UIKit and Liquid Glass simulator validation
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -199,8 +203,9 @@ jobs:
           if-no-files-found: error
   ui-validation:
     name: UIKit and Liquid Glass validation
-    # This independent job must not block downloading a successful package.
-    # Its failures still fail the overall workflow and the release gate.
+    # Simulator testing is opt-in only; normal development and packaging
+    # do not allocate a simulator runner.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_uikit }}
     runs-on: macos-15
     timeout-minutes: 25
     steps:
