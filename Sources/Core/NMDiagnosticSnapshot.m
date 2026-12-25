@@ -355,12 +355,36 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         }
     }
     NSDictionary *counts=visual[@"applicationsByFeature"];
-    if (counts.count) [text appendString:@"\n视觉效果（采集时挂载不代表屏幕可见）\n"];
+    NSDictionary *strong=visual[@"strongGlass"];
+    NSDictionary *strongHost=strong[@"lastHostPass"];
+    BOOL strongStrategy=[strong[@"strategy"] boolValue];
+    BOOL previewActive=[preview[@"active"] boolValue];
+    if (counts.count || [strong[@"requested"] count]) {
+        [text appendString:@"\n视觉效果（采集时挂载不代表屏幕可见）\n"];
+        if (strongStrategy || [strong[@"requested"][@"player"] boolValue])
+            [text appendFormat:@"- 渲染归属：强兼与传统适配器独立统计；当前扫描场景=%@；最近宿主扫描=%@。宿主记录是历史证据，不代表当前屏幕。\n",
+                strong[@"lastPass"][@"scene"] ?: @"未采样",strongHost[@"uptime"] ?: @"未采样"];
+    }
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         NSNumber *count=counts[feature.identifier];
         NSDictionary *live=visual[@"liveByFeature"][feature.identifier];
         if (!count || !live) continue;
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
+        NSString *role=nil;
+        if (strongStrategy && [feature.identifier isEqual:@"interface.tab_glass"]) role=@"tab";
+        else if (strongStrategy && [feature.identifier isEqual:@"interface.playbar_glass"]) role=@"playbar";
+        else if ([strong[@"requested"][@"player"] boolValue] &&
+                 [feature.identifier isEqual:@"interface.player_softening"]) role=@"player";
+        if (role && !previewActive && enabled) {
+            BOOL sampled=[strongHost count]>0;
+            [text appendFormat:@"- %@：保存开关开启，强兼渲染，当前挂载 %@，最近宿主识别 %@、挂载 %@、原生材质 %@，累计应用 %@ 次、恢复 %@ 次（传统统计不适用）\n",
+                feature.title,strong[@"active"][role] ?: @0,
+                sampled ? (strongHost[@"matched"][role] ?: @0) : @"未采样",
+                sampled ? (strongHost[@"mounted"][role] ?: @0) : @"未采样",
+                sampled ? (strongHost[@"native"][role] ?: @0) : @"未采样",
+                strong[@"applied"][role] ?: @0,strong[@"restored"][role] ?: @0];
+            continue;
+        }
         [text appendFormat:@"- %@：保存开关%@，手动确认 %@ 类，自动识别 %@ 个，连接 %@，尺寸受限 %@，挂载 %@，冲突暂停 %@，累计应用 %@ 次\n",
             feature.title,enabled ? @"开启" : @"关闭",live[@"approvedClasses"],live[@"automatic"] ?: @0,live[@"attached"],
             live[@"sizeBlocked"],live[@"mounted"],live[@"paused"],count];
