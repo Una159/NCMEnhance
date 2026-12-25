@@ -294,6 +294,16 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             [text appendFormat:@"- observed %@ count=%@\n",sample,surfaces[@"counts"][sample] ?: @0];
             emitted++;
         }
+        NSDictionary *strong=visual[@"strongGlass"];
+        if ([strong[@"requested"] count] || [strong[@"applied"] count]) {
+            [text appendFormat:@"- strongGlass strategy=%@ passes=%@ budgetHits=%@ conflicts=%@ lastMS=%@ maxMS=%@ renderer=%@\n",
+                strong[@"strategy"],strong[@"passes"],strong[@"budgetHits"],strong[@"conflicts"],
+                strong[@"lastMilliseconds"],strong[@"maxMilliseconds"],strong[@"renderer"]];
+            for (NSString *role in [[strong[@"requested"] allKeys] sortedArrayUsingSelector:@selector(compare:)])
+                [text appendFormat:@"- strongGlass %@ matched=%@ mounted=%@ applied=%@ restored=%@ lastClass=%@\n",
+                    role,strong[@"lastPass"][@"matched"][role] ?: @0,strong[@"active"][role] ?: @0,
+                    strong[@"applied"][role] ?: @0,strong[@"restored"][role] ?: @0,strong[@"lastTarget"][role] ?: @"none"];
+        }
         if ([visual[@"barMaterials"] length])
             [text appendFormat:@"- barMaterials %@\n",visual[@"barMaterials"]];
         for (NSString *detail in visual[@"barMaterialDetails"])

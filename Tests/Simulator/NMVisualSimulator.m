@@ -7,6 +7,8 @@
 #import "../../Sources/Core/NMInterfaceComponentContract.h"
 #import "../../Sources/Features/NMSettingsEntry.h"
 #import "../../Sources/Core/NMVisualPolicy.h"
+#import "../../Sources/Core/NMStrongGlassPolicy.h"
+#import "../../Sources/Features/NMStrongGlassAdapter.h"
 #import "../../Sources/Core/NMVisualReview.h"
 #import "../../Sources/Core/NMVisualPreview.h"
 #import "../../Sources/Settings/NMVisualTargetViewController.h"
@@ -97,6 +99,10 @@ static NSUInteger Generation(void) {
 @implementation NMFixturePlayBar @end
 @interface NMFixturePlayer : NMFixtureSurface @end
 @implementation NMFixturePlayer @end
+@interface NMTestCommentInputView : UIView @end
+@implementation NMTestCommentInputView @end
+@interface NMTestCardView : UIView @end
+@implementation NMTestCardView @end
 @interface NMOtherTabBar : NMFixtureSurface @end
 @implementation NMOtherTabBar @end
 @interface NMReviewTabBar : NMFixtureSurface @end
@@ -265,9 +271,9 @@ static void Query(UITableViewController *page, NSString *term) {
 
 static void CheckSurfaceGroups(UITableViewController *page) {
     UITableView *table=page.tableView;
-    Check(table.numberOfSections==6,@"Expected five interface groups and the existing about section");
-    NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"界面诊断",@"关于"];
-    NSArray *counts=@[@3,@2,@2,@4,@2,@1];
+    Check(table.numberOfSections==7,@"Expected six interface groups and the existing about section");
+    NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"界面诊断",@"全量强兼",@"关于"];
+    NSArray *counts=@[@3,@2,@2,@4,@2,@10,@1];
     for (NSUInteger i=0;i<headers.count;i++) {
         Check([[table.dataSource tableView:table titleForHeaderInSection:i] isEqual:headers[i]],
               @"Interface section order changed");
@@ -646,6 +652,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self planTargetedPreviews];
     [self planScopedReviews];
     [self planNativeSurfaces];
+    [self planStrongGlass];
     [self planBarAppearance];
     [self next];
 }
@@ -2232,6 +2239,69 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Detached bar left evidence");
         Set(NMTabGlassID,NO);
         Set(@"experience.internal_ads",NO);
+    }];
+}
+
+- (void)planStrongGlass {
+    [self add:@"strong glass independent compatibility and visible recovery" delay:0.4 check:^(NMVisualTestApp *app) {
+        NSDictionary *saved=Saved();
+        for (NSString *idn in NMVisualFeatureBits()) Set(idn,NO);
+        UIViewController *previous=app.window.rootViewController;
+        UIViewController *host=[UIViewController new];
+        app.window.rootViewController=host;
+        [app.window makeKeyAndVisible];
+        [host.view layoutIfNeeded];
+        UIView *root=host.view;
+        CGSize size=root.bounds.size;
+        NMHomeTabbarView *bottom=[[NMHomeTabbarView alloc] initWithFrame:CGRectMake(0,size.height-70,size.width,70)];
+        NMHomeTabbarView *top=[[NMHomeTabbarView alloc] initWithFrame:CGRectMake(0,45,size.width,44)];
+        NMTabBarPlayingMediaView *mini=[[NMTabBarPlayingMediaView alloc] initWithFrame:CGRectMake(12,size.height-124,size.width-24,48)];
+        UIColor *fill=UIColor.systemIndigoColor;
+        bottom.backgroundColor=fill;
+        mini.backgroundColor=fill;
+        [root addSubview:top]; [root addSubview:bottom]; [root addSubview:mini];
+        UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+        button.frame=CGRectMake(8,0,80,44); [mini addSubview:button];
+        Set(NMStrongGlassID(@"strategy"),YES);
+        Set(NMTabGlassID,YES); Set(NMPlaybarGlassID,YES);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(!Material(bottom),@"Strong mode must respect prior rejection");
+        NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",YES,@"strong compatibility fixture");
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(bottom) && Material(mini) && !Material(top),@"Strong compatibility must select onscreen bottom surfaces");
+        Check([Material(bottom).effect isKindOfClass:UIBlurEffect.class] && !Material(mini).userInteractionEnabled &&
+              button.superview==mini,@"Strong compatibility must preserve host controls and use blur");
+        mini.hidden=YES;
+        NMStrongGlassReconcileWindow(app.window);
+        Check(!Material(mini) && [mini.backgroundColor isEqual:fill],@"Hidden mini player must restore");
+        mini.hidden=NO;
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(mini)!=nil,@"Returning mini player did not remount");
+        NMTestCommentInputView *comment=[[NMTestCommentInputView alloc] initWithFrame:CGRectMake(10,155,size.width-20,48)];
+        UITextField *input=[[UITextField alloc] initWithFrame:comment.bounds];
+        [comment addSubview:input]; [root addSubview:comment];
+        NMTestCardView *card=[[NMTestCardView alloc] initWithFrame:CGRectMake(10,230,size.width-20,100)];
+        card.backgroundColor=fill; [root addSubview:card];
+        Set(NMStrongGlassID(@"comments"),YES);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(comment) && !Material(card) && input.superview==comment,@"Comment switch must not enable cards");
+        Set(NMStrongGlassID(@"cards"),YES);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(card) && Material(comment),@"Independent card switch does not mount");
+        Set(NMStrongGlassID(@"comments"),NO);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(!Material(comment) && Material(card),@"Disabling comments touched another scope");
+        Set(NMStrongGlassID(@"cards"),NO); Set(NMStrongGlassID(@"strategy"),NO);
+        Set(NMTabGlassID,NO); Set(NMPlaybarGlassID,NO);
+        NMStrongGlassReconcileWindow(app.window);
+        NSDictionary *state=NMStrongGlassSnapshot();
+        Check(![state[@"active"] count] && [state[@"applied"][@"playbar"] unsignedIntegerValue]>=2 &&
+              [card.backgroundColor isEqual:fill] && [bottom.backgroundColor isEqual:fill],
+              @"Strong disable must restore colors and retain cumulative evidence");
+        NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",NO,@"restore fixture refusal");
+        app.window.rootViewController=previous;
+        [app.window makeKeyAndVisible];
+        for (NSString *idn in NMVisualFeatureBits()) Set(idn,[saved[idn] boolValue]);
     }];
 }
 

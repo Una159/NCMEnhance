@@ -52,3 +52,27 @@ NCMEnhance 将“能编译”和“可兼容”分开记录。只有经过对应
 - 分别验证搜索、深浅色切换、页面滚动及连续进入退出设置页。
 - 单独开启插件界面选项，检查布局、触控、退出后的状态恢复；出现异常立即回退。
 - 真机记录设置页首开耗时、卡顿、白屏及崩溃，并将结果与同版本全关闭基线比较。
+
+### Strong compatibility material pipeline
+
+The optional **全量强兼** group uses a separate, reversible renderer. The strategy
+switch routes already-enabled tab and mini-player glass and player softening to
+this renderer. Navigation, search, player, lyrics controls, comment tools, ordinary
+menus, cards, visible list rows and settings have individual opt-ins and detail
+pages. No newly registered switch enables itself during an upgrade.
+
+Compatible rendering uses UIKit thin blur and a subtle rim; it is a visual fallback
+rather than a claim of native UIGlassEffect refraction. The selector prioritizes
+visible, geometrically valid dock/player instances, including the observed flat
+dock host with tab-content evidence. It excludes top headers masquerading as
+bottom tabs, offscreen views, explicit component refusals and sensitive surfaces.
+Only inert backing fills owned by the renderer may be cleared and restored.
+The foreground-only reconciler visits at most 360 views per pass, mounts at most
+12 materials (five visible rows) and runs in the default run-loop mode.
+Each mounted component retains original controls and touch behavior. The timed
+preview keeps its existing isolation and suspends strong compatibility.
+
+Diagnostic output separates current mounts from cumulative applications and
+restorations. Actual host visibility and visual quality still require iPhone
+validation. A class-name/geometry match alone must not be reported as a verified
+screen effect; unrecognized custom controls are left unchanged.

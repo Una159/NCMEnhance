@@ -182,6 +182,7 @@ def production_sources():
     paths = re.findall(r"Sources/(?:Core|Features|Settings)/[a-zA-Z0-9_]+\.m\b", block)
     required = {
         "Sources/Features/NMInterfaceVisualAdapter.m",
+        "Sources/Features/NMStrongGlassAdapter.m",
         "Sources/Settings/NMEnhanceSettingsController.m",
         "Sources/Settings/NMVisualPreviewViewController.m",
         "Sources/Settings/NMVisualTargetViewController.m",
@@ -390,6 +391,7 @@ def validate_result(result):
         "release home glass without reverting a host repaint",
         "revoke live approval while glass remains requested",
         "home cleanup leaves no overlay or fabricated samples",
+        "strong glass independent compatibility and visible recovery",
     }
     if not result.get("checks") or not required.issubset(stages) or len(set(stages)) != len(stages):
         raise RuntimeError(f"Incomplete or repeated UIKit stages, missing: {sorted(required - set(stages))}")

@@ -21,7 +21,12 @@ static const void *NMNativeEntryAttachedKey=&NMNativeEntryAttachedKey;
 @end
 @implementation NMSettingsFallbackTarget
 - (void)open:(id)sender { NMSettingsEntryOpen(self.host); }
-- (void)close:(id)sender { [self.host dismissViewControllerAnimated:YES completion:nil]; }
+- (void)close:(id)sender {
+    __weak UIViewController *origin=self.host.presentingViewController ?: self.host.navigationController.presentingViewController;
+    [self.host dismissViewControllerAnimated:YES completion:^{
+        NMInterfaceVisualAdapterHostAppeared(origin);
+    }];
+}
 @end
 
 void NMSettingsEntryOpen(UIViewController *host) {

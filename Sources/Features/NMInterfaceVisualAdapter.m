@@ -1,4 +1,6 @@
 #import "NMInterfaceVisualAdapter.h"
+#import "NMStrongGlassAdapter.h"
+#import "../Core/NMStrongGlassPolicy.h"
 #import "../Core/NMPreferences.h"
 #import "../Core/NMVisualSession.h"
 #import "../Core/NMFeatureStatus.h"
@@ -221,6 +223,10 @@ static NMVisualEffects NMRequestedEffects(NSString *role) {
     if ((scope & NMVisualTabShadow) && NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO)) flags|=NMVisualTabShadow;
     if ((scope & NMVisualPlaybarShadow) && NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO)) flags|=NMVisualPlaybarShadow;
     if ((scope & NMVisualSoftening) && NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)) flags|=NMVisualSoftening;
+    // Strong compatibility owns saved bar glass only. Timed trials retain
+    // their existing independent, verified renderer and finish normally.
+    if (NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO)) flags &= ~(NMVisualGlassMask|NMVisualSoftening);
+    if (NMPreferenceBool(NMStrongGlassPreferenceKey(@"player"),NO)) flags &= ~NMVisualSoftening;
     return flags;
 }
 
@@ -257,6 +263,7 @@ static void NMDiscoverHostContainers(void) {
 
 void NMInterfaceVisualAdapterHostAppeared(UIViewController *host) {
     if (!host || !NSThread.isMainThread) return;
+    NMStrongGlassHostAppeared(host);
     UIView *view=host.viewIfLoaded;
     if (!view.window || view.window.windowLevel!=UIWindowLevelNormal ||
         NMInterfaceHierarchyIsSettingsView(view)) return;
@@ -857,8 +864,7 @@ static void NMScheduleVisualRefresh(void) {
     // edit, approval/revocation, preview start and stop is a new policy.
     layoutEpoch++;
     approvedRoles=nil;
-    if (refreshScheduled || (!trackedViews.count && !standbyViews.count && !includeObservedSamples &&
-                             !rescanHost && !revisitContainers)) return;
+    if (refreshScheduled) return;
     refreshScheduled=YES;
     dispatch_async(dispatch_get_main_queue(), ^{
         refreshScheduled=NO;
@@ -877,8 +883,10 @@ static void NMScheduleVisualRefresh(void) {
                 if (view.window && roles[NSStringFromClass(view.class)] && !NMIsHomeTabBar(view)) [confirmed addObject:view];
             }
         }
+        NMStrongGlassPrepareLegacyRefresh();
         for (UIView *view in NMVisualRefreshOrder(trackedViews,standbyViews,confirmed))
             NMInterfaceVisualAdapterApply(view);
+        NMStrongGlassRefresh();
     });
 }
 
@@ -982,6 +990,7 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     BOOL playbarShadow=NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO);
     return @{
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
+        @"strongGlass":NMStrongGlassSnapshot(),
         @"hostContainers":hostReport,@"hostPasses":@(hostPasses),@"hostNodes":@(hostNodes),
         @"hostLimitHits":@(hostLimitHits),
         @"homeBarReady":@([hostReport[@"byRole"][@"tab"] isEqual:@"ready"]), @"nativeGlassMounted":@(glass), @"blurMounted":@(blur),

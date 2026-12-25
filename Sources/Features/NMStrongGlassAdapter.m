@@ -1,0 +1,619 @@
+#import "NMStrongGlassAdapter.h"
+#import "NMInterfaceVisualAdapter.h"
+#import "NMInterfaceHierarchyObserver.h"
+#import "../Core/NMStrongGlassPolicy.h"
+#import "../Core/NMVisualSession.h"
+#import "../Core/NMInterfaceVerificationStore.h"
+#import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+
+static const NSUInteger NMStrongNodeBudget=360;
+static const NSUInteger NMStrongMaterialBudget=12;
+static const NSUInteger NMStrongRowBudget=5;
+static const NSTimeInterval NMStrongInterval=0.75;
+
+@interface NMStrongCandidate : NSObject
+@property(nonatomic,strong) UIView *view;
+@property(nonatomic,copy) NSString *role;
+@property(nonatomic,assign) NSUInteger rank;
+@property(nonatomic,assign) CGRect rect;
+@end
+@implementation NMStrongCandidate @end
+
+@interface NMStrongMount : NSObject
+@property(nonatomic,weak) UIView *view;
+@property(nonatomic,strong) UIVisualEffectView *material;
+@property(nonatomic,strong) UIColor *originalFill;
+@property(nonatomic,weak) UIView *backing;
+@property(nonatomic,strong) UIColor *originalBacking;
+@property(nonatomic,copy) NSString *role;
+@property(nonatomic,assign) BOOL reducedTransparency;
+@property(nonatomic,assign) CGRect frame;
+@property(nonatomic,assign) NMBarMaterialMode mode;
+@end
+@implementation NMStrongMount @end
+
+static NSMapTable<UIView *,NMStrongMount *> *mounts;
+static NSHashTable<UIView *> *conflicts;
+static NSMutableDictionary<NSString *,NSNumber *> *applied, *restored;
+static NSMutableDictionary<NSString *,NSString *> *lastTarget;
+static NSDictionary *lastPass;
+static __weak UIWindow *preferredWindow;
+static NSTimer *reconcileTimer;
+static BOOL pending, reconciling;
+static NSUInteger passes, budgetHits, conflictCount;
+static double lastMilliseconds, maxMilliseconds;
+
+static NSString *NMStrongName(id object) {
+    return object ? NSStringFromClass(object_getClass(object)) : @"";
+}
+
+static BOOL NMStrongContains(NSString *name, NSArray<NSString *> *tokens) {
+    NSString *lower=name.lowercaseString;
+    for (NSString *token in tokens) if ([lower containsString:token]) return YES;
+    return NO;
+}
+
+static BOOL NMStrongSensitiveName(NSString *name) {
+    return NMStrongContains(name,@[@"advertisement",@"promotion",@"launchad",@"paywall",
+        @"purchase",@"payment",@"checkout",@"login",@"password",@"permission",@"authentication",
+        @"subscribe",@"vip",@"security",@"captcha",@"verificationcode"]);
+}
+
+static NSDictionary<NSString *,NSNumber *> *NMStrongRequested(void) {
+    NSMutableDictionary *result=[NSMutableDictionary dictionary];
+    BOOL strategy=NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO);
+    if (strategy && NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO)) result[@"tab"]=@YES;
+    if (strategy && NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO)) result[@"playbar"]=@YES;
+    if (strategy && NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)) result[@"player"]=@YES;
+    for (NSArray<NSString *> *entry in NMStrongGlassDescriptors()) {
+        NSString *role=entry[0];
+        if (![role isEqual:@"strategy"] && NMPreferenceBool(NMStrongGlassPreferenceKey(role),NO))
+            result[role]=@YES;
+    }
+    return result;
+}
+
+static void NMStrongCount(NSMutableDictionary *counts, NSString *role) {
+    counts[role]=@([counts[role] unsignedIntegerValue]+1);
+}
+
+static void NMStrongInitialize(void) {
+    if (mounts) return;
+    mounts=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory |
+        NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+    conflicts=NMVisualWeakIndex();
+    applied=[NSMutableDictionary dictionary];
+    restored=[NSMutableDictionary dictionary];
+    lastTarget=[NSMutableDictionary dictionary];
+    lastPass=@{};
+}
+
+static BOOL NMStrongHasAncestor(UIView *view, NSString *name) {
+    for (UIView *node=view; node && node!=view.window; node=node.superview)
+        if ([NMStrongName(node) isEqual:name]) return YES;
+    return NO;
+}
+
+static BOOL NMStrongOwner(UIView *view, NSString *name) {
+    UIResponder *r=view;
+    for (NSUInteger i=0; r && i<40; i++,r=r.nextResponder) {
+        if (![r isKindOfClass:UIViewController.class]) continue;
+        for (UIViewController *owner=(id)r; owner; owner=owner.parentViewController) {
+            if ([NMStrongName(owner) isEqual:name]) return YES;
+            if ([owner isKindOfClass:UINavigationController.class] &&
+                [NMStrongName(((UINavigationController *)owner).topViewController) isEqual:name]) return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL NMStrongSensitive(UIView *view) {
+    UIResponder *r=view;
+    for (NSUInteger i=0; r && i<40; i++,r=r.nextResponder) {
+        if ([r isKindOfClass:UIAlertController.class] || [r isKindOfClass:UIInputView.class] ||
+            NMStrongSensitiveName(NMStrongName(r))) return YES;
+    }
+    return NO;
+}
+
+// Coordinates are window-relative, including actual clipping by scroll or
+// presentation ancestors. An offscreen floating bar is never eligible.
+static BOOL NMStrongVisibleRect(UIView *view, UIWindow *window, CGRect *rect) {
+    if (view.window!=window || window.hidden || window.alpha<0.05) return NO;
+    CGRect frame=[view convertRect:view.bounds toView:window];
+    if (!isfinite(frame.origin.x) || !isfinite(frame.origin.y) ||
+        !isfinite(frame.size.width) || !isfinite(frame.size.height) ||
+        frame.size.width<24 || frame.size.height<22) return NO;
+    CGRect clipped=CGRectIntersection(window.bounds,frame);
+    for (UIView *node=view; node && node!=window; node=node.superview) {
+        if (node.hidden || node.alpha<0.05) return NO;
+        if (node!=view && node.clipsToBounds)
+            clipped=CGRectIntersection(clipped,[node convertRect:node.bounds toView:window]);
+    }
+    if (CGRectIsEmpty(clipped) || clipped.size.width<frame.size.width*0.7 ||
+        clipped.size.height<frame.size.height*0.75) return NO;
+    if (rect) *rect=frame;
+    return YES;
+}
+
+static BOOL NMStrongBottomFits(CGRect rect, UIWindow *window, BOOL mini) {
+    CGFloat width=window.bounds.size.width, height=window.bounds.size.height;
+    CGFloat gap=CGRectGetMaxY(window.bounds)-CGRectGetMaxY(rect);
+    return rect.size.width>=width*0.57 && rect.size.width<=width*1.05 &&
+        rect.size.height>=34 && rect.size.height<=(mini ? 124 : 162) &&
+        gap>=-2 && gap<=(mini ? MIN(height*.32,window.safeAreaInsets.bottom+166) :
+                         MAX(65,window.safeAreaInsets.bottom+36));
+}
+
+static BOOL NMStrongPlainSurface(UIView *view) {
+    return ![view isKindOfClass:UIControl.class] && ![view isKindOfClass:UILabel.class] &&
+        ![view isKindOfClass:UIImageView.class] && ![view isKindOfClass:UIScrollView.class] &&
+        ![view isKindOfClass:UIVisualEffectView.class] &&
+        ![view isKindOfClass:UIStackView.class] && !view.layer.mask && !view.layer.contents;
+}
+
+static BOOL NMStrongHasDockEvidence(UIView *view) {
+    NSMutableArray *queue=[NSMutableArray arrayWithObject:view];
+    for (NSUInteger i=0; i<queue.count; i++) {
+        UIView *child=queue[i];
+        NSString *name=NMStrongName(child);
+        if (child!=view && !child.hidden && child.alpha>0.05 &&
+            ([child isKindOfClass:UITabBar.class] || [name isEqual:@"_UIBottomTabBarGroupView"] ||
+             [name containsString:@"_UITabBarPlatterView"] ||
+             [name isEqual:@"NMTabBar"])) return YES;
+        if (child.hidden || child.alpha<0.05) continue;
+        for (UIView *node in child.subviews) {
+            if (queue.count>=48) break;
+            [queue addObject:node];
+        }
+    }
+    return NO;
+}
+
+static BOOL NMStrongRejected(NSSet<NSString *> *refused, UIView *view) {
+    // Refusals survive a renderer change, including a previous mistaken role.
+    for (UIView *node=view; node && node!=view.window; node=node.superview) {
+        if ([refused containsObject:NMStrongName(node)]) return YES;
+    }
+    return NO;
+}
+
+// Cheap type/name gate: do not convert geometry or walk responder chains
+// for the thousands of labels, images and unrelated layout containers.
+static BOOL NMStrongPotential(UIView *view, NSString *name) {
+    if ([view isKindOfClass:UITableViewCell.class] || [view isKindOfClass:UICollectionViewCell.class] ||
+        [view isKindOfClass:UINavigationBar.class] || [view isKindOfClass:UISearchTextField.class] ||
+        [view isKindOfClass:UIToolbar.class] || [view isKindOfClass:UITabBar.class] ||
+        [view.accessibilityIdentifier isEqual:@"NCMEnhance.inlineEntry"]) return YES;
+    if ([name isEqual:@"_UIBottomTabBarGroupView"] || [name containsString:@"_UITabBarPlatterView"]) return YES;
+    return [name hasPrefix:@"NM"] && NMStrongContains(name,@[@"tabbar",@"playview",
+        @"navigation",@"navibar",@"search",@"lyric",@"lrc",@"comment",@"reply",@"menu",
+        @"card",@"control",@"toolbar",@"actionbar",@"operationbar",@"buttonbar",@"bottomview"]);
+}
+
+static NSString *NMStrongRole(UIView *view, CGRect rect, NSDictionary *requested, NSUInteger *rank) {
+    NSString *name=NMStrongName(view), *role=nil;
+    BOOL plugin=NMInterfaceHierarchyIsSettingsView(view);
+    BOOL hostSettings=NMStrongOwner(view,@"NMSettingTabViewController");
+    BOOL row=[view isKindOfClass:UITableViewCell.class] || [view isKindOfClass:UICollectionViewCell.class];
+    BOOL navigation=[view isKindOfClass:UINavigationBar.class];
+    BOOL search=[view isKindOfClass:UISearchTextField.class];
+    *rank=20;
+    if (plugin || hostSettings) {
+        BOOL entry=[view.accessibilityIdentifier isEqual:@"NCMEnhance.inlineEntry"];
+        if (requested[@"settings"] && (row || navigation || search || entry)) {
+            *rank=entry ? 95 : navigation ? 80 : search ? 75 : 15;
+            return @"settings";
+        }
+        return nil;
+    }
+    if (!NMStrongPlainSurface(view) && !row && !navigation && !search && ![view isKindOfClass:UITabBar.class]) return nil;
+    BOOL mini=[name isEqual:@"NMTabBarPlayingMediaFloatingView"] || [name isEqual:@"NMTabBarPlayingMediaView"];
+    if (mini) {
+        *rank=[name isEqual:@"NMTabBarPlayingMediaFloatingView"] ? 110 : 100;
+        return requested[@"playbar"] && NMStrongBottomFits(rect,view.window,YES) ? @"playbar" : nil;
+    }
+    if ([name isEqual:@"NMHomeTabbarView"] || [view isKindOfClass:UITabBar.class] ||
+        [name isEqual:@"NMFlatTabBarHostView"] || [name isEqual:@"_UIBottomTabBarGroupView"] ||
+        [name containsString:@"_UITabBarPlatterView"]) {
+        if (!requested[@"tab"] || !NMStrongBottomFits(rect,view.window,NO)) return nil;
+        BOOL publicTab=[view isKindOfClass:UITabBar.class];
+        BOOL home=[name isEqual:@"NMHomeTabbarView"];
+        BOOL shell=[name isEqual:@"NMFlatTabBarHostView"];
+        if (!home && !NMStrongOwner(view,@"NMTabBarController") &&
+            !NMStrongHasAncestor(view,@"NMFlatTabBarHostView")) return nil;
+        if (publicTab && !NMStrongOwner(view,@"NMTabBarController")) return nil;
+        if (shell && !NMStrongHasDockEvidence(view)) return nil;
+        *rank=publicTab ? 120 : home ? 110 : shell ? 65 : 100;
+        return @"tab";
+    }
+    if (search && requested[@"search"]) { *rank=85; return @"search"; }
+    if (navigation && requested[@"navigation"]) { *rank=75; return @"navigation"; }
+    BOOL host=[name hasPrefix:@"NM"];
+    BOOL play=NMStrongOwner(view,@"NMPlayViewController");
+    // Full player is a background-only surface. Prefer its visible controls.
+    if (play && [name isEqual:@"NMPlayView"] && requested[@"player"] &&
+        rect.size.width>=view.window.bounds.size.width*.80 &&
+        rect.size.height>=view.window.bounds.size.height*.55) {
+        *rank=9; return @"player";
+    }
+    BOOL compact=rect.size.height>=28 && rect.size.height<=180 &&
+        rect.size.width>=88 && view.subviews.count>0;
+    BOOL tool=NMStrongContains(name,@[@"toolbar",@"controlview",@"controlsview",@"actionbar",
+        @"inputbar",@"inputview",@"operateview",@"operationbar",@"buttonbar",@"bottomview"]);
+    if (compact && (host || [view isKindOfClass:UIToolbar.class])) {
+        if (tool && NMStrongContains(name,@[@"lyric",@"lyrics",@"lrc"])) role=@"lyrics";
+        else if (tool && NMStrongContains(name,@[@"comment",@"reply"])) role=@"comments";
+        else if (play && (tool || [view isKindOfClass:UIToolbar.class])) role=@"player";
+        else if (host && NMStrongContains(name,@[@"navigationbar",@"navibar",@"navigationview"])) role=@"navigation";
+        else if (host && NMStrongContains(name,@[@"searchbar",@"searchinput",@"searchbox"])) role=@"search";
+        if (role && requested[role]) { *rank=60; return role; }
+        if (role) return nil;
+    }
+    if (host && !row && rect.size.width>=120 && rect.size.height>=36 && rect.size.height<=300) {
+        if (requested[@"menus"] && NMStrongContains(name,@[@"menupanel",@"menucontainer",@"menuview",@"actionpanel"])) {
+            *rank=45; return @"menus";
+        }
+        if (requested[@"cards"] && NMStrongContains(name,@[@"cardview",@"cardcontainer",@"cardcell"])) {
+            *rank=30; return @"cards";
+        }
+    }
+    if (row && requested[@"cards"] && host && NMStrongContains(name,@[@"cardcell",@"cardview"])) {
+        *rank=30; return @"cards";
+    }
+    if (row && requested[@"lists"] && rect.size.height<=180) {
+        *rank=10; return @"lists";
+    }
+    return nil;
+}
+
+static BOOL NMStrongNear(CGRect a, CGRect b) {
+    return fabs(a.origin.x-b.origin.x)<1 && fabs(a.origin.y-b.origin.y)<1 &&
+        fabs(a.size.width-b.size.width)<1 && fabs(a.size.height-b.size.height)<1;
+}
+
+static void NMStrongRestore(UIView *view, NMStrongMount *state) {
+    if (!state) return;
+    [state.material removeFromSuperview];
+    if (state.originalFill && [view.backgroundColor isEqual:UIColor.clearColor])
+        view.backgroundColor=state.originalFill;
+    UIView *backing=state.backing;
+    if (state.originalBacking && backing.superview==view &&
+        [backing.backgroundColor isEqual:UIColor.clearColor])
+        backing.backgroundColor=state.originalBacking;
+    NMStrongCount(restored,state.role);
+    [mounts removeObjectForKey:view];
+}
+
+static void NMStrongRestoreAll(void) {
+    for (UIView *view in mounts.keyEnumerator.allObjects) NMStrongRestore(view,[mounts objectForKey:view]);
+}
+
+static NSUInteger NMStrongBackdropIndex(UIView *view, NMStrongMount *state) {
+    // Keep all controls and content in their original positions. A material
+    // can sit above a known stock backdrop or an inert full-size flat fill.
+    NSUInteger index=0;
+    for (UIView *child in view.subviews) {
+        NSString *name=NMStrongName(child);
+        BOOL stock=([view isKindOfClass:UITabBar.class] || [view isKindOfClass:UINavigationBar.class] ||
+                    [view isKindOfClass:UISearchTextField.class]) && [name isEqual:@"_UIBarBackground"];
+        BOOL rowBackground=([view isKindOfClass:UITableViewCell.class] &&
+                           ((UITableViewCell *)view).backgroundView==child) ||
+                           ([view isKindOfClass:UICollectionViewCell.class] &&
+                            ((UICollectionViewCell *)view).backgroundView==child);
+        if ((!stock && !rowBackground && child.userInteractionEnabled) ||
+            child.isAccessibilityElement || child.gestureRecognizers.count ||
+            !CGRectContainsRect(child.frame,state.frame)) break;
+        BOOL emptyBlur=[child isKindOfClass:UIVisualEffectView.class] &&
+            !((UIVisualEffectView *)child).contentView.subviews.count;
+        BOOL plain=[child isMemberOfClass:UIView.class] && !child.subviews.count &&
+            !child.layer.sublayers.count && !child.layer.contents && !child.layer.mask;
+        if (!plain && !emptyBlur && !stock && !(rowBackground && !child.subviews.count && !child.layer.contents)) break;
+        // Strip only an inert flat color, never an image, gradient or label.
+        if (!state.backing && plain && child.backgroundColor &&
+            ![child.backgroundColor isEqual:UIColor.clearColor]) {
+            state.backing=child;
+            state.originalBacking=child.backgroundColor;
+            child.backgroundColor=UIColor.clearColor;
+        }
+        index++;
+    }
+    return index;
+}
+
+static BOOL NMStrongIntact(UIView *view, NMStrongMount *state) {
+    return state.material.superview==view && state.material.effect &&
+        !state.material.hidden && state.material.alpha>0.01 && !state.material.userInteractionEnabled &&
+        (!state.originalFill || [view.backgroundColor isEqual:UIColor.clearColor]) &&
+        (!state.originalBacking || (state.backing.superview==view &&
+         [state.backing.backgroundColor isEqual:UIColor.clearColor]));
+}
+
+static CGRect NMStrongFrame(UIView *view, NSString *role, CGFloat *radius, NMBarMaterialMode *mode) {
+    CGRect frame=view.bounds;
+    NMHomeBarStyle style=NMHomeBarSavedStyle();
+    *mode=NMBarMaterialStandard;
+    if ([role isEqual:@"tab"]) {
+        if ([NMStrongName(view) isEqual:@"NMFlatTabBarHostView"] && frame.size.height>96) {
+            CGFloat height=MIN(frame.size.height,64+view.safeAreaInsets.bottom);
+            frame.origin.y=CGRectGetMaxY(frame)-height;
+            frame.size.height=height;
+        }
+        NMHomeBarLayout geometry=NMHomeBarLayoutForBounds(frame,view.safeAreaInsets.bottom,style);
+        *radius=geometry.radius;
+        *mode=style.mode;
+        return geometry.frame;
+    }
+    if ([role isEqual:@"playbar"]) *mode=style.playbarMode;
+    else if ([role isEqual:@"navigation"] || [role isEqual:@"settings"]) *mode=NMBarMaterialClear;
+    *radius=MIN(26,MAX(10,MIN(frame.size.width,frame.size.height)*.5));
+    if ([role isEqual:@"lists"] || [role isEqual:@"cards"]) {
+        *radius=14;
+        if (frame.size.height>36) frame=CGRectInset(frame,4,2);
+    }
+    return frame;
+}
+
+static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
+    UIView *view=candidate.view;
+    NMStrongMount *state=[mounts objectForKey:view];
+    if (state && !NMStrongIntact(view,state)) {
+        conflictCount++;
+        NMStrongRestore(view,state);
+        NMVisualRemember(conflicts,view,128);
+        return;
+    }
+    if ([conflicts containsObject:view]) return;
+    CGFloat radius=0;
+    NMBarMaterialMode mode;
+    CGRect frame=NMStrongFrame(view,candidate.role,&radius,&mode);
+    BOOL reduce=UIAccessibilityIsReduceTransparencyEnabled();
+    if (state && ![state.role isEqual:candidate.role]) {
+        NMStrongRestore(view,state);
+        state=nil;
+    }
+    if (!state) {
+        state=[NMStrongMount new];
+        state.view=view;
+        state.role=candidate.role;
+        state.frame=frame;
+        state.mode=mode;
+        state.reducedTransparency=reduce;
+        UIVisualEffect *effect=NMCreateBarMaterial(mode,NMBarRendererCompatible,NULL);
+        state.material=[[UIVisualEffectView alloc] initWithEffect:effect];
+        state.material.userInteractionEnabled=NO;
+        state.material.accessibilityElementsHidden=YES;
+        state.material.clipsToBounds=YES;
+        state.material.layer.cornerCurve=kCACornerCurveContinuous;
+        state.material.frame=frame;
+        state.material.layer.cornerRadius=radius;
+        // A local rim gives the blur a distinguishable rounded glass edge
+        // without replacing any host tint, icon, label or selection lens.
+        state.material.layer.borderWidth=1.0/MAX(1,view.window.screen.scale);
+        if (view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
+            state.originalFill=view.backgroundColor;
+            view.backgroundColor=UIColor.clearColor;
+        }
+        NSUInteger index=NMStrongBackdropIndex(view,state);
+        [mounts setObject:state forKey:view];
+        [view insertSubview:state.material atIndex:index];
+        if (!NMStrongIntact(view,state)) {
+            NMStrongRestore(view,state);
+            conflictCount++;
+            NMVisualRemember(conflicts,view,128);
+            return;
+        }
+        NMStrongCount(applied,state.role);
+        lastTarget[state.role]=NMStrongName(view);
+    } else {
+        if (state.mode!=mode || state.reducedTransparency!=reduce) {
+            state.material.effect=NMCreateBarMaterial(mode,NMBarRendererCompatible,NULL);
+            state.mode=mode;
+            state.reducedTransparency=reduce;
+        }
+        if (!NMStrongNear(frame,state.material.frame)) state.material.frame=frame;
+        if (fabs(state.material.layer.cornerRadius-radius)>.1) state.material.layer.cornerRadius=radius;
+        state.frame=frame;
+    }
+    UIColor *rim=view.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark ?
+        [UIColor colorWithWhite:1 alpha:.18] : [UIColor colorWithWhite:1 alpha:.48];
+    state.material.layer.borderColor=rim.CGColor;
+}
+
+static UIView *NMStrongRoot(UIWindow *window) {
+    UIViewController *controller=window.rootViewController;
+    if (!controller) return nil;
+    for (NSUInteger depth=0; depth<12 && controller.presentedViewController; depth++) {
+        UIViewController *presented=controller.presentedViewController;
+        if (!presented.viewIfLoaded.window || presented.isBeingDismissed) break;
+        controller=presented;
+    }
+    if ([controller isKindOfClass:UIAlertController.class] || NMStrongSensitiveName(NMStrongName(controller))) return nil;
+    return controller.viewIfLoaded;
+}
+
+static UIWindow *NMStrongWindow(void) {
+    if (preferredWindow && preferredWindow.windowLevel==UIWindowLevelNormal &&
+        !preferredWindow.hidden && preferredWindow.isKeyWindow) return preferredWindow;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows)
+            if (window.isKeyWindow && window.windowLevel==UIWindowLevelNormal && !window.hidden) return window;
+    }
+    return nil;
+}
+
+void NMStrongGlassReconcileWindow(UIWindow *window) {
+    if (!NSThread.isMainThread || reconciling) return;
+    NMStrongInitialize();
+    reconciling=YES;
+    @try {
+        NSDictionary *requested=NMStrongRequested();
+        if (!requested.count || [NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue] ||
+            !window || window.windowLevel!=UIWindowLevelNormal ||
+            UIApplication.sharedApplication.applicationState==UIApplicationStateBackground) {
+            NMStrongRestoreAll();
+            lastPass=@{};
+            return;
+        }
+        CFTimeInterval start=CACurrentMediaTime();
+        UIView *root=NMStrongRoot(window);
+        if (!root || root.window!=window) { NMStrongRestoreAll(); lastPass=@{}; return; }
+        NSDictionary *records=NMInterfaceVerificationSnapshot();
+        NSMutableSet *refused=[NSMutableSet set];
+        for (id record in records.allValues) {
+            if ([record isKindOfClass:NSDictionary.class] && [record[@"approved"] isEqual:@NO] &&
+                [record[@"class"] isKindOfClass:NSString.class]) [refused addObject:record[@"class"]];
+        }
+        NSMutableArray<NMStrongCandidate *> *candidates=[NSMutableArray array];
+        NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:root];
+        NSMutableDictionary *matched=[NSMutableDictionary dictionary];
+        NSUInteger visited=0;
+        BOOL limited=NO;
+        for (NSUInteger i=0; i<queue.count; i++) {
+            UIView *view=queue[i];
+            visited++;
+            if (view.window!=window || view.hidden || view.alpha<0.05 ||
+                [view isKindOfClass:UIVisualEffectView.class] || NMStrongSensitiveName(NMStrongName(view))) continue;
+            CGRect rect;
+            NSUInteger rank=0;
+            if (NMStrongPotential(view,NMStrongName(view)) && NMStrongVisibleRect(view,window,&rect)) {
+                NSString *role=NMStrongRole(view,rect,requested,&rank);
+                if (role && !NMStrongRejected(refused,view) && !NMStrongSensitive(view)) {
+                    NMStrongCandidate *candidate=[NMStrongCandidate new];
+                    candidate.view=view; candidate.role=role; candidate.rank=rank; candidate.rect=rect;
+                    if ([role isEqual:@"tab"] && [NMStrongName(view) isEqual:@"NMFlatTabBarHostView"]) {
+                        CGFloat radius; NMBarMaterialMode mode;
+                        candidate.rect=[view convertRect:NMStrongFrame(view,role,&radius,&mode) toView:window];
+                    }
+                    [candidates addObject:candidate];
+                    NMStrongCount(matched,role);
+                }
+            }
+            if ([view isKindOfClass:UITextField.class] || [view isKindOfClass:UITextView.class] ||
+                [view isKindOfClass:UIImageView.class] || [view isKindOfClass:UILabel.class]) continue;
+            // Public visibleCells avoids walking offscreen reuse pools.
+            NSArray<UIView *> *children=view.subviews;
+            if ([view isKindOfClass:UITableView.class]) children=((UITableView *)view).visibleCells;
+            else if ([view isKindOfClass:UICollectionView.class]) children=((UICollectionView *)view).visibleCells;
+            for (UIView *child in children.reverseObjectEnumerator) {
+                if (queue.count>=NMStrongNodeBudget) { limited=YES; break; }
+                [queue addObject:child];
+            }
+        }
+        [candidates sortUsingComparator:^NSComparisonResult(NMStrongCandidate *a,NMStrongCandidate *b) {
+            if (a.rank!=b.rank) return a.rank>b.rank ? NSOrderedAscending : NSOrderedDescending;
+            CGFloat aa=a.rect.size.width*a.rect.size.height, bb=b.rect.size.width*b.rect.size.height;
+            return aa>bb ? NSOrderedAscending : aa<bb ? NSOrderedDescending : NSOrderedSame;
+        }];
+        NSMutableArray<NMStrongCandidate *> *selected=[NSMutableArray array];
+        NSMutableDictionary *selectedRoles=[NSMutableDictionary dictionary];
+        NSUInteger rows=0;
+        for (NMStrongCandidate *candidate in candidates) {
+            if (selected.count>=NMStrongMaterialBudget) break;
+            if ([conflicts containsObject:candidate.view]) continue;
+            BOOL row=[candidate.view isKindOfClass:UITableViewCell.class] ||
+                [candidate.view isKindOfClass:UICollectionViewCell.class];
+            if (row && rows>=NMStrongRowBudget) continue;
+            BOOL unique=[@[@"tab",@"playbar",@"navigation",@"search",@"player",@"lyrics",@"comments",@"menus"]
+                         containsObject:candidate.role];
+            if (unique && selectedRoles[candidate.role]) continue;
+            BOOL overlap=NO;
+            for (NMStrongCandidate *prior in selected) {
+                if ([candidate.view isDescendantOfView:prior.view] || [prior.view isDescendantOfView:candidate.view]) {
+                    // A combined dock may own the separate mini player.
+                    // Its bottom-only strip is safe if the rectangles do not overlap.
+                    BOOL dockPair=([candidate.role isEqual:@"tab"] && [prior.role isEqual:@"playbar"]) ||
+                        ([candidate.role isEqual:@"playbar"] && [prior.role isEqual:@"tab"]);
+                    if (!dockPair || !CGRectIsEmpty(CGRectIntersection(candidate.rect,prior.rect))) {
+                        overlap=YES; break;
+                    }
+                }
+            }
+            if (overlap) continue;
+            [selected addObject:candidate];
+            NMStrongCount(selectedRoles,candidate.role);
+            if (row) rows++;
+        }
+        NSHashTable *keep=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+        for (NMStrongCandidate *candidate in selected) [keep addObject:candidate.view];
+        for (UIView *view in mounts.keyEnumerator.allObjects)
+            if (![keep containsObject:view]) NMStrongRestore(view,[mounts objectForKey:view]);
+        for (NMStrongCandidate *candidate in selected) NMStrongMountCandidate(candidate);
+        passes++;
+        if (limited) budgetHits++;
+        lastMilliseconds=(CACurrentMediaTime()-start)*1000;
+        maxMilliseconds=MAX(lastMilliseconds,maxMilliseconds);
+        lastPass=@{@"matched":[matched copy],@"nodes":@(visited),@"limited":@(limited)};
+    } @finally { reconciling=NO; }
+}
+
+void NMStrongGlassPrepareLegacyRefresh(void) {
+    if (!NSThread.isMainThread || !mounts) return;
+    NSDictionary *requested=NMStrongRequested();
+    BOOL preview=[NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue];
+    for (UIView *view in mounts.keyEnumerator.allObjects) {
+        NMStrongMount *mount=[mounts objectForKey:view];
+        if (preview || !requested[mount.role]) NMStrongRestore(view,mount);
+    }
+}
+
+static void NMStrongStop(void) {
+    [reconcileTimer invalidate]; reconcileTimer=nil;
+    NMStrongRestoreAll();
+    lastPass=@{};
+}
+
+void NMStrongGlassRefresh(void) {
+    if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{ NMStrongGlassRefresh(); }); return; }
+    NSDictionary *requested=NMStrongRequested();
+    if (!requested.count) { if (mounts) { NMStrongStop(); [conflicts removeAllObjects]; } return; }
+    NMStrongInitialize();
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){ NMStrongStop(); }];
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){ NMStrongGlassRefresh(); }];
+        [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){ NMStrongGlassRefresh(); }];
+    });
+    if (UIApplication.sharedApplication.applicationState==UIApplicationStateBackground) return;
+    if (!reconcileTimer) {
+        reconcileTimer=[NSTimer timerWithTimeInterval:NMStrongInterval repeats:YES block:^(__unused NSTimer *timer) {
+            NMStrongGlassReconcileWindow(NMStrongWindow());
+        }];
+        reconcileTimer.tolerance=.15;
+        // Default mode intentionally avoids work during touch tracking.
+        [NSRunLoop.mainRunLoop addTimer:reconcileTimer forMode:NSDefaultRunLoopMode];
+    }
+    if (pending) return;
+    pending=YES;
+    dispatch_async(dispatch_get_main_queue(),^{
+        pending=NO;
+        NMStrongGlassReconcileWindow(NMStrongWindow());
+    });
+}
+
+void NMStrongGlassHostAppeared(UIViewController *host) {
+    if (!NSThread.isMainThread) return;
+    UIWindow *window=host.viewIfLoaded.window;
+    if (window.windowLevel==UIWindowLevelNormal && window) preferredWindow=window;
+    if (reconcileTimer || NMStrongRequested().count) NMStrongGlassRefresh();
+}
+
+NSDictionary *NMStrongGlassSnapshot(void) {
+    if (!NSThread.isMainThread) return @{};
+    NSMutableDictionary *live=[NSMutableDictionary dictionary];
+    for (UIView *view in mounts.keyEnumerator.allObjects) {
+        NMStrongMount *mount=[mounts objectForKey:view];
+        if (view.window && NMStrongIntact(view,mount)) NMStrongCount(live,mount.role);
+    }
+    return @{@"strategy":@(NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO)),
+        @"requested":NMStrongRequested(),@"active":[live copy],@"applied":[applied copy] ?: @{},
+        @"restored":[restored copy] ?: @{},@"lastTarget":[lastTarget copy] ?: @{},
+        @"lastPass":lastPass ?: @{},@"passes":@(passes),@"budgetHits":@(budgetHits),@"conflicts":@(conflictCount),
+        @"lastMilliseconds":@(lastMilliseconds),@"maxMilliseconds":@(maxMilliseconds),
+        @"renderer":@"compatible-thin-material",@"timerActive":@(reconcileTimer!=nil)};
+}

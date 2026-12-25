@@ -1,3 +1,4 @@
+#import "../Sources/Core/NMStrongGlassPolicy.h"
 #import <Foundation/Foundation.h>
 #import "../Sources/Core/NMPreferences.h"
 #include <stdlib.h>
@@ -133,7 +134,19 @@ int main(void) {
             NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfaceTabShadow,
             NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,
             NMPreferenceHostNavigationDiagnostics,NMPreferencePlaybackSurfaceDiagnostics];
-        Check(keys.count==13,@"all thirteen independent preferences");
+        Check(keys.count==13,@"all thirteen original independent preferences");
+        Check(NMStrongGlassDescriptors().count==10,@"ten separate strong glass preferences");
+        for (NSArray<NSString *> *entry in NMStrongGlassDescriptors()) {
+            NSString *key=NMStrongGlassPreferenceKey(entry[0]);
+            id old=[defaults objectForKey:key];
+            [defaults removeObjectForKey:key];
+            Check(!NMPreferenceBool(key,YES),@"strong compatibility starts off");
+            [defaults setObject:@2 forKey:key];
+            Check(!NMPreferenceBool(key,YES),@"malformed strong scope remains off");
+            NMSetPreferenceBool(key,YES);
+            Check(NMPreferenceBool(key,NO),@"strong scope accepts explicit opt-in");
+            if (old) [defaults setObject:old forKey:key]; else [defaults removeObjectForKey:key];
+        }
         NSArray *legacy=@[NMPreferenceInterfaceGlassSurface,NMPreferenceInterfaceFloatingShadow];
         NSArray *split=@[NMPreferenceInterfaceTabGlass,NMPreferenceInterfacePlaybarGlass,
                          NMPreferenceInterfaceTabShadow,NMPreferenceInterfacePlaybarShadow];

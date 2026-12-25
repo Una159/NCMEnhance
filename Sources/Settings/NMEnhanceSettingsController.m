@@ -21,6 +21,7 @@
 #import "../Core/NMFeatureStatus.h"
 #import "../Core/NMInterfaceComponentContract.h"
 #import "../Core/NMVisualSession.h"
+#import "../Core/NMStrongGlassPolicy.h"
 #import "../Core/NMSettingsHome.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
@@ -28,6 +29,86 @@
 #import "../Core/NMPreferences.h"
 #import "../Features/NMNativeSettingsProbe.h"
 #import "../Features/NMInterfaceVisualAdapter.h"
+
+// Strong-compat modules have their own page, one switch and explicit
+// restoration. No unrelated switches or approval prompts on this page.
+@interface NMStrongGlassFeatureController : UITableViewController
+@property(nonatomic,strong) NMFeatureDescriptor *feature;
+@end
+
+@implementation NMStrongGlassFeatureController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=self.feature.title;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+    UIRefreshControl *refresh=[UIRefreshControl new];
+    [refresh addTarget:self action:@selector(refreshStatus) forControlEvents:UIControlEventValueChanged];
+    self.refreshControl=refresh;
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.tableView reloadData];
+}
+- (void)refreshStatus {
+    [self.tableView reloadData];
+    [self.refreshControl endRefreshing];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 1; }
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return section==0 ? self.feature.featureDescription : nil;
+}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return section==1 ? @"运行状态" : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.textLabel.numberOfLines=0;
+    cell.detailTextLabel.numberOfLines=0;
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;
+    cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
+    BOOL enabled=NMFeatureIsEnabled(self.feature);
+    if (path.section==0) {
+        cell.textLabel.text=@"启用";
+        UISwitch *toggle=[UISwitch new];
+        toggle.on=enabled;
+        toggle.accessibilityIdentifier=self.feature.identifier;
+        [toggle addTarget:self action:@selector(change:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=toggle;
+        cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    } else if (path.section==1) {
+        NSDictionary *snapshot=NMInterfaceVisualAdapterSnapshot();
+        cell.textLabel.text=NMFeatureStatusWithVisualSnapshot(self.feature.identifier,enabled,self.feature.availability,snapshot);
+        NSString *role=NMStrongGlassFeatureRole(self.feature.identifier);
+        NSDictionary *strong=snapshot[@"strongGlass"];
+        if ([role isEqual:@"strategy"]) cell.detailTextLabel.text=@"使用兼容薄材质；各功能仍由独立开关控制。";
+        else cell.detailTextLabel.text=[NSString stringWithFormat:@"本次累计挂载 %@ 次 · 最近组件 %@",
+            strong[@"applied"][role] ?: @0,strong[@"lastTarget"][role] ?: @"尚未识别"];
+        cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    } else {
+        cell.textLabel.text=@"恢复默认";
+        cell.textLabel.textColor=UIColor.systemRedColor;
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+    }
+    return cell;
+}
+- (void)change:(UISwitch *)sender {
+    NMSetFeatureEnabled(self.feature,sender.on);
+    // Rebuild only status after the coalesced adapter pass; the switch under
+    // the user's finger remains the same control.
+    [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:1]]
+                          withRowAnimation:UITableViewRowAnimationNone];
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    if (path.section!=2) return;
+    NMSetFeatureEnabled(self.feature,self.feature.defaultEnabled);
+    [tableView reloadData];
+}
+@end
 
 typedef void (^NMSettingsRoute)(NMEnhanceSettingsController *owner);
 
@@ -455,9 +536,15 @@ static void NMRemoveSharedFile(NSURL *url) {
     }
     NMSettingsItem *item=[self visibleItemAtIndexPath:indexPath];
     BOOL isFeature=item.kind==NMSettingsItemKindFeature;
-    UITableViewCell *cell=[self settingsCellWithIdentifier:isFeature ? @"NMFeatureCell" : @"NMActionCell"];
+    BOOL dedicated=isFeature && NMIsStrongGlassFeature(item.feature.identifier);
+    UITableViewCell *cell=[self settingsCellWithIdentifier:dedicated ? @"NMStrongGlassCell" : isFeature ? @"NMFeatureCell" : @"NMActionCell"];
     cell.textLabel.text=item.title;
-    if (isFeature) {
+    if (dedicated) {
+        cell.accessoryView=nil;
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        cell.detailTextLabel.text=NMFeatureIsEnabled(item.feature) ? @"已开启" : @"已关闭";
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+    } else if (isFeature) {
         UISwitch *toggle=[cell.accessoryView isKindOfClass:UISwitch.class] ? (UISwitch *)cell.accessoryView : nil;
         if (!toggle) {
             toggle=[UISwitch new];
@@ -573,7 +660,8 @@ static void NMRemoveSharedFile(NSURL *url) {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(sender.accessibilityIdentifier);
     if (!feature) return;
     BOOL enabled=sender.on;
-    if (enabled && (NMVisualFeatureBits()[feature.identifier].unsignedIntegerValue & NMVisualScope(@"tab")) &&
+    if (enabled && !(NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO) && [feature.identifier isEqual:NMTabGlassID]) &&
+        (NMVisualFeatureBits()[feature.identifier].unsignedIntegerValue & NMVisualScope(@"tab")) &&
         !NMFeatureIsEnabled(feature) && ![NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue]) {
         NSDictionary *review=NMInterfaceComponentReviewSnapshot(feature.identifier);
         if (![review[@"groups"][@"approved"] count] && [review[@"homeCandidate"] count] &&
@@ -712,7 +800,14 @@ static void NMRemoveSharedFile(NSURL *url) {
     NMSettingsItem *item=home ? nil : [self visibleItemAtIndexPath:indexPath];
     [self synchronizePendingQuery];
     if (home) [self openHomeItem:selectedHome];
-    else if (item) [self requestSettingsAction:item.kind];
+    else if (NMIsStrongGlassFeature(item.feature.identifier)) {
+        NMFeatureDescriptor *feature=item.feature;
+        [self routeAfterSearch:^(NMEnhanceSettingsController *owner) {
+            NMStrongGlassFeatureController *page=[[NMStrongGlassFeatureController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+            page.feature=feature;
+            [owner pushSettingsController:page];
+        }];
+    } else if (item) [self requestSettingsAction:item.kind];
 }
 - (void)refreshVisibleSettingsForIdentifier:(NSString *)identifier {
     BOOL home=!self.categoryPage && !self.showingGlobalSearch;
@@ -731,8 +826,13 @@ static void NMRemoveSharedFile(NSURL *url) {
             continue;
         }
         NMSettingsItem *item=[self visibleItemAtIndexPath:path];
-        if (!item.feature || (identifier && ![identifier isEqual:item.feature.identifier]) ||
-            ![cell.accessoryView isKindOfClass:UISwitch.class]) continue;
+        if (!item.feature || (identifier && ![identifier isEqual:item.feature.identifier])) continue;
+        if (NMIsStrongGlassFeature(item.feature.identifier) && [cell.reuseIdentifier isEqual:@"NMStrongGlassCell"]) {
+            NSString *value=NMFeatureIsEnabled(item.feature) ? @"已开启" : @"已关闭";
+            if (![cell.detailTextLabel.text isEqual:value]) { cell.detailTextLabel.text=value; changed=YES; }
+            continue;
+        }
+        if (![cell.accessoryView isKindOfClass:UISwitch.class]) continue;
         UISwitch *toggle=(UISwitch *)cell.accessoryView;
         if (![toggle.accessibilityIdentifier isEqual:item.feature.identifier]) continue;
         changed|=[self refreshFeature:item.feature inCell:cell toggle:toggle];

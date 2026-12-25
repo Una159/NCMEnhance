@@ -59,7 +59,7 @@ BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
     // Preferences can survive upgrades or contain values written by older
     // versions. Never send boolValue to an arbitrary stored object.
     if ([value isKindOfClass:NSNumber.class]) {
-        if ([NMOptInPreferenceKeys() containsObject:key]) return [value isEqualToNumber:@1];
+        if ([NMOptInPreferenceKeys() containsObject:key] || [key hasPrefix:@"NCMEnhance.StrongGlass."]) return [value isEqualToNumber:@1];
         return [value boolValue];
     }
     if ([value isKindOfClass:NSString.class]) {
@@ -67,7 +67,7 @@ BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
         if ([text isEqualToString:@"yes"] || [text isEqualToString:@"true"] || [text isEqualToString:@"1"]) return YES;
         if ([text isEqualToString:@"no"] || [text isEqualToString:@"false"] || [text isEqualToString:@"0"]) return NO;
     }
-    return [NMOptInPreferenceKeys() containsObject:key] ? NO : defaultValue;
+    return ([NMOptInPreferenceKeys() containsObject:key] || [key hasPrefix:@"NCMEnhance.StrongGlass."]) ? NO : defaultValue;
 }
 
 void NMSetPreferenceBool(NSString *key, BOOL value) {

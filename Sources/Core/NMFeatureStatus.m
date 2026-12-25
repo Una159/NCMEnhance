@@ -1,5 +1,6 @@
 #import "NMFeatureStatus.h"
 #import "NMVisualSession.h"
+#import "NMStrongGlassPolicy.h"
 
 NSDictionary<NSString *,NSNumber *> *NMVisualFeatureBits(void) {
     static NSDictionary *bits;
@@ -141,6 +142,23 @@ static NSString *NMWaitingForHost(NSString *identifier, NSDictionary *snapshot) 
 NSString *NMFeatureStatusWithVisualSnapshot(NSString *identifier, BOOL enabled,
                                             NSInteger availability, NSDictionary *snapshot) {
     NSString *fallback=NMFeatureStatusText(identifier,enabled,availability);
+    if (availability==2 && enabled && ![snapshot[@"preview"][@"active"] boolValue]) {
+        NSDictionary *strong=snapshot[@"strongGlass"];
+        NSString *role=NMStrongGlassFeatureRole(identifier);
+        if ([strong[@"strategy"] boolValue]) {
+            if ([identifier isEqual:NMTabGlassID]) role=@"tab";
+            if ([identifier isEqual:NMPlaybarGlassID]) role=@"playbar";
+        }
+        if ([identifier isEqual:@"interface.player_softening"] && [strong[@"requested"][@"player"] boolValue])
+            role=@"player";
+        if (role && strong) {
+            if ([role isEqual:@"strategy"]) return @"已开启 · 底栏及播放条使用强兼策略";
+            NSUInteger active=[strong[@"active"][role] unsignedIntegerValue];
+            if (active) return [NSString stringWithFormat:@"已开启 · 强兼挂载 %lu 处",(unsigned long)active];
+            if ([strong[@"applied"][role] unsignedIntegerValue]) return @"已开启 · 本次曾挂载，等待页面";
+            return @"已开启 · 等待适配组件";
+        }
+    }
     if (availability!=2 || !identifier.length || !NMVisualFeatureBits()[identifier]) return fallback;
     NSDictionary *metrics=snapshot[@"liveByFeature"][identifier];
     if (![metrics isKindOfClass:NSDictionary.class]) return fallback;

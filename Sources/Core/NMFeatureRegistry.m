@@ -1,5 +1,6 @@
 #import "NMFeatureRegistry.h"
 #import "NMVisualPolicy.h"
+#import "NMStrongGlassPolicy.h"
 #import "NMFeatureStatus.h"
 #import "../Features/NMInterfaceVisualAdapter.h"
 #import "NMPreferences.h"
@@ -167,8 +168,15 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             category:NMFeatureCategoryInterface
             availability:NMFeatureAvailabilityReady
             requiredClasses:@[]];
-        features = @[launch, ads, popups, appearance, observer, visual,
-                     tabGlass, playbarGlass, tabShadow, playbarShadow, playerSoftening, navigationDiagnostics, playbackDiagnostics];
+        NSMutableArray *catalog=[NSMutableArray arrayWithArray:@[launch, ads, popups, appearance, observer, visual,
+                     tabGlass, playbarGlass, tabShadow, playbarShadow, playerSoftening, navigationDiagnostics, playbackDiagnostics]];
+        for (NSArray<NSString *> *entry in NMStrongGlassDescriptors()) {
+            [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:NMStrongGlassID(entry[0])
+                title:entry[1] featureDescription:entry[2] preferenceKey:NMStrongGlassPreferenceKey(entry[0])
+                defaultEnabled:NO category:NMFeatureCategoryInterface
+                availability:NMFeatureAvailabilityReady requiredClasses:@[]]];
+        }
+        features=[catalog copy];
     });
     return features;
 }
@@ -196,7 +204,7 @@ BOOL NMFeatureIsEnabled(NMFeatureDescriptor *feature) {
 void NMSetFeatureEnabled(NMFeatureDescriptor *feature, BOOL enabled) {
     if (!feature || feature.preferenceKey.length == 0) return;
     NMSetPreferenceBool(feature.preferenceKey, enabled);
-    if (NMFeatureRequiresComponentApproval(feature.identifier))
+    if (NMFeatureRequiresComponentApproval(feature.identifier) || NMIsStrongGlassFeature(feature.identifier))
         NMInterfaceVisualAdapterSettingsChanged();
     if (!enabled) {
         NSString *module=nil;

@@ -1,6 +1,7 @@
 #import "NMSettingsDataSource.h"
 #import "../Core/NMSettingsSearch.h"
 #import "../Core/NMVisualPolicy.h"
+#import "../Core/NMStrongGlassPolicy.h"
 
 @interface NMSettingsItem ()
 @property(nonatomic,assign,readwrite) NMSettingsItemKind kind;
@@ -115,7 +116,7 @@ static NSArray<NMSettingsSection *> *NMInterfaceSections(NSArray<NMSettingsItem 
         title:@"60 秒视觉预览" detail:@"逐项试用并分享验收记录，不改动开关"];
     NSMutableArray *tools=[NSMutableArray arrayWithObjects:preview,NMVerificationAction(),nil];
     NSMutableArray *tab=[NSMutableArray array], *bar=[NSMutableArray array];
-    NSMutableArray *appearance=[NSMutableArray array], *observation=[NSMutableArray array];
+    NSMutableArray *appearance=[NSMutableArray array], *observation=[NSMutableArray array], *strong=[NSMutableArray array];
     BOOL hasHomeGlass=NO;
     for (NMSettingsItem *item in items) {
         NSString *key=item.feature.identifier;
@@ -125,6 +126,7 @@ static NSArray<NMSettingsSection *> *NMInterfaceSections(NSArray<NMSettingsItem 
         else if ([key isEqual:NMPlaybarGlassID] || [key isEqual:NMPlaybarShadowID]) [bar addObject:item];
         else if ([key isEqual:@"interface.navigation_diagnostics"] ||
                  [key isEqual:@"interface.playback_diagnostics"]) [observation addObject:item];
+        else if (NMIsStrongGlassFeature(key)) [strong addObject:item];
         else [appearance addObject:item];
     }
     if (hasHomeGlass) [appearance insertObject:[NMSettingsItem actionItem:NMSettingsItemKindHomeBarStyle
@@ -134,6 +136,7 @@ static NSArray<NMSettingsSection *> *NMInterfaceSections(NSArray<NMSettingsItem 
     if (bar.count) [sections addObject:NMGroup(@"interface.playbar",@"迷你播放条",bar)];
     if (appearance.count) [sections addObject:NMGroup(@"interface.appearance",@"外观",appearance)];
     if (observation.count) [sections addObject:NMGroup(@"interface.observation",@"界面诊断",observation)];
+    if (strong.count) [sections addObject:NMGroup(@"interface.strong",@"全量强兼",strong)];
     return [sections copy];
 }
 
