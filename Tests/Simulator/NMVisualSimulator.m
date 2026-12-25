@@ -2090,20 +2090,32 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Set(@"experience.internal_ads",YES);
         app.trialSettings=Saved();
     }];
-    [self add:@"RN settings entry preserves nonzero native insets" delay:0.3 check:^(NMVisualTestApp *app) {
+    [self add:@"present RN settings fixture and settle navigation" delay:0.3 check:^(NMVisualTestApp *app) {
         NMRCTPageViewController *host=[NMRCTPageViewController new];
         host.moduleName=@"rn-setting";
-        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:host];
-        app.window.rootViewController=nav;
+        app.navigation=[[UINavigationController alloc] initWithRootViewController:host];
+        app.window.rootViewController=app.navigation;
         [app.window makeKeyAndVisible];
+        [app expectController:NMRCTPageViewController.class depth:1 search:NO];
+    }];
+    [self add:@"RN settings entry preserves nonzero native insets" delay:0.3 check:^(NMVisualTestApp *app) {
+        NMRCTPageViewController *host=(id)app.navigation.topViewController;
+        [app.window layoutIfNeeded];
         [host.view layoutIfNeeded];
+        Check(host.view.window==app.window && CGRectGetWidth(host.view.bounds)>160 &&
+              CGRectGetHeight(host.view.bounds)>160,@"RN test host is not visible or laid out");
         RCTScrollView *wrapper=[[RCTScrollView alloc] initWithFrame:host.view.bounds];
+        wrapper.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         UIScrollView *list=[[UIScrollView alloc] initWithFrame:wrapper.bounds];
+        list.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         list.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
         list.contentSize=CGSizeMake(CGRectGetWidth(list.bounds),CGRectGetHeight(list.bounds)*2);
         list.contentInset=UIEdgeInsetsMake(18,0,12,0);
         list.contentOffset=CGPointMake(0,-18);
         [wrapper addSubview:list]; [host.view addSubview:wrapper];
+        [host.view layoutIfNeeded];
+        Check(list.window==app.window && CGRectGetHeight(list.bounds)>160 &&
+              CGRectGetWidth(list.bounds)>160,@"RN scroll fixture is not visible or laid out");
         Check(NMSettingsIsTabHost(host),@"Known RN settings route not recognized");
         NMSettingsEntryAttach(host);
         UIView *entry=NamedChild(list,@"NCMEnhance.inlineEntry");
@@ -2111,13 +2123,15 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         NMSettingsEntryAttach(host);
         Check(entry && NamedChild(list,@"NCMEnhance.inlineEntry")==entry &&
               top>18 && list.contentInset.top==top && list.contentInset.bottom==12,
-              @"RN row did not preserve native insets or duplicated itself");
+              [NSString stringWithFormat:@"RN row did not preserve native insets or duplicated itself: entry=%d, stable=%d, top=%.2f, current=%.2f, bottom=%.2f, bounds=%@",
+                entry!=nil,NamedChild(list,@"NCMEnhance.inlineEntry")==entry,top,list.contentInset.top,list.contentInset.bottom,NSStringFromCGRect(list.bounds)]);
         host.moduleName=@"rn-account";
         Check(!NMSettingsIsTabHost(host),@"Unrelated RN module was accepted");
         NMSettingsInlineScheduleLayout(host);
         Check(!NamedChild(list,@"NCMEnhance.inlineEntry") &&
               list.contentInset.top==18 && list.contentInset.bottom==12,@"RN route change did not restore original insets");
         app.window.rootViewController=[UIViewController new];
+        app.navigation=nil;
         [app.window makeKeyAndVisible];
     }];
     [self add:@"prepare live host components before opt in" delay:0.25 check:^(NMVisualTestApp *app) {
