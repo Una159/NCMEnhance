@@ -78,7 +78,7 @@ static void CheckGlobalIndex(void) {
             }
         }
     }
-    Check(features.count==4 && actions.count==19,@"full feature and action catalog");
+    Check(features.count==4 && actions.count==17,@"full feature and action catalog");
     Check([sections containsObject:@"interface"] && [sections containsObject:@"experience"],@"distinct category IDs");
     Check([actions containsObject:@(NMSettingsItemKindAbout)],@"global about retained");
     Check([global updateQuery:@"视觉预览" featureFilter:NMSettingsFeatureFilterAll],@"preview is searchable");
@@ -102,11 +102,21 @@ static void CheckGlobalIndex(void) {
     Check([global updateQuery:@"关于" featureFilter:NMSettingsFeatureFilterAll],@"about section searchable");
     Check(global.sections.count==1 && [global itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindAbout,@"about appears once");
     Check([global updateQuery:@"导出" featureFilter:NMSettingsFeatureFilterAll],@"search export actions");
-    Check(global.sections.count==2 && VisibleItems(global).count==4,@"three diagnostic exports and one configuration export");
+    Check(global.sections.count==2 && VisibleItems(global).count==2,@"one diagnostic export and one configuration export");
+    Check(CountAction(global,NMSettingsItemKindExportReport)==1 &&
+          CountAction(global,NMSettingsItemKindExportJSON)==0 &&
+          CountAction(global,NMSettingsItemKindExportNativeVerification)==0,@"one primary diagnostic action");
+    [global applySearchQuery:@"诊断 JSON"];
+    Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindExportReport)==1,
+          @"old JSON search leads to unified export");
+    [global applySearchQuery:@"导出 原生入口验证"];
+    Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindExportReport)==1,
+          @"old verification export search leads to unified export");
+    [global applySearchQuery:@"导出"];
     Check(registryReads==before+1,@"typing does not rebuild the index");
     NMSettingsDataSource *second=[NMSettingsDataSource globalSearchDataSource];
     [second applySearchQuery:@"玻璃"];
-    Check([global.query isEqual:@"导出"] && VisibleItems(global).count==4,@"independent controller state");
+    Check([global.query isEqual:@"导出"] && VisibleItems(global).count==2,@"independent controller state");
     [global applyFeatureCategory:NMFeatureCategoryInterface];
     Check(!global.sections.count,@"returning to a category keeps the query but not global actions");
     [global applySearchQuery:@""];
@@ -329,7 +339,7 @@ int main(void) {
         [source applyFeatureFilter:NMSettingsFeatureFilterAll];
         [source applyFeatureCategory:NMFeatureCategoryDiagnostics];
         [source applySearchQuery:@"工程诊断"];
-        Check(source.sections.count==4 && VisibleItems(source).count==16,@"original diagnostics category still searches every group");
+        Check(source.sections.count==4 && VisibleItems(source).count==14,@"original diagnostics category still searches every group");
         [source applySearchQuery:@"导出 插件 配置"];
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindExportConfiguration,@"configuration export discoverable");
         [source applySearchQuery:@"撤销 配置"];

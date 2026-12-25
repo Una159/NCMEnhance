@@ -102,10 +102,43 @@ static void CheckExportSnapshot(void) {
     Require(report && !error,@"combined report saved");
     NSString *text=[NSString stringWithContentsOfURL:report encoding:NSUTF8StringEncoding error:nil];
     Require([text hasPrefix:@"报告正文"] && [text containsString:@"just-before-export"],@"report drains queued logs");
+    // Complete export is one attachment with lossless, independently
+    // recoverable structured sections and the existing runtime-log barrier.
+    NSDictionary *snapshot=@{@"schema":@24,@"host":@{@"version":@"9.6.43"},
+        @"events":@[@{@"message":@"中文\nmultiline"}]};
+    NSDictionary *native=@{@"schema":@1,@"candidate":@{@"blockers":@[@"类不可用"]}};
+    NMDiagnosticLog(@"before-unified-report");
+    NSURL *full=NMDiagnosticWriteFullReport(@"统一诊断摘要",snapshot,native,&error);
+    Require(full && !error && [full.pathExtension isEqual:@"txt"],@"one full TXT attachment");
+    NSString *complete=[NSString stringWithContentsOfURL:full encoding:NSUTF8StringEncoding error:nil];
+    Require([complete hasPrefix:@"统一诊断摘要"] &&
+            [complete containsString:@"before-unified-report"],@"complete summary and runtime log");
+    NSArray<NSString *> *labels=@[@"DIAGNOSTIC SNAPSHOT JSON",@"NATIVE SETTINGS VERIFICATION JSON"];
+    NSArray<NSDictionary *> *expected=@[snapshot,native];
+    for (NSUInteger i=0;i<labels.count;i++) {
+        NSString *begin=[NSString stringWithFormat:@"===== BEGIN %@ =====\n",labels[i]];
+        NSString *end=[NSString stringWithFormat:@"\n===== END %@ =====",labels[i]];
+        NSRange start=[complete rangeOfString:begin], finish=[complete rangeOfString:end];
+        Require(start.location!=NSNotFound && finish.location!=NSNotFound &&
+                NSMaxRange(start)<finish.location,@"stable complete section boundaries");
+        NSString *payload=[complete substringWithRange:NSMakeRange(NSMaxRange(start),finish.location-NSMaxRange(start))];
+        id decoded=[NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        Require([decoded isEqual:expected[i]],@"structured report section round trip");
+    }
+    Require(!NMDiagnosticWriteFullReport(@"摘要",snapshot,nil,&error) && error,
+            @"missing verification cannot silently produce partial report");
+    Require(!NMDiagnosticWriteFullReport(@"摘要",@{@"bad":[NSDate date]},native,&error) && error,
+            @"invalid structured snapshot cannot silently produce partial report");
+    Require(!NMDiagnosticWriteFullReport(@"摘要",snapshot,@{@"bad":[NSDate date]},&error) && error,
+            @"invalid verification cannot silently produce partial report");
+    NSURL *fullSecond=NMDiagnosticWriteFullReport(@"再次导出",snapshot,native,&error);
+    Require(fullSecond && !error && ![fullSecond isEqual:full],@"each complete export has distinct path");
     NSFileManager *manager=NSFileManager.defaultManager;
+    [manager removeItemAtURL:full error:nil];
+    Require([manager fileExistsAtPath:fullSecond.path],@"complete report cleanup preserves other share");
     [manager removeItemAtURL:json error:nil];
     Require([manager fileExistsAtPath:second.path],@"cleanup leaves other requests intact");
-    for (NSURL *url in @[second,verification,settings,report]) [manager removeItemAtURL:url error:nil];
+    for (NSURL *url in @[second,verification,settings,report,fullSecond]) [manager removeItemAtURL:url error:nil];
 }
 
 static void CheckWriteFailure(NSString *path) {

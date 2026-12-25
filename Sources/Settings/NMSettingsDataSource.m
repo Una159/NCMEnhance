@@ -93,9 +93,8 @@ static NSArray<NMSettingsSection *> *NMEngineeringSections(BOOL includeVerificat
             [NMSettingsItem actionItem:NMSettingsItemKindBridgeEvidence title:@"原生组件证据" detail:@"Bridge Evidence · Model、Selector 与 ABI 验证结果"]
         ];
         NMSettingsSection *exports=NMGroup(@"engineering.reports",@"诊断报告",@[
-            [NMSettingsItem actionItem:NMSettingsItemKindExportJSON title:@"导出诊断 JSON" detail:@"包含兼容性和原生组件快照"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportNativeVerification title:@"导出原生入口验证报告" detail:@"仅包含设置入口适配所需的验证信息"],
-            [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整报告" detail:@"包含诊断快照、组件证据、事件和运行日志"]
+            [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整诊断"
+                detail:@"一次分享：运行摘要、诊断 JSON、原生入口验证、组件证据、事件和日志"]
         ]);
         NMSettingsSection *configuration=NMGroup(@"engineering.configuration",@"配置管理",@[
             [NMSettingsItem actionItem:NMSettingsItemKindExportConfiguration title:@"导出插件配置" detail:@"仅备份功能开关，不含账号与诊断日志"],

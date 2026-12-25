@@ -31,6 +31,11 @@ Discovery → Compatibility → Architecture → Implementation → Integration 
 - `UIKit and Liquid Glass validation` 使用 `macos-15` 独立运行，不等待打包任务，也不会阻止已成功归档的主插件产物下载。CI 强制要求原生材质验证（`--require-native`）；失败的测试保留可用诊断。
 - 两项任务都成功才视为 CI 完整通过。单独打包成功只代表可供测试的构建；模拟器失败、被取消或未运行时不允许标记为已验证发布版。真机仍按 Release Gate 验收。
 
+## 诊断分享
+
+- 「高级设置 → 诊断报告 → 导出完整诊断」只生成一份 TXT，内含可读摘要、完整诊断 JSON、原生入口验证 JSON、事件及最近运行日志。原来的三份诊断无需重复导出。两组 JSON 有独立的 BEGIN/END 标记，可直接提取进行分析。
+- 在主线程冻结当前诊断数据，后台序列化、读取有界日志并原子写入唯一文件。任一 JSON 不可序列化时明确报错；日志读取失败时保留摘要并标注。仍由用户主动分享，不上传数据；开关配置备份与有限范围的视觉验收摘要保持独立。
+
 ## UIKit 回归
 
 在装有 Xcode 和 iOS Simulator 运行时的 Mac 上，从仓库根目录运行：

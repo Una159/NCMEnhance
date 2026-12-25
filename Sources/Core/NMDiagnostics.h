@@ -13,4 +13,8 @@ FOUNDATION_EXPORT NSString *NMDiagnosticExportDirectory(void);
 FOUNDATION_EXPORT NSDictionary *NMDiagnosticDetachedJSON(NSDictionary *source);
 FOUNDATION_EXPORT NSURL *NMDiagnosticWriteJSONFile(NSDictionary *snapshot, BOOL verification, NSError **error);
 FOUNDATION_EXPORT NSURL *NMDiagnosticWriteTextFile(NSString *summary, NSError **error);
+// One attachment containing both complete JSON payloads, the readable
+// summary and the bounded runtime log. Inputs must be detached on main.
+FOUNDATION_EXPORT NSURL *NMDiagnosticWriteFullReport(NSString *summary, NSDictionary *snapshot,
+                                                    NSDictionary *verification, NSError **error);
 FOUNDATION_EXPORT NSURL *NMDiagnosticWriteConfigurationFile(NSData *encoded, NSError **error);

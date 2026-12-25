@@ -1,4 +1,5 @@
 #import "NMDiagnosticSnapshot.h"
+#import "NMNativeSettingsVerificationReport.h"
 #import "NMSettingsHome.h"
 #import "NMBuildIdentity.h"
 #import "NMDiagnostics.h"
@@ -386,5 +387,7 @@ NSString *NMDiagnosticWriteSnapshot(NMDiagnosticSnapshot *snapshot, NSError **er
 }
 NSString *NMDiagnosticWriteCombinedReport(NMDiagnosticSnapshot *snapshot, NSError **error) {
     if (!snapshot) snapshot=[NMDiagnosticSnapshot capture];
-    return NMDiagnosticWriteTextFile([snapshot textReport],error).path;
+    return NMDiagnosticWriteFullReport([snapshot textReport],
+        NMDiagnosticDetachedJSON([snapshot dictionaryRepresentation]),
+        NMDiagnosticDetachedJSON(NMNativeSettingsMinimalVerificationReport()),error).path;
 }

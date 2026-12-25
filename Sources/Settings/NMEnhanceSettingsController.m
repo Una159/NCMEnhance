@@ -1290,14 +1290,19 @@ static void NMRemoveSharedFile(NSURL *url) {
     // Only the main thread may gather live UI state. Do not let the background
     // block retain the controller, the snapshot or any mutable report objects.
     NSDictionary *values=nil;
+    NSDictionary *verification=nil;
     NSString *summary=nil;
     switch (kind) {
         case NMSettingsItemKindExportConfiguration:
             values=[self allConfigurationValues];
             break;
-        case NMSettingsItemKindExportReport:
-            summary=[[[NMDiagnosticSnapshot capture] textReport] copy];
+        case NMSettingsItemKindExportReport: {
+            NMDiagnosticSnapshot *snapshot=[NMDiagnosticSnapshot capture];
+            summary=[[snapshot textReport] copy];
+            values=NMDiagnosticDetachedJSON([snapshot dictionaryRepresentation]);
+            verification=NMDiagnosticDetachedJSON(NMNativeSettingsMinimalVerificationReport());
             break;
+        }
         case NMSettingsItemKindExportJSON:
             values=NMDiagnosticDetachedJSON([[NMDiagnosticSnapshot capture] dictionaryRepresentation]);
             break;
@@ -1316,7 +1321,7 @@ static void NMRemoveSharedFile(NSURL *url) {
                 NSData *encoded=values ? NMConfigurationEncode(values,&error) : nil;
                 if (encoded) url=NMDiagnosticWriteConfigurationFile(encoded,&error);
             } else if (kind==NMSettingsItemKindExportReport) {
-                url=NMDiagnosticWriteTextFile(summary,&error);
+                url=NMDiagnosticWriteFullReport(summary,values,verification,&error);
             } else {
                 url=NMDiagnosticWriteJSONFile(values,kind==NMSettingsItemKindExportNativeVerification,&error);
             }

@@ -303,6 +303,38 @@ NSURL *NMDiagnosticWriteTextFile(NSString *summary, NSError **error) {
     return NMStoreExport([report dataUsingEncoding:NSUTF8StringEncoding],@"NCMEnhance",@"txt",error);
 }
 
+NSURL *NMDiagnosticWriteFullReport(NSString *summary, NSDictionary *snapshot,
+                                    NSDictionary *verification, NSError **error) {
+    if (error) *error=nil;
+    if (!summary.length || ![snapshot isKindOfClass:NSDictionary.class] ||
+        ![verification isKindOfClass:NSDictionary.class] ||
+        ![NSJSONSerialization isValidJSONObject:snapshot] ||
+        ![NSJSONSerialization isValidJSONObject:verification]) {
+        if (error) *error=[NSError errorWithDomain:@"NCMEnhance.Diagnostics" code:6
+            userInfo:@{NSLocalizedDescriptionKey:@"完整诊断缺少有效数据，请重试。"}];
+        return nil;
+    }
+    // Serialize before creating the file. If either payload fails, do not
+    // present an incomplete report as a successful full export.
+    NSJSONWritingOptions options=NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys;
+    NSData *snapshotData=[NSJSONSerialization dataWithJSONObject:snapshot options:options error:error];
+    if (!snapshotData) return nil;
+    NSData *verificationData=[NSJSONSerialization dataWithJSONObject:verification options:options error:error];
+    if (!verificationData) return nil;
+    NSString *snapshotText=[[NSString alloc] initWithData:snapshotData encoding:NSUTF8StringEncoding];
+    NSString *verificationText=[[NSString alloc] initWithData:verificationData encoding:NSUTF8StringEncoding];
+    if (!snapshotText.length || !verificationText.length) {
+        if (error) *error=[NSError errorWithDomain:@"NCMEnhance.Diagnostics" code:7
+            userInfo:@{NSLocalizedDescriptionKey:@"诊断 JSON 无法转换为文本。"}];
+        return nil;
+    }
+    NSMutableString *combined=[summary mutableCopy];
+    [combined appendFormat:@"\n\n===== BEGIN DIAGNOSTIC SNAPSHOT JSON =====\n%@\n===== END DIAGNOSTIC SNAPSHOT JSON =====\n",snapshotText];
+    [combined appendFormat:@"\n===== BEGIN NATIVE SETTINGS VERIFICATION JSON =====\n%@\n===== END NATIVE SETTINGS VERIFICATION JSON =====\n",verificationText];
+    // Preserve the existing read barrier and unique atomic TXT export.
+    return NMDiagnosticWriteTextFile(combined,error);
+}
+
 NSURL *NMDiagnosticWriteConfigurationFile(NSData *encoded, NSError **error) {
     if (error) *error=nil;
     return NMStoreExport(encoded,@"NCMEnhance-settings",@"json",error);
