@@ -1513,13 +1513,27 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check([deniedRow[@"observations"] isEqual:@0],@"Saved refusal disappeared after observations cleared");
         NSInteger deniedSection=ReviewSection(page,@"已拒绝");
         NSInteger rowIndex=[denied[@"groups"][@"rejected"] indexOfObject:deniedRow];
+        Check(deniedSection>=0 && rowIndex!=NSNotFound,@"Saved refusal row is missing");
         Select(page,deniedSection,rowIndex);
+    }];
+    [self add:@"rejected restoration sheet offers no direct approval" delay:0.7 check:^(NMVisualTestApp *app) {
+        NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
         UIAlertController *sheet=(id)page.presentedViewController;
-        Check([sheet isKindOfClass:UIAlertController.class] && [sheet.actions.firstObject.title isEqual:@"恢复待核对"] &&
+        Check([sheet isKindOfClass:UIAlertController.class] && !sheet.isBeingPresented &&
+              [sheet.actions.firstObject.title isEqual:@"恢复待核对"] &&
               sheet.actions.count==2 && !NMInterfaceVerificationIsApproved(@"NMReviewTabBar",@"tab"),
               @"Rejected component must offer only restoration and cancel");
         [sheet dismissViewControllerAnimated:NO completion:nil];
-        Check(NMInterfaceRestoreRejectedReview(deniedRow,denied[@"records"][@"tab|NMReviewTabBar"]),
+    }];
+    [self add:@"unobserved rejected component restores without enabling effects" delay:0.35 check:^(NMVisualTestApp *app) {
+        NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
+        Check(!page.presentedViewController && !app.navigation.presentedViewController,
+              @"Restoration sheet did not finish dismissing");
+        NSDictionary *denied=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
+        NSDictionary *deniedRow=nil;
+        for (NSDictionary *entry in denied[@"groups"][@"rejected"])
+            if ([entry[@"class"] isEqual:@"NMReviewTabBar"]) deniedRow=entry;
+        Check(deniedRow && NMInterfaceRestoreRejectedReview(deniedRow,denied[@"records"][@"tab|NMReviewTabBar"]),
               @"Refusal cannot be restored without observations");
         NSDictionary *restored=NMInterfaceComponentReviewSnapshot(NMTabGlassID);
         NSDictionary *collecting=[restored[@"groups"][@"collecting"] firstObject];
@@ -1533,6 +1547,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 
 - (void)planTargetedPreviews {
     [self add:@"prepare two independently approved tab classes" delay:0.2 check:^(NMVisualTestApp *app) {
+        Check(!app.navigation.presentedViewController && !app.navigation.topViewController.presentedViewController,
+              @"Cannot prepare targeted previews while a modal is visible");
         Check([Saved() isEqual:app.beforePreview],@"Incorrect baseline before isolated tests");
         NMInterfaceVerificationRecord(@"NMFixtureTabBar",@"tab",YES,@"first confirmed tab");
         NMVisualPreviewSelection *single=NMInterfaceVisualPreviewChoices(NMTabGlassID);
@@ -1559,10 +1575,13 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
     [self add:@"offer a component picker for multiple confirmed classes" delay:0.35 check:^(NMVisualTestApp *app) {
         NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
+        Check([page isKindOfClass:NMVisualPreviewViewController.class] && !page.presentedViewController,
+              @"Targeted preview page did not open after restoration");
         VerifyRows(page,3);
         NSInteger section=page.tableView.numberOfSections-1;
         UITableViewCell *cell=[page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:section]];
-        Check([cell.detailTextLabel.text containsString:@"可选 2 类组件"],@"Missing class count on the preview list");
+        Check([cell.detailTextLabel.text containsString:@"可选 2 类组件"],
+              [NSString stringWithFormat:@"Missing class count on the preview list: %@ / %@",cell.textLabel.text,cell.detailTextLabel.text]);
         Select(page,section,1);
     }];
     [self add:@"picker lists only eligible classes plus an explicit group" delay:0.8 check:^(NMVisualTestApp *app) {
