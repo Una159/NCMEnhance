@@ -291,7 +291,7 @@ static void CheckSurfaceGroups(UITableViewController *page) {
     UITableView *table=page.tableView;
     Check(table.numberOfSections==5,@"Expected five visual groups without repeated about");
     NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"全量强兼"];
-    NSArray *counts=@[@2,@2,@2,@1,@8];
+    NSArray *counts=@[@2,@2,@2,@1,@9];
     for (NSUInteger i=0;i<headers.count;i++) {
         Check([[table.dataSource tableView:table titleForHeaderInSection:i] isEqual:headers[i]],
               @"Interface section order changed");
