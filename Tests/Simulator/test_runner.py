@@ -1,5 +1,5 @@
 """No SDK or simulator required. Real UIKit assertions run in the next job step."""
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 import io
 import json
 import plistlib
@@ -123,6 +123,33 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual([args[0] for args in calls], ["create", "boot", "bootstatus", "shutdown", "delete"])
         self.assertTrue(all(args[1] == device for args in calls[1:]))
         self.assertEqual(json.loads((self.tmp / "build.json").read_text())["phase"], "boot")
+
+    def test_simulator_install_has_extended_timeout(self):
+        device = "AA123456-1111-4444-9999-A10123456789"
+        calls = []
+
+        def simulate(command, *args, **kwargs):
+            calls.append((command, args, kwargs))
+            if command == "create":
+                return device
+            if command == "get_app_container":
+                return str(self.tmp / device)
+            return ""
+
+        @contextmanager
+        def launched(*args, **kwargs):
+            yield
+
+        evidence = {"launchAttempts": []}
+        with patch.object(runner, "sim", side_effect=simulate), \
+             patch.object(runner, "launched_fixture", side_effect=launched), \
+             patch.object(runner, "wait_for_report", return_value=False):
+            self.assertFalse(runner.run_on_new_device(
+                 "app", self.tmp, "runtime", "phone", evidence, False))
+
+        install = next(call for call in calls if call[0] == "install")
+        self.assertEqual(install[2]["timeout"], 300)
+        self.assertEqual(evidence["phase"], "finished")
 
     def test_pending_launcher_does_not_block_live_capture_or_mask_assertions(self):
         client = Mock()

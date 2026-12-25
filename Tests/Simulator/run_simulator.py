@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "com.una159.ncmenhance.visualtests"
 NAME = "NMVisualTests"
 GLASS_SCREENS = ("bar-editor-light.png", "bar-editor-dark.png", "bar-materials.png")
+SIMULATOR_INSTALL_TIMEOUT = 300
 DISPLAY_MODES = ("standard", "clear", "blur", "compatible", "compatible-clear", "player-clear", "player-blur",
                  "compatible-dark", "automatic", "automatic-dark")
 GLASS_STAGES = {
@@ -679,7 +680,7 @@ def run_on_new_device(app, output, runtime, model, evidence, glass_only):
         sim("boot", udid)
         sim("bootstatus", udid, "-b", timeout=240)
         evidence.update(bootSeconds=round(time.monotonic() - boot, 3), phase="install")
-        sim("install", udid, app)
+        sim("install", udid, app, timeout=SIMULATOR_INSTALL_TIMEOUT)
         data = Path(sim("get_app_container", udid, BUNDLE, "data")) / "Documents"
         evidence["phase"] = "launch"
         flags = ["--nm-native-glass"] if glass_only else []
