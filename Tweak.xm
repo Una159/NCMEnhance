@@ -80,6 +80,19 @@
 %end
 %end
 
+%group NMReactSettingsEntry
+%hook NMRCTPageViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    if (NMSettingsIsTabHost((UIViewController *)self)) NMSettingsEntryAttach((UIViewController *)self);
+}
+- (void)viewDidLayoutSubviews {
+    %orig;
+    NMSettingsInlineScheduleLayout((UIViewController *)self);
+}
+%end
+%end
+
 %group NMSettingsDiscovery
 %hook UIViewController
 - (void)viewDidAppear:(BOOL)animated {
@@ -121,6 +134,11 @@
         Class tabSettings=NSClassFromString(@"NMSettingTabViewController");
         if ([tabSettings isSubclassOfClass:UIViewController.class]) {
             %init(NMTabSettingsEntry, NMSettingTabViewController = tabSettings);
+        }
+        Class reactSettings=NSClassFromString(@"NMRCTPageViewController");
+        if ([reactSettings isSubclassOfClass:UIViewController.class]) {
+            %init(NMReactSettingsEntry, NMRCTPageViewController=reactSettings);
+            NMDiagnosticLog(@"RN settings candidate lifecycle installed");
         }
         Class settingsClass = NSClassFromString(@"BNUser.SettingViewController");
         if (!settingsClass) settingsClass = NSClassFromString(@"_TtC6BNUser21SettingViewController");

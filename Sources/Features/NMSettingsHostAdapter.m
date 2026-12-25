@@ -44,6 +44,7 @@ BOOL NMSettingsHostMayContainSettingsEvidence(UIViewController *host) {
 
 BOOL NMSettingsHostLooksLikeSettings(UIViewController *host) {
     if(!host || !host.viewIfLoaded.window)return NO;
+    if (NMSettingsIsTabHost(host)) return YES;
     // Known settings controller classes are stable evidence. Skip signature
     // allocation, associated-object lookups and hierarchy traversal entirely.
     if ([[NMSettingsHostAdapter knownSettingsControllerClassNames]

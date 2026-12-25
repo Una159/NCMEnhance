@@ -170,6 +170,50 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
             requiredClasses:@[]];
         NSMutableArray *catalog=[NSMutableArray arrayWithArray:@[launch, ads, popups, appearance, observer, visual,
                      tabGlass, playbarGlass, tabShadow, playbarShadow, playerSoftening, navigationDiagnostics, playbackDiagnostics]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.master"
+            title:@"分项广告总开关" featureDescription:@"开启后按下方分项设置清理广告；原有通用广告开关独立。" preferenceKey:@"NCMEnhance.AdSurface.master"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityReady requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.banner"
+            title:@"首页横幅广告" featureDescription:@"清理明确识别的首页广告卡片。" preferenceKey:@"NCMEnhance.AdSurface.banner"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.feed"
+            title:@"信息流广告" featureDescription:@"清理信息流中的专用广告单元。" preferenceKey:@"NCMEnhance.AdSurface.feed"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.search"
+            title:@"搜索页广告" featureDescription:@"清理搜索广告组件。" preferenceKey:@"NCMEnhance.AdSurface.search"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.comment"
+            title:@"评论区广告" featureDescription:@"仅处理评论广告单元。" preferenceKey:@"NCMEnhance.AdSurface.comment"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.podcast"
+            title:@"播客与语音广告" featureDescription:@"仅处理独立播客、语音广告视图。" preferenceKey:@"NCMEnhance.AdSurface.podcast"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.share"
+            title:@"分享面板广告" featureDescription:@"仅处理明确独立的分享广告视图；不关闭分享面板。" preferenceKey:@"NCMEnhance.AdSurface.share"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.live"
+            title:@"直播推广横幅" featureDescription:@"仅隐藏独立推广横幅，不修改礼物、支付或交易数据。" preferenceKey:@"NCMEnhance.AdSurface.live"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.incentive"
+            title:@"激励广告入口" featureDescription:@"隐藏广告提示和入口，不发放奖励、不模拟观看完成。" preferenceKey:@"NCMEnhance.AdSurface.incentive"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.push_guide"
+            title:@"推送引导弹窗" featureDescription:@"仅隐藏应用内推送引导；保留系统授权弹窗。" preferenceKey:@"NCMEnhance.AdSurface.push_guide"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
+        [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.promotion"
+            title:@"运营与功能引导" featureDescription:@"清理明确识别的运营推广与功能提示。" preferenceKey:@"NCMEnhance.AdSurface.promotion"
+            defaultEnabled:NO category:NMFeatureCategoryExperience
+            availability:NMFeatureAvailabilityObserved requiredClasses:@[]]];
         for (NSArray<NSString *> *entry in NMStrongGlassDescriptors()) {
             [catalog addObject:[[NMFeatureDescriptor alloc] initWithIdentifier:NMStrongGlassID(entry[0])
                 title:entry[1] featureDescription:entry[2] preferenceKey:NMStrongGlassPreferenceKey(entry[0])
@@ -208,7 +252,8 @@ void NMSetFeatureEnabled(NMFeatureDescriptor *feature, BOOL enabled) {
         NMInterfaceVisualAdapterSettingsChanged();
     if (!enabled) {
         NSString *module=nil;
-        if ([feature.identifier isEqualToString:@"experience.internal_ads"]) module=@"internal_ads";
+        if ([feature.identifier isEqualToString:@"experience.internal_ads"] ||
+            [feature.identifier hasPrefix:@"experience.ad_surface."]) module=@"internal_ads";
         else if ([feature.identifier isEqualToString:@"experience.popup_suppression"]) module=@"popup_suppression";
         if (module) {
             void (^restore)(void)=^{

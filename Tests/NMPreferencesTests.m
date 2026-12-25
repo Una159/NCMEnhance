@@ -147,6 +147,22 @@ int main(void) {
             Check(NMPreferenceBool(key,NO),@"strong scope accepts explicit opt-in");
             if (old) [defaults setObject:old forKey:key]; else [defaults removeObjectForKey:key];
         }
+        for (NSString *suffix in @[@"master",@"banner",@"feed",@"search",@"comment",@"podcast",@"share",@"live",@"incentive",@"push_guide",@"promotion"]) {
+            NSString *key=[@"NCMEnhance.AdSurface." stringByAppendingString:suffix];
+            id old=[defaults objectForKey:key];
+            @try {
+                [defaults removeObjectForKey:key];
+                Check(!NMPreferenceBool(key,YES),@"ad surface is opt-in");
+                [defaults setObject:@2 forKey:key];
+                Check(!NMPreferenceBool(key,YES),@"invalid ad surface flag is off");
+                NMSetPreferenceBool(key,YES);
+                Check(NMPreferenceBool(key,NO),@"ad surface explicit enable");
+                NMSetPreferenceBool(key,NO);
+                Check(!NMPreferenceBool(key,YES),@"ad surface explicit disable");
+            } @finally {
+                if (old) [defaults setObject:old forKey:key]; else [defaults removeObjectForKey:key];
+            }
+        }
         NSArray *legacy=@[NMPreferenceInterfaceGlassSurface,NMPreferenceInterfaceFloatingShadow];
         NSArray *split=@[NMPreferenceInterfaceTabGlass,NMPreferenceInterfacePlaybarGlass,
                          NMPreferenceInterfaceTabShadow,NMPreferenceInterfacePlaybarShadow];

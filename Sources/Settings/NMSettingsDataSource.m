@@ -144,7 +144,7 @@ static NSString *NMSearchScope(NMSettingsSection *section) {
     // Older queries used the category title when it was the only header.
     if ([section.identifier hasPrefix:@"interface"]) return @"界面 界面功能";
     if ([section.identifier hasPrefix:@"engineering"]) return @"工程诊断 运行诊断";
-    if ([section.identifier isEqual:@"experience"]) return @"体验功能";
+    if ([section.identifier hasPrefix:@"experience"]) return @"体验功能";
     return @"";
 }
 
@@ -232,7 +232,15 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
             if (items.count) [sections addObjectsFromArray:NMInterfaceSections(items)];
             continue;
         }
-        if (items.count) {
+        if (category==NMFeatureCategoryExperience && items.count) {
+            NSMutableArray *general=[NSMutableArray array], *ads=[NSMutableArray array];
+            for (NMSettingsItem *item in items) {
+                if ([item.feature.identifier hasPrefix:@"experience.ad_surface."]) [ads addObject:item];
+                else [general addObject:item];
+            }
+            if (general.count) [sections addObject:NMGroup(@"experience",@"体验优化",general)];
+            if (ads.count) [sections addObject:NMGroup(@"experience.ad_surface",@"分项广告与推广",ads)];
+        } else if (items.count) {
             [sections addObject:NMGroup(NMCategorySectionIdentifier(category),NMFeatureCategoryTitle(category),items)];
         }
         if (category==NMFeatureCategoryExperience) [sections addObject:NMStatisticsSection()];

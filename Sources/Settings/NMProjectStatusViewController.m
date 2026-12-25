@@ -10,7 +10,15 @@
 @interface NMProjectStatusViewController ()
 @property(nonatomic,copy) NSArray<NSArray<NSDictionary *> *> *rows;
 @property(nonatomic,copy) NSArray<NSString *> *titles;
+- (void)checkForRelease:(BOOL)force;
+- (void)refreshReleaseRow;
 @end
+
+static NSString *NMReleaseResult;
+static NSDate *NMReleaseCheckedAt;
+static BOOL NMReleaseChecking;
+static NSString *const NMReleaseCurrentVersion=@"0.1.2";
+static NSString *const NMReleasePage=@"https://github.com/Una159/NCMEnhance/releases/latest";
 
 @implementation NMProjectStatusViewController
 - (void)viewDidLoad {
@@ -22,6 +30,8 @@
           @{@"t":@"宿主版本",@"d":[NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] description]?:@"未知"},
           @{@"t":@"项目维护",@"d":@"Una159"}],
         @[@{@"t":@"源码",@"d":@"Una159/NCMEnhance",@"url":@"https://github.com/Una159/NCMEnhance"},
+          @{@"t":@"检查更新",@"d":@"点击检查发行版",@"update":@YES},
+          @{@"t":@"发行版",@"d":@"GitHub Releases",@"url":NMReleasePage},
           @{@"t":@"许可证",@"d":@"MIT",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/LICENSE"},
           @{@"t":@"工程架构",@"d":@"Architecture",@"url":@"https://github.com/Una159/NCMEnhance/blob/main/ARCHITECTURE.md"},
           @{@"t":@"贡献者",@"d":@"GitHub Contributors",@"url":@"https://github.com/Una159/NCMEnhance/graphs/contributors"}]
@@ -30,6 +40,64 @@
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=64;
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"工程状态" style:UIBarButtonItemStylePlain target:self action:@selector(loadEngineeringStatus)];
+    [self checkForRelease:NO];
+}
+- (void)refreshReleaseRow {
+    NSMutableArray *sections=[NSMutableArray array];
+    for (NSArray *section in self.rows) {
+        NSMutableArray *rows=[NSMutableArray array];
+        for (NSDictionary *row in section) {
+            if ([row[@"update"] boolValue]) {
+                NSMutableDictionary *next=[row mutableCopy];
+                next[@"d"]=NMReleaseChecking?@"正在检查…":(NMReleaseResult?:@"点击检查发行版");
+                [rows addObject:next];
+            } else [rows addObject:row];
+        }
+        [sections addObject:rows];
+    }
+    self.rows=sections;
+    [self.tableView reloadData];
+}
+- (void)checkForRelease:(BOOL)force {
+    if (NMReleaseChecking || (!force && NMReleaseCheckedAt && -NMReleaseCheckedAt.timeIntervalSinceNow<900)) {
+        [self refreshReleaseRow];
+        return;
+    }
+    NMReleaseChecking=YES;
+    [self refreshReleaseRow];
+    NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    config.timeoutIntervalForRequest=12;
+    config.timeoutIntervalForResource=15;
+    NSURLSession *session=[NSURLSession sessionWithConfiguration:config];
+    NSURL *url=[NSURL URLWithString:@"https://api.github.com/repos/Una159/NCMEnhance/releases/latest"];
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];
+    [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    __weak typeof(self) weakSelf=self;
+    [[session dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error) {
+        NSInteger status=[response isKindOfClass:NSHTTPURLResponse.class]?((NSHTTPURLResponse *)response).statusCode:0;
+        NSString *result=@"检查未完成，可点击重试";
+        if (!error && status==404) result=@"暂无公开正式发行版";
+        else if (!error && status==200 && data.length && data.length<1024*1024) {
+            id json=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            id tag=[json isKindOfClass:NSDictionary.class]?json[@"tag_name"]:nil;
+            if ([tag isKindOfClass:NSString.class] && [tag length]<=80) {
+                NSString *version=[tag hasPrefix:@"v"]?[tag substringFromIndex:1]:tag;
+                NSRegularExpression *pattern=[NSRegularExpression regularExpressionWithPattern:@"^[0-9]+([.][0-9]+){1,3}$" options:0 error:nil];
+                if ([pattern numberOfMatchesInString:version options:0 range:NSMakeRange(0,version.length)]==1) {
+                    NSComparisonResult comparison=[version compare:NMReleaseCurrentVersion options:NSNumericSearch];
+                    result=comparison==NSOrderedDescending?[NSString stringWithFormat:@"发现新版本 %@",tag]:
+                        [NSString stringWithFormat:@"当前 %@ · 最新 %@",NMReleaseCurrentVersion,tag];
+                } else result=[NSString stringWithFormat:@"最新发行：%@",tag];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NMReleaseResult=result;
+            NMReleaseCheckedAt=NSDate.date;
+            NMReleaseChecking=NO;
+            [weakSelf refreshReleaseRow];
+        });
+        [session finishTasksAndInvalidate];
+    }] resume];
 }
 - (void)loadEngineeringStatus {
     self.titles=@[@"工程状态",@"兼容性",@"Release Gate",@"开源项目"];
@@ -84,12 +152,14 @@
     cell.selectionStyle=UITableViewCellSelectionStyleDefault;
     cell.textLabel.text=row[@"t"]; cell.detailTextLabel.text=row[@"d"]; cell.detailTextLabel.numberOfLines=0;
     cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
-    if(row[@"url"])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; else cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    if(row[@"url"] || [row[@"update"] boolValue])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; else cell.selectionStyle=UITableViewCellSelectionStyleNone;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NSString *raw=self.rows[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row][@"url"]; if(!raw.length)return;
+    NSDictionary *row=self.rows[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row];
+    if ([row[@"update"] boolValue]) { [self checkForRelease:YES]; return; }
+    NSString *raw=row[@"url"]; if(!raw.length)return;
     NSURL *url=[NSURL URLWithString:raw]; if(url && [UIApplication.sharedApplication canOpenURL:url])[UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 @end

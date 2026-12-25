@@ -2,11 +2,30 @@
 #import "NMInterfaceHierarchyObserver.h"
 #import "../Core/NMEventStore.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
+#import <string.h>
 
 static const void *NMInlineEntryKey=&NMInlineEntryKey;
 
 BOOL NMSettingsIsTabHost(UIViewController *host) {
-    return host && object_getClass(host)==NSClassFromString(@"NMSettingTabViewController");
+    if (!host) return NO;
+    Class legacy=NSClassFromString(@"NMSettingTabViewController");
+    if (legacy && [host isKindOfClass:legacy]) return YES;
+    Class rn=NSClassFromString(@"NEReactViewController");
+    Class page=NSClassFromString(@"NMRCTPageViewController");
+    if ((!rn || ![host isKindOfClass:rn]) && (!page || ![host isKindOfClass:page])) return NO;
+    SEL selector=NSSelectorFromString(@"moduleName");
+    Method method=class_getInstanceMethod(host.class,selector);
+    if (!method || method_getNumberOfArguments(method)!=2) return NO;
+    char type[16]={0};
+    method_getReturnType(method,type,sizeof(type));
+    if (type[0]!='@') return NO;
+    @try {
+        id module=((id(*)(id,SEL))objc_msgSend)(host,selector);
+        return [module isKindOfClass:NSString.class] &&
+            ([(NSString *)module isEqualToString:@"rn-setting"] ||
+             [(NSString *)module isEqualToString:@"rn-setting@index"]);
+    } @catch (__unused NSException *exception) { return NO; }
 }
 
 // Own only the row and a vacant UIKit slot. Never proxy a data source,
@@ -91,7 +110,14 @@ static UIScrollView *NMFindSettingsList(UIView *root) {
         UIView *node=queue[i];
         if (node.hidden || node.alpha<0.05 || !node.userInteractionEnabled ||
             [node isKindOfClass:UITableViewCell.class] || [node isKindOfClass:UICollectionReusableView.class]) continue;
-        if ([node isKindOfClass:UITableView.class] || [node isKindOfClass:UICollectionView.class]) {
+        Class rnScroll=NSClassFromString(@"RCTScrollView");
+        BOOL isRNScroll=NO;
+        if ([node isKindOfClass:UIScrollView.class] && rnScroll) {
+            for (UIView *parent=node.superview; parent && parent!=root; parent=parent.superview) {
+                if ([parent isKindOfClass:rnScroll]) { isRNScroll=YES; break; }
+            }
+        }
+        if ([node isKindOfClass:UITableView.class] || [node isKindOfClass:UICollectionView.class] || isRNScroll) {
             UIScrollView *list=(UIScrollView *)node;
             if (!NMVisibleSettingsList(list,root)) continue;
             if (found) return nil;
@@ -121,6 +147,7 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
 @property(nonatomic,assign) BOOL updating;
 @property(nonatomic,assign) BOOL reportedMissing;
 - (void)reconcile:(UIViewController *)host;
+- (void)detach;
 @end
 
 @implementation NMInlineSettingsPlacement
@@ -181,7 +208,7 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
         if (!table.tableFooterView) return NMInlineSlotFooter;
         return NMInlineSlotNone;
     }
-    UICollectionViewLayout *layout=((UICollectionView *)list).collectionViewLayout;
+    UICollectionViewLayout *layout=[list isKindOfClass:UICollectionView.class] ? ((UICollectionView *)list).collectionViewLayout : nil;
     if ([layout isKindOfClass:UICollectionViewFlowLayout.class] &&
         ((UICollectionViewFlowLayout *)layout).scrollDirection!=UICollectionViewScrollDirectionVertical)
         return NMInlineSlotNone;
@@ -250,12 +277,17 @@ void NMSettingsInlineAttach(UIViewController *host) {
 void NMSettingsInlineScheduleLayout(UIViewController *host) {
     if (!NSThread.isMainThread || !host.viewIfLoaded.window) return;
     NMInlineSettingsPlacement *placement=objc_getAssociatedObject(host,NMInlineEntryKey);
-    if (!placement || placement.queued || placement.updating) return;
+    if (!placement) { if (NMSettingsIsTabHost(host)) NMSettingsInlineAttach(host); return; }
+    if (!NMSettingsIsTabHost(host)) { [placement detach]; return; }
+    if (placement.queued || placement.updating) return;
     placement.queued=YES;
     __weak UIViewController *weakHost=host;
     dispatch_async(dispatch_get_main_queue(), ^{
         placement.queued=NO;
         UIViewController *owner=weakHost;
-        if (owner && objc_getAssociatedObject(owner,NMInlineEntryKey)==placement) [placement reconcile:owner];
+        if (owner && objc_getAssociatedObject(owner,NMInlineEntryKey)==placement) {
+            if (NMSettingsIsTabHost(owner)) [placement reconcile:owner];
+            else [placement detach];
+        }
     });
 }
