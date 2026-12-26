@@ -40,6 +40,12 @@ BOOL NMSettingsIsTabHost(UIViewController *host) {
 @property(nonatomic,assign) CGFloat arrowSize;
 @property(nonatomic,assign) BOOL sampled;
 @property(nonatomic,assign) BOOL sampledArrow;
+@property(nonatomic,assign) BOOL sampledGeometry;
+@property(nonatomic,assign) NSUInteger visitedNodes;
+@property(nonatomic,assign) NSUInteger textCandidates;
+@property(nonatomic,assign) BOOL limited;
+@property(nonatomic,copy) NSString *sourceClass;
+@property(nonatomic,copy) NSString *rowClass;
 @end
 @implementation NMInlineRowStyle
 @end
@@ -60,8 +66,13 @@ static NMInlineRowStyle *NMInlineDefaultStyle(UITraitCollection *traits) {
 // Read only known object getters on known text-view classes; no KVC or ivar reads.
 static NSAttributedString *NMInlineReactText(UIView *view) {
     NSString *name=NSStringFromClass(view.class);
-    if (![name isEqual:@"RCTTextView"] && ![name isEqual:@"RCTParagraphComponentView"]) return nil;
-    for (NSString *getter in @[@"attributedText",@"textStorage"]) {
+    BOOL known=[name isEqual:@"RCTTextView"] || [name isEqual:@"RCTParagraphComponentView"];
+    for (NSString *candidate in @[@"RCTTextView",@"RCTParagraphComponentView"]) {
+        Class cls=NSClassFromString(candidate);
+        if (cls && [view isKindOfClass:cls]) known=YES;
+    }
+    if (!known) return nil;
+    for (NSString *getter in @[@"attributedText",@"textStorage",@"attributedString"]) {
         SEL selector=NSSelectorFromString(getter);
         Method method=class_getInstanceMethod(view.class,selector);
         if (!method || method_getNumberOfArguments(method)!=2) continue;
@@ -97,24 +108,33 @@ static NMInlineRowStyle *NMInlineSampleStyle(UIScrollView *list) {
     CGFloat width=CGRectGetWidth(visible);
     if (!list.window || width<120) return style;
     BOOL rtl=list.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+    // Descend into each visible subtree instead of exhausting a breadth
+    // budget on RN wrappers before ever reaching text. The visit and stack
+    // caps bound the work even when the React tree is very wide.
     NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:list];
     UIView *bestRow=nil;
     CGFloat bestScore=CGFLOAT_MAX;
-    for (NSUInteger i=0;i<queue.count;i++) {
-        UIView *view=queue[i];
+    while (queue.count && style.visitedNodes<320) {
+        UIView *view=queue.lastObject;
+        [queue removeLastObject];
+        style.visitedNodes++;
         if (!NMInlineVisibleStyleNode(view)) continue;
         if (view!=list && [view isKindOfClass:UIScrollView.class]) continue;
         CGRect rect=[view convertRect:view.bounds toView:list];
-        if (view!=list && !CGRectIntersectsRect(rect,visible)) continue;
+        if (view!=list && view.clipsToBounds && !CGRectIntersectsRect(rect,visible)) continue;
+        BOOL visibleText=CGRectIntersectsRect(rect,visible) && !CGRectIsEmpty(rect);
         UIFont *font=nil;
         UIColor *color=nil;
         if ([view isKindOfClass:UILabel.class]) {
             UILabel *label=(UILabel *)view;
             font=label.font;
             color=label.textColor;
-            if (label.numberOfLines>1) font=nil;
+            if (label.numberOfLines>1 || !label.text.length) font=nil;
         } else {
-            NSAttributedString *value=NMInlineReactText(view);
+            NSAttributedString *value=nil;
+            if ([view isKindOfClass:UITextView.class] && !((UITextView *)view).editable)
+                value=((UITextView *)view).attributedText;
+            else value=NMInlineReactText(view);
             if (value.length) {
                 NSDictionary *attributes=[value attributesAtIndex:0 effectiveRange:NULL];
                 id f=attributes[NSFontAttributeName], c=attributes[NSForegroundColorAttributeName];
@@ -122,10 +142,20 @@ static NMInlineRowStyle *NMInlineSampleStyle(UIScrollView *list) {
                 if ([c isKindOfClass:UIColor.class]) color=c;
             }
         }
+        BOOL typography=font!=nil;
+        if (typography) style.textCandidates++;
+        // Some Fabric implementations expose accessibility geometry but
+        // not their attributed string. Use only evidenced row geometry;
+        // never label fallback typography as a successful font sample.
+        BOOL semantic=!typography && view.isAccessibilityElement &&
+            view.accessibilityLabel.length>0 &&
+            (view.accessibilityTraits & UIAccessibilityTraitButton);
+        UIFont *candidateFont=font ?: style.font;
         CGFloat leading=NMInlineLeading(rect,visible,rtl);
-        if (font && font.pointSize>=12 && font.pointSize<=25 && leading>=0 && leading<=width*0.25 &&
-            CGRectGetHeight(rect)<=MAX(42,font.lineHeight*1.5)) {
-            for (UIView *row=view.superview;row && row!=list;row=row.superview) {
+        if (visibleText && (typography || semantic) && candidateFont.pointSize>=12 && candidateFont.pointSize<=25 && leading>=0 && leading<=width*0.25 &&
+            CGRectGetHeight(rect)<=MAX(semantic ? 76 : 42,candidateFont.lineHeight*1.5)) {
+            NSUInteger ancestorDepth=0;
+            for (UIView *row=semantic ? view : view.superview;row && row!=list && ancestorDepth++<8;row=row.superview) {
                 CGRect rr=[row convertRect:row.bounds toView:list];
                 CGFloat h=CGRectGetHeight(rr);
                 if (h>88) break;
@@ -133,24 +163,31 @@ static NMInlineRowStyle *NMInlineSampleStyle(UIScrollView *list) {
                 if (fabs(CGRectGetMidY(rr)-CGRectGetMidY(rect))>h*0.24) continue;
                 CGFloat score=MAX(0,CGRectGetMinY(rr)-CGRectGetMinY(visible))+leading*0.15;
                 if ([row isKindOfClass:UIControl.class] || (row.accessibilityTraits & UIAccessibilityTraitButton)) score-=32;
-                if (score>=bestScore) break;
+                if (!typography) score+=10000;
+                if (score>=bestScore) continue;
                 bestScore=score;
                 bestRow=row;
-                style.sampled=YES;
-                style.font=font;
+                style.sampled=typography;
+                style.sampledGeometry=YES;
+                style.sourceClass=NSStringFromClass(view.class);
+                style.rowClass=NSStringFromClass(row.class);
+                style.font=candidateFont;
                 style.textColor=color ?: UIColor.labelColor;
-                style.height=MAX(h,ceil(font.lineHeight+12));
-                style.leading=MAX(8,MIN(leading,width*0.25));
+                style.height=MAX(h,ceil(candidateFont.lineHeight+12));
+                // An accessibility element describing the entire row does
+                // not establish its text inset.
+                style.leading=typography ? MAX(8,MIN(leading,width*0.25)) : 16;
                 UIColor *bg=row.backgroundColor;
                 style.backgroundColor=(bg && CGColorGetAlpha(bg.CGColor)>0.05) ? bg : nil;
                 break;
             }
         }
-        for (UIView *child in view.subviews) {
-            if (queue.count>=128) break;
+        for (UIView *child in view.subviews.reverseObjectEnumerator) {
+            if (queue.count>=320) { style.limited=YES; break; }
             [queue addObject:child];
         }
     }
+    style.limited=style.limited || queue.count>0;
     if (!bestRow) return style;
     // Infer accessory geometry only from a small trailing image in this row.
     // Keep our own standard chevron; never reuse a host image or action.
@@ -347,11 +384,16 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
 @property(nonatomic,assign) NSUInteger styleAttempts;
 @property(nonatomic,assign) NSUInteger styleRetryCount;
 @property(nonatomic,assign) NSTimeInterval lastStyleAttempt;
+@property(nonatomic,assign) BOOL retryStyleOnLayout;
 @property(nonatomic,assign) CGFloat styleWidth;
 @property(nonatomic,strong) UITraitCollection *styleTraits;
 - (void)reconcile:(UIViewController *)host;
 - (void)detach;
 @end
+
+static __weak NMInlineSettingsPlacement *NMLastMountedPlacement;
+static NSUInteger NMInlineMounts, NMInlineDetaches;
+static NSDictionary *NMLastInlineSample;
 
 @implementation NMInlineSettingsPlacement
 - (BOOL)ownsSlot {
@@ -367,6 +409,7 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
     return NO;
 }
 - (void)detach {
+    if (self.row) NMInlineDetaches++;
     UIScrollView *list=self.list;
     UITableView *table=(UITableView *)list;
     if (self.slot==NMInlineSlotHeader && table.tableHeaderView==self.row) table.tableHeaderView=nil;
@@ -382,6 +425,7 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
     self.slot=NMInlineSlotNone;
     self.styleAttempts=0;
     self.styleRetryCount=0;
+    self.retryStyleOnLayout=NO;
     self.styleTraits=nil;
     self.styleWidth=0;
     self.firstAttempt=0;
@@ -393,7 +437,16 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
     self.lastStyleAttempt=NSProcessInfo.processInfo.systemUptime;
     self.styleWidth=CGRectGetWidth(list.bounds);
     self.styleTraits=list.traitCollection;
-    return NMInlineSampleStyle(list);
+    NMInlineRowStyle *style=NMInlineSampleStyle(list);
+    self.retryStyleOnLayout=!style.sampled || !style.sampledArrow;
+    // Value-only evidence; never retain RN content/labels or user text.
+    NMLastInlineSample=@{@"uptime":@(self.lastStyleAttempt),@"fontSampled":@(style.sampled),
+        @"geometrySampled":@(style.sampledGeometry),@"arrowSampled":@(style.sampledArrow),
+        @"visitedNodes":@(style.visitedNodes),@"textCandidates":@(style.textCandidates),
+        @"limited":@(style.limited),@"sourceClass":style.sourceClass ?: @"",
+        @"rowClass":style.rowClass ?: @"",@"listClass":NSStringFromClass(list.class),
+        @"attempt":@(self.styleAttempts)};
+    return style;
 }
 - (void)placeWithHeight:(CGFloat)height {
     UIScrollView *list=self.list;
@@ -462,13 +515,25 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
                 ![traits.preferredContentSizeCategory isEqual:self.styleTraits.preferredContentSizeCategory] ||
                 fabs(CGRectGetWidth(self.list.bounds)-self.styleWidth)>1;
             if (contextChanged) { self.styleAttempts=0; self.styleRetryCount=0; }
-            if (contextChanged || (!self.row.style.sampled && self.styleAttempts<3 && now-self.lastStyleAttempt>=0.18)) {
+            if (contextChanged || (self.retryStyleOnLayout && self.styleAttempts<6 && now-self.lastStyleAttempt>=0.20)) {
                 NMInlineRowStyle *style=[self styleForList:self.list];
+                // A transient empty/recycled subtree must not replace a
+                // successful sample unless its trait/width context changed.
+                if (!contextChanged && self.row.style.sampled && !style.sampled) return;
+                if (!contextChanged && self.row.style.sampledArrow && !style.sampledArrow) {
+                    style.sampledArrow=YES;
+                    style.arrowSize=self.row.style.arrowSize;
+                    style.arrowColor=self.row.style.arrowColor;
+                    style.trailing=self.row.style.trailing;
+                }
                 [self.row applyStyle:style];
                 if (fabs(CGRectGetHeight(self.row.frame)-style.height)>0.5)
                     [self placeWithHeight:style.height];
                 NMEventRecord(NMEventLevelInfo,@"settings.entry",@"inline style refreshed",@{
                     @"sampled":@(style.sampled),@"sampledArrow":@(style.sampledArrow),
+                    @"geometrySampled":@(style.sampledGeometry),@"sampleNodes":@(style.visitedNodes),
+                    @"textCandidates":@(style.textCandidates),@"sampleLimited":@(style.limited),
+                    @"sourceClass":style.sourceClass ?: @"",@"rowClass":style.rowClass ?: @"",
                     @"fontSize":@(style.font.pointSize),@"height":@(style.height),
                     @"leading":@(style.leading),@"trailing":@(style.trailing)});
             }
@@ -498,6 +563,8 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
             [self detach];
             return;
         }
+        NMLastMountedPlacement=self;
+        NMInlineMounts++;
         NSString *position=slot==NMInlineSlotHeader ? @"header" : (slot==NMInlineSlotFooter ? @"footer" : (NMIsRNScroll(list,root) ? @"react-scroll" : @"collection"));
         NMEventRecord(NMEventLevelInfo,@"settings.entry",@"inline settings entry installed",@{@"slot":position,
             @"listClass":NSStringFromClass(object_getClass(list)),
@@ -506,6 +573,9 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
             @"originalTopInset":@(self.originalTop),
             @"firstAttemptToMountMs":@((NSProcessInfo.processInfo.systemUptime-self.firstAttempt)*1000),
             @"styleSampled":@(style.sampled),@"arrowSampled":@(style.sampledArrow),
+            @"geometrySampled":@(style.sampledGeometry),@"sampleNodes":@(style.visitedNodes),
+            @"textCandidates":@(style.textCandidates),@"sampleLimited":@(style.limited),
+            @"sourceClass":style.sourceClass ?: @"",@"rowClass":style.rowClass ?: @"",
             @"fontSize":@(style.font.pointSize),@"leading":@(style.leading),@"trailing":@(style.trailing)});
         self.retryCount=0;
     } @finally {
@@ -514,13 +584,31 @@ typedef NS_ENUM(NSUInteger, NMInlineSlot) {
 }
 @end
 
+NSDictionary *NMSettingsInlineSnapshot(void) {
+    if (!NSThread.isMainThread) return @{@"available":@NO};
+    NMInlineSettingsPlacement *placement=NMLastMountedPlacement;
+    BOOL attached=[placement ownsSlot];
+    NMInlineSettingsRow *row=placement.row;
+    UIViewController *host=row.host;
+    BOOL inWindow=attached && row.window!=nil && row.window==host.viewIfLoaded.window &&
+        [row isDescendantOfView:host.viewIfLoaded];
+    // In-window membership is not a promise of on-screen visibility.
+    return @{@"available":@YES,@"scope":@"last-confirmed-inline-placement",
+        @"everMounted":@(NMInlineMounts>0),@"attached":@(attached),@"inWindow":@(inWindow),
+        @"mountCount":@(NMInlineMounts),@"detachCount":@(NMInlineDetaches),
+        @"lastSample":NMLastInlineSample ?: @{},
+        @"appliedFontSampled":@(attached && row.style.sampled),
+        @"appliedGeometrySampled":@(attached && row.style.sampledGeometry),
+        @"appliedArrowSampled":@(attached && row.style.sampledArrow)};
+}
+
 // Retry only this confirmed page during its initial RN mount, never a global scan.
 // The first eligible layout is synchronous; later callbacks are coalesced.
 static void NMInlineRetry(UIViewController *host, NMInlineSettingsPlacement *placement) {
     BOOL needsRow=!placement.row && placement.retryCount<4;
-    BOOL needsStyle=placement.row && !placement.row.style.sampled && placement.styleAttempts<3 && placement.styleRetryCount<3;
+    BOOL needsStyle=placement.row && placement.retryStyleOnLayout && placement.styleAttempts<6 && placement.styleRetryCount<5;
     if (placement.queued || placement.updating || (!needsRow && !needsStyle)) return;
-    NSTimeInterval delay=needsRow ? 0.075*(1u<<placement.retryCount) : 0.20;
+    NSTimeInterval delay=needsRow ? 0.075*(1u<<placement.retryCount) : MIN(1.0,0.25+0.15*placement.styleRetryCount);
     if (needsRow) placement.retryCount++;
     else placement.styleRetryCount++;
     placement.queued=YES;

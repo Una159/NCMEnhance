@@ -45,11 +45,23 @@
 #import "../Features/NMExperienceFastPath.h"
 #import "../Features/NMHostSurfaceDiagnostics.h"
 #import "../Features/NMSettingsHostAdapter.h"
+#import "../Features/NMSettingsEntry.h"
+#import "../Settings/NMPanelTheme.h"
 #import "../Features/NMUniversalSettingsGesture.h"
 #import "NMSettingsModelResolver.h"
 #import "NMSettingsSectionContract.h"
 #import <UIKit/UIKit.h>
 #import <sys/utsname.h>
+
+static NSDictionary *NMPanelConfigurationEvidence(void) {
+    NSDictionary *saved=NMPanelThemeSaved();
+    return @{@"enabled":saved[@"enabled"] ?: @NO,
+        @"sharedWallpaperConfigured":@([saved[@"shared"] isKindOfClass:NSString.class] && [saved[@"shared"] length]>0),
+        @"lightWallpaperConfigured":@([saved[@"light"] isKindOfClass:NSString.class] && [saved[@"light"] length]>0),
+        @"darkWallpaperConfigured":@([saved[@"dark"] isKindOfClass:NSString.class] && [saved[@"dark"] length]>0),
+        @"radius":saved[@"radius"] ?: @0,@"blur":saved[@"blur"] ?: @0,
+        @"material":saved[@"material"] ?: @0,@"scope":@"saved-settings-not-rendered"};
+}
 
 static NSString *NMDeviceMachine(void) {
     struct utsname systemInfo;
@@ -193,6 +205,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         @"settingsContractValidation": NMSettingsContractValidationSnapshot() ?: @{},
         @"settingsRuntimeInventory": NMSettingsRuntimeInventorySummary() ?: @{},
         @"settingsHostDiscovery": NMSettingsHostDiscoverySnapshot() ?: @{},
+        @"settingsInline": NMSettingsInlineSnapshot(),
+        @"panelAppearance": NMPanelConfigurationEvidence(),
         @"settingsRuntimeDrift": NMSettingsRuntimeDriftSummary() ?: @{},
         @"runtimeFingerprint": [[NMCaptureRuntimeFingerprint() dictionaryRepresentation] copy] ?: @{},
         @"settingsContractRegistry": NMSettingsContractRegistrySnapshot() ?: @{},
@@ -272,6 +286,16 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         io[@"accepted"],io[@"written"],io[@"pending"],io[@"dropped"],io[@"failed"],io[@"batches"]];
     [text appendFormat:@"- fast-path classified=%@ cached=%@ bypass=%@ cacheRatio=%.1f%% bypassRatio=%.1f%%\n",fast[@"classified"]?:@0,fast[@"cached"]?:@0,fast[@"bypass"]?:@0,cacheRatio*100.0,bypassRatio*100.0];
     [text appendFormat:@"- settings discovery rejected=%@ scans=%@ detected=%@ cacheHits=%@\n",discovery[@"gateRejected"]?:@0,discovery[@"hierarchyScans"]?:@0,discovery[@"detected"]?:@0,discovery[@"cacheHits"]?:@0];
+    NSDictionary *inlineState=NMSettingsInlineSnapshot(), *sample=inlineState[@"lastSample"];
+    [text appendFormat:@"- RN entry everMounted=%@ attached=%@ inWindow=%@ mounts=%@ detaches=%@ fontSampled=%@ geometrySampled=%@ arrowSampled=%@ visited=%@ texts=%@ limited=%@ source=%@ row=%@\n",
+        inlineState[@"everMounted"] ?: @NO,inlineState[@"attached"] ?: @NO,inlineState[@"inWindow"] ?: @NO,
+        inlineState[@"mountCount"] ?: @0,inlineState[@"detachCount"] ?: @0,sample[@"fontSampled"] ?: @NO,
+        sample[@"geometrySampled"] ?: @NO,sample[@"arrowSampled"] ?: @NO,sample[@"visitedNodes"] ?: @0,
+        sample[@"textCandidates"] ?: @0,sample[@"limited"] ?: @NO,sample[@"sourceClass"] ?: @"",sample[@"rowClass"] ?: @""];
+    NSDictionary *panel=NMPanelConfigurationEvidence();
+    [text appendFormat:@"- 插件面板（已保存，不代表已渲染）启用=%@ 通用壁纸=%@ 浅色壁纸=%@ 深色壁纸=%@ 圆角=%@ 模糊=%@ 材质=%@\n",
+        panel[@"enabled"],panel[@"sharedWallpaperConfigured"],panel[@"lightWallpaperConfigured"],
+        panel[@"darkWallpaperConfigured"],panel[@"radius"],panel[@"blur"],panel[@"material"]];
     if ([visual[@"liveAvailable"] boolValue]) {
         [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@ pending=%@ standbyLimitHits=%@\n",
             visual[@"applied"],visual[@"restored"],visual[@"refreshed"],
@@ -313,7 +337,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
                     lastHost[@"buttons"][@"otherControl"] ?: @0,lastHost[@"buttons"][@"otherAccessible"] ?: @0,
                     lastHost[@"buttons"][@"eligible"] ?: @0,lastHost[@"buttons"][@"notApplied"] ?: @0,
                     lastHost[@"mounted"][@"buttons"] ?: @0];
-            [text appendFormat:@"- strongGlass rescuedStableCandidates=%@\n",strong[@"rescuedStableCandidates"] ?: @0];
+            [text appendFormat:@"- strongGlass rescuedStableCandidates=%@ reusedMounts=%@ deferredTimerPasses=%@\n",
+                strong[@"rescuedStableCandidates"] ?: @0,strong[@"reusedMounts"] ?: @0,strong[@"deferredTimerPasses"] ?: @0];
             NSDictionary *hostRolePass=strong[@"lastHostRolePass"];
             for (NSString *role in [[hostRolePass allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
                 NSDictionary *entry=hostRolePass[role];
@@ -400,8 +425,8 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     NSArray<NMSelfCheckResult *> *checks=NMRunSelfChecks();
     NSDictionary *selfCheck = NMSelfCheckSummary(checks);
     [text appendString:@"\nSelf check\n"];
-    [text appendFormat:@"- passed: %@\n- failed: %@\n- warnings: %@\n",
-     selfCheck[@"passed"], selfCheck[@"failed"], selfCheck[@"warnings"]];
+    [text appendFormat:@"- passed: %@\n- failed: %@\n- warnings: %@\n- informationalUnavailable: %@\n",
+     selfCheck[@"passed"], selfCheck[@"failed"], selfCheck[@"warnings"], selfCheck[@"informationalUnavailable"] ?: @0];
     for (NMSelfCheckResult *check in checks) {
         if (check.passed) continue;
         [text appendFormat:@"- [%@] %@ (%@)：%@\n",NMSelfCheckSeverityTitle(check.severity),

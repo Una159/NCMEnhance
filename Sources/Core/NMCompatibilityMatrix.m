@@ -54,19 +54,19 @@ NSArray<NMCapability *> *NMCompatibilityCapabilities(void) {
                                       selectors:@[@"layoutSubviews", @"skipAction", @"topRightSkipBtn", @"delegate"]],
         [[NMCapability alloc] initWithIdentifier:@"settings.host"
                                           title:@"设置宿主"
-                                         detail:@"当前 BNUser 设置控制器"
+                                         detail:@"已知设置控制器类（RN 实例入口另行诊断）"
                                           state:NMStateForClasses(settingsControllers, NO)
                                  runtimeClasses:settingsControllers
                                       selectors:@[@"viewDidAppear:"]],
         [[NMCapability alloc] initWithIdentifier:@"settings.arrowCell"
                                           title:@"原生箭头 Cell"
-                                         detail:@"用于 NCMEnhance 原生设置入口"
+                                         detail:@"旧版原生模型插入能力，不用于 RN 内嵌入口"
                                           state:NMStateForClasses(settingsCells, NO)
                                  runtimeClasses:settingsCells
                                       selectors:@[]],
         [[NMCapability alloc] initWithIdentifier:@"settings.frame"
                                           title:@"设置容器"
-                                         detail:@"BNSettingFrameView / SettingFrameView"
+                                         detail:@"旧版 BNSettingFrameView / SettingFrameView"
                                           state:NMStateForClasses(settingsFrames, NO)
                                  runtimeClasses:settingsFrames
                                       selectors:@[]],
@@ -98,7 +98,7 @@ NSDictionary *NMCompatibilityGateSnapshot(void) {
         if(cap.state==NMCapabilityStateVerified)verified++; else [pending addObject:identifier];
     }
     NSString *state=missing.count?@"blocked":(verified==required.count?@"verified":@"detected");
-    return @{@"state":state,@"required":required,@"available":@(available),@"verified":@(verified),@"missing":missing,@"pendingVerification":pending};
+    return @{@"state":state,@"scope":@"legacy-native-mutation",@"required":required,@"available":@(available),@"verified":@(verified),@"missing":missing,@"pendingVerification":pending};
 }
 
 

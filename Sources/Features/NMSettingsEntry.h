@@ -8,6 +8,7 @@ void NMSettingsEntryDetachFallback(UIViewController *host);
 BOOL NMSettingsIsTabHost(UIViewController *host);
 void NMSettingsInlineAttach(UIViewController *host);
 void NMSettingsInlineScheduleLayout(UIViewController *host);
+NSDictionary *NMSettingsInlineSnapshot(void);
 #ifdef __cplusplus
 }
 #endif

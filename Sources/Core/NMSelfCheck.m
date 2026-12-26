@@ -74,7 +74,7 @@ NSArray<NMSelfCheckResult *> *NMRunSelfChecks(void) {
     Class arrowCell = NMRuntimeResolveFirstClass(NMRuntimeClassCandidatesForSettingsCell());
     [results addObject:NMCheck(@"settings.arrowCell",
                                @"原生设置 Cell",
-                               arrowCell ? @"已识别 SettingArrowCell" : @"SettingArrowCell 当前未加载",
+                               arrowCell ? @"已识别 SettingArrowCell" : @"旧版 SettingArrowCell 未加载；不代表 RN 内嵌入口失败",
                                arrowCell != Nil,
                                NMSelfCheckSeverityInfo,
                                @{@"resolvedClass": arrowCell ? NSStringFromClass(arrowCell) : @""})];
@@ -82,7 +82,7 @@ NSArray<NMSelfCheckResult *> *NMRunSelfChecks(void) {
     Class frameView = NMRuntimeResolveFirstClass(NMRuntimeClassCandidatesForSettingsFrame());
     [results addObject:NMCheck(@"settings.frame",
                                @"设置容器",
-                               frameView ? @"已识别设置 FrameView" : @"设置 FrameView 当前未加载",
+                               frameView ? @"已识别设置 FrameView" : @"旧版设置 FrameView 未加载；不代表 RN 内嵌入口失败",
                                frameView != Nil,
                                NMSelfCheckSeverityInfo,
                                @{@"resolvedClass": frameView ? NSStringFromClass(frameView) : @""})];
@@ -135,10 +135,13 @@ NSDictionary *NMSelfCheckSummary(NSArray<NMSelfCheckResult *> *results) {
     NSUInteger passed = 0;
     NSUInteger failed = 0;
     NSUInteger warnings = 0;
+    NSUInteger informationalUnavailable = 0;
     NSUInteger failures = 0;
     NSMutableArray *items = [NSMutableArray array];
     for (NMSelfCheckResult *result in results ?: @[]) {
-        if (result.passed) passed++; else failed++;
+        if (result.passed) passed++;
+        else if (result.severity == NMSelfCheckSeverityInfo) informationalUnavailable++;
+        else failed++;
         if (!result.passed && result.severity == NMSelfCheckSeverityWarning) warnings++;
         if (!result.passed && result.severity == NMSelfCheckSeverityFailure) failures++;
         [items addObject:[result dictionaryRepresentation]];
@@ -146,6 +149,7 @@ NSDictionary *NMSelfCheckSummary(NSArray<NMSelfCheckResult *> *results) {
     return @{
         @"passed": @(passed),
         @"failed": @(failed),
+        @"informationalUnavailable": @(informationalUnavailable),
         @"warnings": @(warnings),
         @"failures": @(failures),
         @"results": items

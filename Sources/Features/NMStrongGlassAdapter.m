@@ -66,6 +66,8 @@ static NSUInteger passes, budgetHits, conflictCount;
 static double lastMilliseconds, maxMilliseconds;
 static double lastScanMilliseconds, lastRenderMilliseconds;
 static NSUInteger clippedBranches, rescuedStableCandidates;
+static NSUInteger reusedMounts, deferredTimerPasses;
+static CFTimeInterval lastCompletedPass;
 static NSMutableDictionary<NSString *,NSDictionary *> *lastHostRolePass;
 static NSMutableDictionary<NSString *,NSDictionary *> *lastRoleEvidence;
 
@@ -597,6 +599,7 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
         NMStrongCount(applied,state.role);
         lastTarget[state.role]=NMStrongName(view);
     } else {
+        reusedMounts++;
         if (state.mode!=mode || state.renderer!=renderer || state.reducedTransparency!=reduce) {
             NSString *reason=nil;
             state.material.effect=NMCreateBarMaterial(mode,renderer,&reason);
@@ -798,6 +801,13 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         clippedBranches=clipped;
         [candidates sortUsingComparator:^NSComparisonResult(NMStrongCandidate *a,NMStrongCandidate *b) {
             if (a.rank!=b.rank) return a.rank>b.rank ? NSOrderedAscending : NSOrderedDescending;
+            // Equally ranked, valid stable surfaces keep their existing
+            // material if both remain eligible; no preference for recycled rows/buttons.
+            NSArray *stableRoles=@[@"tab",@"playbar",@"navigation",@"search",@"player",@"lyrics",@"comments",@"menus"];
+            NMStrongMount *am=[mounts objectForKey:a.view], *bm=[mounts objectForKey:b.view];
+            BOOL ar=[stableRoles containsObject:a.role] && [am.role isEqual:a.role] && NMStrongIntact(a.view,am);
+            BOOL br=[stableRoles containsObject:b.role] && [bm.role isEqual:b.role] && NMStrongIntact(b.view,bm);
+            if (ar!=br) return ar ? NSOrderedAscending : NSOrderedDescending;
             CGFloat aa=a.rect.size.width*a.rect.size.height, bb=b.rect.size.width*b.rect.size.height;
             return aa>bb ? NSOrderedAscending : aa<bb ? NSOrderedDescending : NSOrderedSame;
         }];
@@ -849,7 +859,8 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         passes++;
         if (limited) budgetHits++;
         lastRenderMilliseconds=(CACurrentMediaTime()-renderStart)*1000;
-        lastMilliseconds=(CACurrentMediaTime()-start)*1000;
+        lastCompletedPass=CACurrentMediaTime();
+        lastMilliseconds=(lastCompletedPass-start)*1000;
         maxMilliseconds=MAX(lastMilliseconds,maxMilliseconds);
         NSMutableDictionary *live=[NSMutableDictionary dictionary], *native=[NSMutableDictionary dictionary];
         for (UIView *view in mounts.keyEnumerator.allObjects) {
@@ -896,6 +907,7 @@ static void NMStrongStop(void) {
     [reconcileTimer invalidate]; reconcileTimer=nil;
     NMStrongRestoreAll();
     lastPass=@{};
+    lastCompletedPass=0;
 }
 
 void NMStrongGlassRefresh(void) {
@@ -915,6 +927,14 @@ void NMStrongGlassRefresh(void) {
     if (UIApplication.sharedApplication.applicationState==UIApplicationStateBackground) return;
     if (!reconcileTimer) {
         reconcileTimer=[NSTimer timerWithTimeInterval:NMStrongInterval repeats:YES block:^(__unused NSTimer *timer) {
+            // Back off only periodic work after an expensive/truncated
+            // traversal. Explicit page-appearance/preference refreshes
+            // still reconcile without this timer gate.
+            BOOL costly=[lastPass[@"limited"] boolValue] || lastMilliseconds>8.0;
+            if (costly && lastCompletedPass>0 && CACurrentMediaTime()-lastCompletedPass<1.45) {
+                deferredTimerPasses++;
+                return;
+            }
             NMStrongGlassReconcileWindow(NMStrongWindow());
         }];
         reconcileTimer.tolerance=.15;
@@ -950,6 +970,7 @@ NSDictionary *NMStrongGlassSnapshot(void) {
         @"lastMilliseconds":@(lastMilliseconds),@"maxMilliseconds":@(maxMilliseconds),
         @"lastScanMilliseconds":@(lastScanMilliseconds),@"lastRenderMilliseconds":@(lastRenderMilliseconds),
         @"clippedBranches":@(clippedBranches),@"rescuedStableCandidates":@(rescuedStableCandidates),
+        @"reusedMounts":@(reusedMounts),@"deferredTimerPasses":@(deferredTimerPasses),
         @"lastHostRolePass":[lastHostRolePass copy] ?: @{},@"lastRoleEvidence":[lastRoleEvidence copy] ?: @{},
         @"renderer":@"per-surface-selection",@"lastHostPass":lastHostPass ?: @{},
         @"timerActive":@(reconcileTimer!=nil)};

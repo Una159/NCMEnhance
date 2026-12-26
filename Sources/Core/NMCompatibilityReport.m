@@ -24,7 +24,14 @@
         if(capability.state==NMCapabilityStateVerified) {
             [ready addObject:capability.identifier];
         } else if(capability.state==NMCapabilityStateUnavailable) {
-            [blocking addObject:[NSString stringWithFormat:@"%@ unavailable",capability.identifier]];
+            // The legacy mutation gate remains strict. An unavailable
+            // legacy Cell/Frame is a limitation, not evidence of a failed
+            // RN inline placement or an unsafe entire plugin.
+            BOOL legacyOnly=[capability.identifier isEqual:@"settings.arrowCell"] ||
+                [capability.identifier isEqual:@"settings.frame"];
+            NSMutableArray *bucket=legacyOnly ? limited : blocking;
+            [bucket addObject:[NSString stringWithFormat:@"%@ unavailable%@",capability.identifier,
+                legacyOnly ? @" (legacy native mutation only)" : @""]];
         } else {
             [limited addObject:[NSString stringWithFormat:@"%@ %@",capability.identifier,NMCapabilityStateTitle(capability.state)]];
         }
