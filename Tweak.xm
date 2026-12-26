@@ -18,6 +18,7 @@
 #import "Sources/Features/NMExperienceFastPath.h"
 #import "Sources/Features/NMInterfaceHierarchyObserver.h"
 #import "Sources/Features/NMInterfaceVisualAdapter.h"
+#import "Sources/Features/NMStrongGlassAdapter.h"
 #import "Sources/Features/NMHostSurfaceDiagnostics.h"
 #include <stdlib.h>
 
@@ -28,6 +29,7 @@
     %orig;
     NMExperienceFastHandleView(self);
     NMInterfaceHierarchyObserveView(self);
+    NMStrongGlassViewMoved(self);
     NMInterfaceVisualAdapterApply(self);
     NMHostSurfaceDiagnosticsObserveView(self);
 }

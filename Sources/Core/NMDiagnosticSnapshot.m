@@ -345,6 +345,9 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             [text appendFormat:@"- strongGlass rescuedStableCandidates=%@ reusedMounts=%@ deferredTimerPasses=%@ timeBudgetHits=%@ pruned=%@\n",
                 strong[@"rescuedStableCandidates"] ?: @0,strong[@"reusedMounts"] ?: @0,strong[@"deferredTimerPasses"] ?: @0,
                 strong[@"timeBudgetHits"] ?: @0,strong[@"prunedBeforeEnqueue"] ?: @0];
+            [text appendFormat:@"- strongGlass restoreReasons=%@ staleCandidates=%@ skippedGeometry=%@ skippedRims=%@\n",
+                strong[@"restoreReasons"] ?: @{},strong[@"staleCandidates"] ?: @0,
+                strong[@"unchangedGeometry"] ?: @0,strong[@"unchangedRims"] ?: @0];
             NSDictionary *hostRolePass=strong[@"lastHostRolePass"];
             for (NSString *role in [[hostRolePass allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
                 NSDictionary *entry=hostRolePass[role];

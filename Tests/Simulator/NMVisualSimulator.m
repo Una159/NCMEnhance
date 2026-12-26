@@ -78,6 +78,7 @@ static NSUInteger Generation(void) {
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     NMInterfaceHierarchyObserveView(self);
+    NMStrongGlassViewMoved(self);
     NMInterfaceVisualAdapterApply(self);
 }
 - (void)layoutSubviews {
@@ -2431,6 +2432,21 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         mini.hidden=NO;
         NMStrongGlassReconcileWindow(app.window);
         Check(Material(mini)!=nil,@"Returning mini player did not remount");
+        // The media fixture deliberately has no attachment hook; invoke the
+        // production callback directly to isolate its synchronous behaviour.
+        NSUInteger detachBefore=[NMStrongGlassSnapshot()[@"restoreReasons"][@"detached"] unsignedIntegerValue];
+        [mini removeFromSuperview];
+        NMStrongGlassViewMoved(mini);
+        Check(!Material(mini) && [mini.backgroundColor isEqual:fill] && button.superview==mini,
+              @"A detached mini player retained material or lost native controls before the next timer");
+        Check([NMStrongGlassSnapshot()[@"restoreReasons"][@"detached"] unsignedIntegerValue]==detachBefore+1,
+              @"Detached mount was not attributed exactly once");
+        NMStrongGlassViewMoved(mini);
+        Check([NMStrongGlassSnapshot()[@"restoreReasons"][@"detached"] unsignedIntegerValue]==detachBefore+1,
+              @"Repeated detach callback restored the same mount twice");
+        [root addSubview:mini];
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(mini) && button.superview==mini,@"Reattached mini player failed to acquire a fresh material");
         NMTestCommentInputView *comment=[[NMTestCommentInputView alloc] initWithFrame:CGRectMake(10,155,size.width-20,48)];
         UITextField *input=[[UITextField alloc] initWithFrame:comment.bounds];
         [comment addSubview:input]; [root addSubview:comment];
@@ -2449,6 +2465,19 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Set(NMStrongGlassID(@"comments"),NO);
         NMStrongGlassReconcileWindow(app.window);
         Check(!Material(comment) && Material(card),@"Disabling comments touched another scope");
+        // Simulate a host recycling a card: it removes our material and
+        // changes geometry so the instance no longer qualifies this pass.
+        CGRect originalCardFrame=card.frame;
+        [Material(card) removeFromSuperview];
+        card.frame=CGRectMake(originalCardFrame.origin.x,originalCardFrame.origin.y,100,originalCardFrame.size.height);
+        NSUInteger lostBefore=[NMStrongGlassSnapshot()[@"restoreReasons"][@"ownership-lost"] unsignedIntegerValue];
+        NMStrongGlassReconcileWindow(app.window);
+        Check([NMStrongGlassSnapshot()[@"restoreReasons"][@"ownership-lost"] unsignedIntegerValue]==lostBefore+1,
+              @"Unselected card silently escaped the ownership check");
+        card.frame=originalCardFrame;
+        NMStrongGlassReconcileWindow(app.window);
+        Check(!Material(card) && [card.backgroundColor isEqual:fill],
+              @"Host-rejected material was reinserted after the card became eligible again");
         Set(NMStrongGlassID(@"cards"),NO); Set(NMStrongGlassID(@"strategy"),NO);
         Set(NMTabGlassID,NO); Set(NMPlaybarGlassID,NO);
         NMStrongGlassReconcileWindow(app.window);
@@ -2512,6 +2541,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(app.taps==taps+1,@"Host primary action changed by press feedback");
         NMStrongGlassReconcileWindow(app.window);
         Check(Material(action)==glass,@"Repeated reconciliation replaced button material");
+        NSDictionary *stable=NMStrongGlassSnapshot();
+        Check([stable[@"unchangedGeometry"] unsignedIntegerValue]>0 && [stable[@"unchangedRims"] unsignedIntegerValue]>0,
+              @"Stable geometry or edge color was written again instead of being reused");
         NSDictionary *buttons=NMStrongGlassSnapshot()[@"lastHostPass"][@"buttons"];
         Check([buttons[@"eligible"] unsignedIntegerValue]>=2 &&
               [buttons[@"notApplied"] unsignedIntegerValue]>=3 && [buttons[@"otherControl"] unsignedIntegerValue]>=1,@"Button evidence missing");

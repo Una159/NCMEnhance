@@ -24,6 +24,7 @@ static const NSTimeInterval NMStrongInterval=0.75;
 
 @interface NMStrongMount : NSObject
 @property(nonatomic,weak) UIView *view;
+@property(nonatomic,weak) UIWindow *window;
 @property(nonatomic,strong) UIVisualEffectView *material;
 @property(nonatomic,strong) UIColor *originalFill;
 @property(nonatomic,weak) UIView *backing;
@@ -57,7 +58,8 @@ static const NSTimeInterval NMStrongInterval=0.75;
 
 static NSMapTable<UIView *,NMStrongMount *> *mounts;
 static NSHashTable<UIView *> *conflicts;
-static NSMutableDictionary<NSString *,NSNumber *> *applied, *restored;
+static NSMutableDictionary<NSString *,NSNumber *> *applied, *restored, *restoreReasons;
+static NSUInteger staleCandidates, unchangedGeometry, unchangedRims;
 static NSMutableDictionary<NSString *,NSString *> *lastTarget;
 static NSDictionary *lastPass, *lastHostPass;
 static __weak UIWindow *preferredWindow;
@@ -115,6 +117,7 @@ static void NMStrongInitialize(void) {
     conflicts=NMVisualWeakIndex();
     applied=[NSMutableDictionary dictionary];
     restored=[NSMutableDictionary dictionary];
+    restoreReasons=[NSMutableDictionary dictionary];
     lastTarget=[NSMutableDictionary dictionary];
     lastPass=@{}; lastHostPass=@{}; lastRoleEvidence=[NSMutableDictionary dictionary];
     lastHostRolePass=[NSMutableDictionary dictionary];
@@ -446,8 +449,11 @@ static BOOL NMStrongNear(CGRect a, CGRect b) {
         fabs(a.size.width-b.size.width)<1 && fabs(a.size.height-b.size.height)<1;
 }
 
-static void NMStrongRestore(UIView *view, NMStrongMount *state) {
-    if (!state) return;
+static void NMStrongRestore(UIView *view, NMStrongMount *state, NSString *reason) {
+    if (!state || [mounts objectForKey:view]!=state) return;
+    // Unregister first: removing a material can synchronously invoke the
+    // existing UIView attachment hook. Never restore the same mount twice.
+    [mounts removeObjectForKey:view];
     if ([state.role isEqual:@"buttons"] && [view isKindOfClass:UIControl.class]) {
         UIControl *control=(id)view;
         [control removeTarget:state action:@selector(buttonPressed:) forControlEvents:UIControlEventTouchDown|UIControlEventTouchDragEnter];
@@ -462,11 +468,23 @@ static void NMStrongRestore(UIView *view, NMStrongMount *state) {
         [backing.backgroundColor isEqual:UIColor.clearColor])
         backing.backgroundColor=state.originalBacking;
     NMStrongCount(restored,state.role);
-    [mounts removeObjectForKey:view];
+    NMStrongCount(restoreReasons,reason);
 }
 
-static void NMStrongRestoreAll(void) {
-    for (UIView *view in mounts.keyEnumerator.allObjects) NMStrongRestore(view,[mounts objectForKey:view]);
+static void NMStrongRestoreAll(NSString *reason) {
+    for (UIView *view in mounts.keyEnumerator.allObjects)
+        NMStrongRestore(view,[mounts objectForKey:view],reason);
+}
+
+void NMStrongGlassViewMoved(UIView *view) {
+    // Called only by the existing attachment hook, not by layoutSubviews.
+    // With every effect disabled there is no map lookup or window traversal.
+    if (!view || !NSThread.isMainThread || !mounts.count || reconciling) return;
+    NMStrongMount *mount=[mounts objectForKey:view];
+    if (!mount) return;
+    UIWindow *window=view.window;
+    if (!window || mount.window!=window)
+        NMStrongRestore(view,mount,window ? @"window-changed" : @"detached");
 }
 
 static NSUInteger NMStrongBackdropIndex(UIView *view, NMStrongMount *state) {
@@ -502,7 +520,8 @@ static NSUInteger NMStrongBackdropIndex(UIView *view, NMStrongMount *state) {
 }
 
 static BOOL NMStrongIntact(UIView *view, NMStrongMount *state) {
-    return state.material.superview==view && state.material.effect &&
+    return state && state.window && view.window==state.window &&
+        state.material.superview==view && state.material.effect &&
         !state.material.hidden && state.material.alpha>0.01 && !state.material.userInteractionEnabled &&
         (!state.originalFill || [view.backgroundColor isEqual:UIColor.clearColor]) &&
         (!state.originalBacking || (state.backing.superview==view &&
@@ -537,12 +556,24 @@ static CGRect NMStrongFrame(UIView *view, NSString *role, CGFloat *radius, NMBar
     return frame;
 }
 
-static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
+static void NMStrongMountCandidate(NMStrongCandidate *candidate, UIWindow *window, UIView *root) {
     UIView *view=candidate.view;
     NMStrongMount *state=[mounts objectForKey:view];
+    // Mounting an earlier candidate may synchronously change the hierarchy.
+    // A scan result is evidence, not a lease on the original view/window.
+    if (view.window!=window || (view!=root && ![view isDescendantOfView:root]) ||
+        !NMStrongVisibleRect(view,window,NULL)) {
+        staleCandidates++;
+        NMStrongRestore(view,state,@"stale-candidate");
+        return;
+    }
+    if (state && state.window!=window) {
+        NMStrongRestore(view,state,@"window-changed");
+        state=nil;
+    }
     if (state && !NMStrongIntact(view,state)) {
         conflictCount++;
-        NMStrongRestore(view,state);
+        NMStrongRestore(view,state,@"ownership-lost");
         NMVisualRemember(conflicts,view,128);
         return;
     }
@@ -555,12 +586,13 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
     NMBarRenderer renderer=[candidate.role isEqual:@"tab"] ? savedStyle.renderer :
         [candidate.role isEqual:@"playbar"] ? savedStyle.playbarRenderer : NMBarRendererAutomatic;
     if (state && ![state.role isEqual:candidate.role]) {
-        NMStrongRestore(view,state);
+        NMStrongRestore(view,state,@"role-changed");
         state=nil;
     }
     if (!state) {
         state=[NMStrongMount new];
         state.view=view;
+        state.window=window;
         state.role=candidate.role;
         state.frame=frame;
         state.mode=mode;
@@ -589,9 +621,10 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
         [mounts setObject:state forKey:view];
         [view insertSubview:state.material atIndex:index];
         if (!NMStrongIntact(view,state)) {
-            NMStrongRestore(view,state);
-            conflictCount++;
-            NMVisualRemember(conflicts,view,128);
+            BOOL detached=view.window!=window;
+            NMStrongRestore(view,state,detached ? @"stale-candidate" : @"mount-rejected");
+            if (detached) staleCandidates++;
+            else { conflictCount++; NMVisualRemember(conflicts,view,128); }
             return;
         }
         if (button && [view isKindOfClass:UIButton.class]) {
@@ -614,15 +647,24 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate) {
         // While a native button is pressed, assigning frame under a
         // nonidentity transform is undefined. Update only its bounds/center.
         if ([candidate.role isEqual:@"buttons"]) {
-            state.material.bounds=(CGRect){CGPointZero,frame.size};
-            state.material.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
+            CGRect bounds=(CGRect){CGPointZero,frame.size};
+            CGPoint center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
+            BOOL sameBounds=CGRectEqualToRect(state.material.bounds,bounds);
+            BOOL sameCenter=CGPointEqualToPoint(state.material.center,center);
+            if (!sameBounds) state.material.bounds=bounds;
+            if (!sameCenter) state.material.center=center;
+            if (sameBounds && sameCenter) unchangedGeometry++;
         } else if (!NMStrongNear(frame,state.material.frame)) state.material.frame=frame;
+        else unchangedGeometry++;
         if (fabs(state.material.layer.cornerRadius-radius)>.1) state.material.layer.cornerRadius=radius;
         state.frame=frame;
     }
     UIColor *rim=view.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark ?
         [UIColor colorWithWhite:1 alpha:.18] : [UIColor colorWithWhite:1 alpha:.48];
-    state.material.layer.borderColor=rim.CGColor;
+    CGColorRef currentRim=state.material.layer.borderColor;
+    if (!currentRim || !CGColorEqualToColor(currentRim,rim.CGColor))
+        state.material.layer.borderColor=rim.CGColor;
+    else unchangedRims++;
 }
 
 static BOOL NMStrongClippedBranch(UIView *view, UIWindow *window) {
@@ -660,21 +702,22 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
     reconciling=YES;
     @try {
         NSDictionary *requested=NMStrongRequested();
-        if (!requested.count || [NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue] ||
-            !window || window.windowLevel!=UIWindowLevelNormal ||
-            UIApplication.sharedApplication.applicationState==UIApplicationStateBackground) {
-            NMStrongRestoreAll();
+        BOOL preview=[NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue];
+        BOOL background=UIApplication.sharedApplication.applicationState==UIApplicationStateBackground;
+        if (!requested.count || preview || !window || window.windowLevel!=UIWindowLevelNormal || background) {
+            NMStrongRestoreAll(!requested.count ? @"disabled" : preview ? @"preview" :
+                               background ? @"background" : @"inactive-window");
             lastPass=@{};
             return;
         }
         CFTimeInterval start=CACurrentMediaTime();
         UIView *root=NMStrongRoot(window);
-        if (!root || root.window!=window) { NMStrongRestoreAll(); lastPass=@{}; return; }
+        if (!root || root.window!=window) { NMStrongRestoreAll(@"inactive-root"); lastPass=@{}; return; }
         BOOL pluginRoot=NMInterfaceHierarchyIsSettingsView(root);
         // The diagnostic/settings sheet is not a music host. If its own
         // styling is disabled, restore overlays once and avoid traversing it.
         if (pluginRoot && !requested[@"settings"]) {
-            NMStrongRestoreAll();
+            NMStrongRestoreAll(@"plugin-settings");
             lastPass=@{@"scene":@"plugin-settings",@"nodes":@0,@"limited":@NO,
                        @"uptime":@(NSProcessInfo.processInfo.systemUptime)};
             return;
@@ -875,9 +918,25 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         }
         NSHashTable *keep=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
         for (NMStrongCandidate *candidate in selected) [keep addObject:candidate.view];
-        for (UIView *view in mounts.keyEnumerator.allObjects)
-            if (![keep containsObject:view]) NMStrongRestore(view,[mounts objectForKey:view]);
-        for (NMStrongCandidate *candidate in selected) NMStrongMountCandidate(candidate);
+        for (UIView *view in mounts.keyEnumerator.allObjects) {
+            if ([keep containsObject:view]) continue;
+            NMStrongMount *mount=[mounts objectForKey:view];
+            if (!mount) continue;
+            NSString *reason=!requested[mount.role] ? @"disabled" : !view.window ? @"detached" :
+                view.window!=window ? @"window-changed" :
+                (view!=root && ![view isDescendantOfView:root]) ? @"inactive-root" : @"not-selected";
+            // A host may remove a material and change geometry in the same
+            // pass. Do not evade the conflict pause merely because the old
+            // candidate was no longer selected by the ranking step.
+            if ([reason isEqual:@"not-selected"] && NMStrongVisibleRect(view,window,NULL) &&
+                !NMStrongIntact(view,mount)) {
+                reason=@"ownership-lost";
+                conflictCount++;
+                NMVisualRemember(conflicts,view,128);
+            }
+            NMStrongRestore(view,mount,reason);
+        }
+        for (NMStrongCandidate *candidate in selected) NMStrongMountCandidate(candidate,window,root);
         passes++;
         if (limited) budgetHits++;
         if (timedOut) timeBudgetHits++;
@@ -922,13 +981,14 @@ void NMStrongGlassPrepareLegacyRefresh(void) {
     BOOL preview=[NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue];
     for (UIView *view in mounts.keyEnumerator.allObjects) {
         NMStrongMount *mount=[mounts objectForKey:view];
-        if (preview || !requested[mount.role]) NMStrongRestore(view,mount);
+        if (!mount) continue;
+        if (preview || !requested[mount.role]) NMStrongRestore(view,mount,preview ? @"preview" : @"disabled");
     }
 }
 
-static void NMStrongStop(void) {
+static void NMStrongStop(NSString *reason) {
     [reconcileTimer invalidate]; reconcileTimer=nil;
-    NMStrongRestoreAll();
+    NMStrongRestoreAll(reason);
     lastPass=@{};
     lastCompletedPass=0;
 }
@@ -936,12 +996,12 @@ static void NMStrongStop(void) {
 void NMStrongGlassRefresh(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{ NMStrongGlassRefresh(); }); return; }
     NSDictionary *requested=NMStrongRequested();
-    if (!requested.count) { if (mounts) { NMStrongStop(); [conflicts removeAllObjects]; } return; }
+    if (!requested.count) { if (mounts) { NMStrongStop(@"disabled"); [conflicts removeAllObjects]; } return; }
     NMStrongInitialize();
     static dispatch_once_t once;
     dispatch_once(&once,^{
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
-            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){ NMStrongStop(); }];
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){ NMStrongStop(@"background"); }];
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){ NMStrongGlassRefresh(); }];
         [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification
@@ -989,6 +1049,8 @@ NSDictionary *NMStrongGlassSnapshot(void) {
     return @{@"strategy":@(NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO)),
         @"requested":NMStrongRequested(),@"active":[live copy],@"applied":[applied copy] ?: @{},
         @"restored":[restored copy] ?: @{},@"lastTarget":[lastTarget copy] ?: @{},
+        @"restoreReasons":[restoreReasons copy] ?: @{},@"staleCandidates":@(staleCandidates),
+        @"unchangedGeometry":@(unchangedGeometry),@"unchangedRims":@(unchangedRims),
         @"lastPass":lastPass ?: @{},@"passes":@(passes),@"budgetHits":@(budgetHits),@"conflicts":@(conflictCount),
         @"lastMilliseconds":@(lastMilliseconds),@"maxMilliseconds":@(maxMilliseconds),
         @"lastScanMilliseconds":@(lastScanMilliseconds),@"lastRenderMilliseconds":@(lastRenderMilliseconds),
