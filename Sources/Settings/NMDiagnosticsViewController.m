@@ -1,4 +1,5 @@
 #import "NMDiagnosticsViewController.h"
+#import "NMVisualDebug.h"
 #import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
@@ -25,6 +26,12 @@
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
                                                      target:self
                                                      action:@selector(refreshSnapshot)];
+    UIBarButtonItem *visual=[[UIBarButtonItem alloc] initWithTitle:@"可视化调试" style:UIBarButtonItemStylePlain target:self action:@selector(openVisualDebug)];
+    self.navigationItem.rightBarButtonItems=@[self.navigationItem.rightBarButtonItem,visual];
+}
+
+- (void)openVisualDebug {
+    NMOpenVisualDebug(self.view.window);
 }
 
 - (void)refreshSnapshot {

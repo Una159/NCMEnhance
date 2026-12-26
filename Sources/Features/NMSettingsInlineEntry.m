@@ -333,3 +333,71 @@ void NMSettingsInlineScheduleLayout(UIViewController *host) {
         }
     });
 }
+
+
+#pragma mark - Explicit visual-debug settings preview
+
+static UIViewController *NMVisualDebugSettingsHost(UIView *target) {
+    for (UIResponder *responder=target; responder; responder=responder.nextResponder) {
+        if ([responder isKindOfClass:UIViewController.class] && NMSettingsIsTabHost((UIViewController *)responder))
+            return (UIViewController *)responder;
+    }
+    return nil;
+}
+
+static UIScrollView *NMVisualDebugSelectedList(UIView *target, UIViewController *host) {
+    UIView *root=host.viewIfLoaded;
+    UIScrollView *candidate=NMFindSettingsList(root);
+    if (candidate && (target==candidate || [target isDescendantOfView:candidate])) return candidate;
+    return nil;
+}
+
+NSString *NMInspectSettingsTarget(UIView *target) {
+    UIViewController *host=NMVisualDebugSettingsHost(target);
+    if (!host) return nil;
+    UIScrollView *list=NMVisualDebugSelectedList(target,host);
+    NMInlineSettingsPlacement *placement=objc_getAssociatedObject(host,NMInlineEntryKey);
+    return [NSString stringWithFormat:@"RN 设置宿主 %@ · 列表 %@ · FlashList=%@ · 入口=%@",
+        NSStringFromClass(host.class),list ? NSStringFromClass(list.class) : @"未确认",
+        list && NMFlashListEvidence(list) ? @"有" : @"无",
+        [placement ownsSlot] ? @"已挂载" : @"未挂载"];
+}
+
+dispatch_block_t NMPreviewSettingsTarget(UIView *target, NSString **message) {
+    UIViewController *host=NMVisualDebugSettingsHost(target);
+    if (!host) return nil;
+    UIScrollView *list=NMVisualDebugSelectedList(target,host);
+    if (!list) { *message=@"请选择 RN 设置主列表内的控件"; return nil; }
+    NMInlineSettingsPlacement *existing=objc_getAssociatedObject(host,NMInlineEntryKey);
+    if ([existing ownsSlot]) { *message=@"正式入口已挂载，避免重复"; return nil; }
+    if (existing.row || existing.updating || existing.queued) {
+        *message=@"正式入口正在处理，稍后重新点选"; return nil;
+    }
+    NMInlineSettingsPlacement *preview=[NMInlineSettingsPlacement new];
+    NMInlineSlot slot=[preview freeSlot:list root:host.viewIfLoaded];
+    if (!slot) { *message=@"宿主没有可用列表位置"; return nil; }
+    preview.list=list;
+    preview.slot=slot;
+    preview.originalTop=list.contentInset.top;
+    preview.row=[[NMInlineSettingsRow alloc] initWithFrame:CGRectMake(0,0,CGRectGetWidth(list.bounds),62)];
+    preview.row.host=host;
+    objc_setAssociatedObject(host,NMInlineEntryKey,preview,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [preview placeWithHeight:62];
+    if (![preview ownsSlot]) {
+        [preview detach];
+        objc_setAssociatedObject(host,NMInlineEntryKey,existing,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        *message=@"宿主拒绝预览位置";
+        return nil;
+    }
+    __weak UIViewController *weakHost=host;
+    *message=@"临时 RN 设置入口已挂载；撤销后恢复正式入口状态";
+    return ^{
+        UIViewController *owner=weakHost;
+        if (owner && objc_getAssociatedObject(owner,NMInlineEntryKey)==preview) {
+            [preview detach];
+            objc_setAssociatedObject(owner,NMInlineEntryKey,existing,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else {
+            [preview detach];
+        }
+    };
+}
