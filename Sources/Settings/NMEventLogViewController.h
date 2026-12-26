@@ -1,3 +1,3 @@
-#import <UIKit/UIKit.h>
-@interface NMEventLogViewController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMEventLogViewController : NMPanelTableController
 @end

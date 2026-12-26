@@ -263,7 +263,7 @@ static void CheckVisualGroups(void) {
 static void CheckProProjection(void) {
     NSArray *categories=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup),
         @(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),
-        @(NMSettingsHomeActionPersonalization),@(NMSettingsHomeActionDiagnostics),
+        @(NMSettingsHomeActionPersonalization),@(NMSettingsHomeActionLaboratory),@(NMSettingsHomeActionDiagnostics),
         @(NMSettingsHomeActionConfiguration)];
     NSMutableSet *allFeatures=[NSMutableSet set], *allActions=[NSMutableSet set];
     for (NSNumber *category in categories) {
@@ -284,6 +284,9 @@ static void CheckProProjection(void) {
     Check(!CountAction(global,NMSettingsItemKindAbout),@"about leaked into search");
     Check(CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"global verification unique");
     Check(allFeatures.count==NMAllFeatures().count,@"all original feature IDs remain reachable");
+    NMSettingsDataSource *lab=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionLaboratory];
+    Check(VisibleItems(lab).count==2,@"observed and unavailable switches isolated in lab");
+    Check(CountAction(global,NMSettingsItemKindPanelTheme)==1,@"theme editor searchable exactly once");
     NMSettingsDataSource *config=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionConfiguration];
     Check(VisibleItems(config).count==4 && CountAction(config,NMSettingsItemKindUndoConfiguration)==1,@"configuration actions preserved");
 }

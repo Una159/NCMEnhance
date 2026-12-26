@@ -25,7 +25,7 @@ NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void) {
         NSArray *groups=@[
             @[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup)],
             @[@(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),@(NMSettingsHomeActionPersonalization)],
-            @[@(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration)],
+            @[@(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration),@(NMSettingsHomeActionLaboratory)],
             @[@(NMSettingsHomeActionAbout)]];
         NSMutableArray *result=[NSMutableArray array];
         for (NSArray *actions in groups) {

@@ -24,6 +24,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMVisualReview.m \
     Sources/Core/NMSettingsSearch.m \
     Sources/Core/NMSettingsHome.m \
+    Sources/Core/NMPanelThemePolicy.m \
     Sources/Core/NMEventStore.m \
     Sources/Core/NMEventFilter.m \
     Sources/Core/NMExperienceSurfacePolicy.m \
@@ -71,6 +72,8 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Features/NMNativeSettingsBridgeEvidence.m \
     Sources/Features/NMNativeSettingsEvidenceCollector.m \
     Sources/Settings/NMSettingsDataSource.m \
+    Sources/Settings/NMPanelTheme.m \
+    Sources/Settings/NMPanelThemeController.m \
     Sources/Settings/NMDiagnosticsViewController.m \
     Sources/Settings/NMVisualDebug.m \
     Sources/Settings/NMExperienceStatisticsViewController.m \
@@ -90,6 +93,6 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMEnhanceSettingsController.m
 
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall
-NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit CoreGraphics QuartzCore UniformTypeIdentifiers Metal
+NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit CoreGraphics QuartzCore UniformTypeIdentifiers Metal PhotosUI ImageIO
 
 include $(THEOS_MAKE_PATH)/tweak.mk

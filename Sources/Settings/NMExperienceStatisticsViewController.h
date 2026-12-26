@@ -1,3 +1,3 @@
-#import <UIKit/UIKit.h>
-@interface NMExperienceStatisticsViewController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMExperienceStatisticsViewController : NMPanelTableController
 @end

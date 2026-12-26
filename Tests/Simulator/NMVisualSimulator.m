@@ -1008,7 +1008,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(!home.tableView.tableHeaderView && !home.title.length,@"Duplicate plugin title header");
         Check(home.tableView.numberOfSections==4 &&
               [home.tableView numberOfRowsInSection:0]==2 && [home.tableView numberOfRowsInSection:1]==3 &&
-              [home.tableView numberOfRowsInSection:2]==2 && [home.tableView numberOfRowsInSection:3]==1,
+              [home.tableView numberOfRowsInSection:2]==3 && [home.tableView numberOfRowsInSection:3]==1,
               @"Home categories no longer form three purposeful groups plus about");
         if (@available(iOS 16.0,*))
             Check(home.navigationItem.preferredSearchBarPlacement==UINavigationItemSearchBarPlacementStacked,

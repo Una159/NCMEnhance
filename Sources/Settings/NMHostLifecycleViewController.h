@@ -1,3 +1,3 @@
-#import <UIKit/UIKit.h>
-@interface NMHostLifecycleViewController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMHostLifecycleViewController : NMPanelTableController
 @end

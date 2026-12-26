@@ -1,4 +1,5 @@
 #import "NMEnhanceSettingsController.h"
+#import "NMPanelThemeController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
 #import "../Core/NMConfigurationCodec.h"
@@ -33,7 +34,7 @@
 
 // Strong-compat modules have their own page, one switch and explicit
 // restoration. No unrelated switches or approval prompts on this page.
-@interface NMStrongGlassFeatureController : UITableViewController
+@interface NMStrongGlassFeatureController : NMPanelTableController
 @property(nonatomic,strong) NMFeatureDescriptor *feature;
 @end
 
@@ -406,6 +407,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     self.tableView.sectionHeaderTopPadding=0;
     self.tableView.estimatedRowHeight=68.0;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
+    [self nm_refreshPanelTheme];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
@@ -420,7 +422,7 @@ static void NMRemoveSharedFile(NSURL *url) {
 
 - (void)updateEmptyState {
     BOOL hasItems=NO;
-    if (!self.categoryPage && !self.showingGlobalSearch) { self.tableView.backgroundView=nil; return; }
+    if (!self.categoryPage && !self.showingGlobalSearch) { [self nm_setPanelOverlay:nil]; return; }
     for (NMSettingsSection *section in [self visibleSections]) {
         if (section.items.count) { hasItems=YES; break; }
     }
@@ -428,7 +430,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     self.emptyStateLabel.text=self.categoryPage && filter!=NMSettingsFeatureFilterAll
         ? [NSString stringWithFormat:@"没有符合「%@」的功能\n可切换筛选或更换关键词",[self titleForFeatureFilter:filter]]
         : @"没有找到匹配的功能\n试试其他关键词";
-    self.tableView.backgroundView=hasItems ? nil : self.emptyStateLabel;
+    [self nm_setPanelOverlay:hasItems ? nil : self.emptyStateLabel];
 }
 - (NSArray<NMSettingsSection *> *)visibleSections {
     return self.settingsDataSource.sections ?: @[];
@@ -755,6 +757,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         case NMSettingsItemKindFeature: return;
         case NMSettingsItemKindVisualPreview: page=NMVisualPreviewViewController.class; break;
         case NMSettingsItemKindHomeBarStyle: page=NMHomeBarStyleViewController.class; break;
+        case NMSettingsItemKindPanelTheme: page=NMPanelThemeController.class; break;
         case NMSettingsItemKindExperienceStatistics: page=NMExperienceStatisticsViewController.class; break;
         case NMSettingsItemKindDiagnostics: page=NMDiagnosticsViewController.class; break;
         case NMSettingsItemKindRuntimeInspector: page=NMRuntimeInspectorViewController.class; break;

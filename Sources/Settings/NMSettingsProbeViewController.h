@@ -1,5 +1,5 @@
-#import <UIKit/UIKit.h>
+#import "NMPanelTheme.h"
 @class NMNativeSettingsProbeResult;
-@interface NMSettingsProbeViewController : UITableViewController
+@interface NMSettingsProbeViewController : NMPanelTableController
 - (instancetype)initWithProbeResult:(NMNativeSettingsProbeResult *)result;
 @end

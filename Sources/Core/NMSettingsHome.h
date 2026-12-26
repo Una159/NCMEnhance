@@ -14,6 +14,7 @@ typedef NS_ENUM(NSInteger,NMSettingsHomeAction) {
     NMSettingsHomeActionConfiguration,
     NMSettingsHomeActionAbout,
     NMSettingsHomeActionAll, // search only, never a home row
+    NMSettingsHomeActionLaboratory,
 };
 
 static inline NSString *NMSettingsPanelTitle(NMSettingsHomeAction action) {
@@ -22,8 +23,9 @@ static inline NSString *NMSettingsPanelTitle(NMSettingsHomeAction action) {
         case NMSettingsHomeActionCleanup: return @"界面净化";
         case NMSettingsHomeActionInterface: return @"液态玻璃";
         case NMSettingsHomeActionPlayback: return @"播放增强";
-        case NMSettingsHomeActionPersonalization: return @"个性化设置";
+        case NMSettingsHomeActionPersonalization: return @"插件面板";
         case NMSettingsHomeActionDiagnostics: return @"高级设置";
+        case NMSettingsHomeActionLaboratory: return @"实验室";
         case NMSettingsHomeActionConfiguration: return @"配置管理";
         case NMSettingsHomeActionAbout: return @"项目状态与开源信息";
         default: return @"";

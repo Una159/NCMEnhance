@@ -1,3 +1,3 @@
-#import <UIKit/UIKit.h>
-@interface NMDiagnosticsViewController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMDiagnosticsViewController : NMPanelTableController
 @end

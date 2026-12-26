@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
+#import "NMPanelTheme.h"
 
-@interface NMBridgeEvidenceViewController : UITableViewController
+@interface NMBridgeEvidenceViewController : NMPanelTableController
 @end

@@ -1,3 +1,3 @@
-#import <UIKit/UIKit.h>
-@interface NMSelfCheckViewController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMSelfCheckViewController : NMPanelTableController
 @end

@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
+#import "NMPanelTheme.h"
 
-@interface NMHomeBarStyleViewController : UITableViewController
+@interface NMHomeBarStyleViewController : NMPanelTableController
 @end

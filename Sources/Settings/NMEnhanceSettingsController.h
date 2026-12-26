@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
-@interface NMEnhanceSettingsController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMEnhanceSettingsController : NMPanelTableController
 @property(nonatomic,weak) UIViewController *settingsOriginHost;
 @end

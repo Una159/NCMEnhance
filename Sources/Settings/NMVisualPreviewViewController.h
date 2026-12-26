@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
+#import "NMPanelTheme.h"
 
-@interface NMVisualPreviewViewController : UITableViewController
+@interface NMVisualPreviewViewController : NMPanelTableController
 @end

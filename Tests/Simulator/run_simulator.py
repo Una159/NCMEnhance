@@ -290,7 +290,7 @@ def build_app(tmp):
     run(compiler, *target_flags, "-fobjc-arc", "-fblocks",
         "-framework", "UIKit", "-framework", "QuartzCore", "-framework", "Foundation",
         "-framework", "CoreGraphics", "-framework", "UniformTypeIdentifiers",
-        "-framework", "CoreFoundation", "-framework", "Metal", *paths, "-o", app / NAME, timeout=120)
+        "-framework", "CoreFoundation", "-framework", "Metal", "-framework", "PhotosUI", "-framework", "ImageIO", *paths, "-o", app / NAME, timeout=120)
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
     metrics["linkAndSignSeconds"] = round(time.monotonic() - tick, 3)
     metrics["hostSDK"] = "iphonesimulator" + sdk_version

@@ -185,6 +185,9 @@ static NSString *NMCategorySectionIdentifier(NMFeatureCategory category) {
 static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
     if (item.kind==NMSettingsItemKindFeature) {
         NSString *key=item.feature.identifier;
+        if (item.feature.category!=NMFeatureCategoryDiagnostics && item.feature.availability!=NMFeatureAvailabilityReady &&
+            ![key isEqual:@"interface.runtime_observer"] && ![key isEqual:@"interface.navigation_diagnostics"] &&
+            ![key isEqual:@"interface.playback_diagnostics"]) return NMSettingsHomeActionLaboratory;
         if (item.feature.category==NMFeatureCategoryExperience) {
             if ([key isEqual:@"experience.popup_suppression"] ||
                 [key isEqual:@"experience.ad_surface.push_guide"] ||
@@ -204,6 +207,7 @@ static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
     }
     switch (item.kind) {
         case NMSettingsItemKindExperienceStatistics: return NMSettingsHomeActionExperience;
+        case NMSettingsItemKindPanelTheme: return NMSettingsHomeActionPersonalization;
         case NMSettingsItemKindHomeBarStyle:
         case NMSettingsItemKindVisualPreview: return NMSettingsHomeActionInterface;
         case NMSettingsItemKindExportConfiguration:
@@ -315,6 +319,8 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
             [sections addObjectsFromArray:NMEngineeringSections(!indexedInInterface)];
         }
     }
+    if (self.proScope) [sections addObject:NMGroup(@"panel.theme",@"面板外观",@[
+        [NMSettingsItem actionItem:NMSettingsItemKindPanelTheme title:@"主题与自定义壁纸" detail:@"本地壁纸、深浅色、材质、连续圆角与实时预览"]])];
     [sections addObject:NMAboutSection()];
     self.allSections=self.proScope ? NMProProject(sections,self.panelAction) : sections;
     self.sections=nil;

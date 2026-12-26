@@ -37,3 +37,6 @@ Existing source locations remain valid during incremental migration. Do not move
 ## Release gates
 
 Compilation, packaging and on-device validation are separate outcomes. A successful build is not evidence of runtime correctness. White screens, navigation stalls, and persistent visual changes after disabling a feature block stable release.
+
+## Current implementation: panel theme slice
+A scoped plugin presentation base, local theme policy, draft editor and Lab routing extend the existing registry instead of replacing it. See DESIGN_SYSTEM.md and MODULE_CONTRACTS.md. Host-side glass geometry and native entry lifecycle remain under the existing adapters. Additional platform contracts and device verification are incremental work, not declared complete.

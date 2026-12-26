@@ -1,3 +1,3 @@
-#import <UIKit/UIKit.h>
-@interface NMRuntimeInspectorViewController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMRuntimeInspectorViewController : NMPanelTableController
 @end

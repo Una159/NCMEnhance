@@ -24,6 +24,7 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindAbout,
     NMSettingsItemKindVisualPreview,
     NMSettingsItemKindHomeBarStyle,
+    NMSettingsItemKindPanelTheme,
 };
 
 @interface NMSettingsItem : NSObject

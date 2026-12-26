@@ -94,6 +94,11 @@ jobs:
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMSettingsHome.m \
             Tests/NMSettingsHomeTests.m -o "$RUNNER_TEMP/settings-home-tests"
           "$RUNNER_TEMP/settings-home-tests"
+      - name: Test panel theme policy
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMPanelThemePolicy.m \
+            Tests/NMPanelThemePolicyTests.m -o "$RUNNER_TEMP/panel-theme-tests"
+          "$RUNNER_TEMP/panel-theme-tests"
       - name: Test configuration change plans
         run: |
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMConfigurationPlan.m \

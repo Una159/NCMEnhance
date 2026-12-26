@@ -1,3 +1,3 @@
-#import <UIKit/UIKit.h>
-@interface NMProjectStatusViewController : UITableViewController
+#import "NMPanelTheme.h"
+@interface NMProjectStatusViewController : NMPanelTableController
 @end
