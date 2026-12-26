@@ -46,6 +46,10 @@
 
 static const void *NMVisualStateKey=&NMVisualStateKey;
 static NSUInteger appliedCount, restoredCount, refreshedCount, stablePasses, conflictPauses;
+static NSUInteger cornerAttachDeferred, cornerAttachCancelled, cornerAttachBatches, cornerAttachOverflow;
+static NSHashTable<UIView *> *pendingCornerAttachments;
+static BOOL cornerBatchScheduled;
+static NSMutableDictionary<NSString *,NSNumber *> *restoreReasons, *restoreClasses;
 static NSHashTable<UIView *> *trackedViews;
 static const NSUInteger NMStandbyLimit=128;
 static NSHashTable<UIView *> *standbyViews;
@@ -631,7 +635,17 @@ static void NMPauseEffects(NMInterfaceVisualState *state, NMVisualEffects effect
     state.paused |= effects;
 }
 
-static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisualEffects next) {
+static void NMRecordVisualRestore(UIView *view, NSString *reason) {
+    if (!restoreReasons) restoreReasons=[NSMutableDictionary dictionary];
+    if (!restoreClasses) restoreClasses=[NSMutableDictionary dictionary];
+    NSString *key=reason ?: @"unknown";
+    restoreReasons[key]=@([restoreReasons[key] unsignedIntegerValue]+1);
+    NSString *name=NSStringFromClass(view.class);
+    if (restoreClasses[name] || restoreClasses.count<40)
+        restoreClasses[name]=@([restoreClasses[name] unsignedIntegerValue]+1);
+}
+
+static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisualEffects next, NSString *reason) {
     if (state.updating || (!state.active && !next)) return;
     state.updating=YES;
     @try {
@@ -663,21 +677,31 @@ static void NMUpdateEffects(UIView *view, NMInterfaceVisualState *state, NMVisua
         if (started & NMVisualCorners) cornerCount++;
         if (started & NMVisualSoftening) softeningCount++;
         if (!previous && next) appliedCount++;
-        else if (previous && !next) restoredCount++;
+        else if (previous && !next) {
+            restoredCount++;
+            NMRecordVisualRestore(view,reason);
+        }
         else if (changed || previous!=next) refreshedCount++;
     } @finally {
         state.updating=NO;
     }
 }
 
-void NMInterfaceVisualAdapterRestore(UIView *view) {
+static void NMRestoreVisualForReason(UIView *view, NSString *reason) {
     if (!view || !NSThread.isMainThread) return;
+    if ([pendingCornerAttachments containsObject:view]) {
+        [pendingCornerAttachments removeObject:view];
+        cornerAttachCancelled++;
+    }
     NMInterfaceVisualState *state=objc_getAssociatedObject(view,NMVisualStateKey);
     if (state.updating) return;
     NMVisualPlace(trackedViews,standbyViews,view,NMVisualForget,NMStandbyLimit);
     if (!state) return;
-    NMUpdateEffects(view,state,NMVisualNone);
+    NMUpdateEffects(view,state,NMVisualNone,reason);
     objc_setAssociatedObject(view,NMVisualStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+void NMInterfaceVisualAdapterRestore(UIView *view) {
+    NMRestoreVisualForReason(view,@"explicit");
 }
 
 // UIKit often lays out a bar several times synchronously. Remember a
@@ -724,8 +748,7 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     if (state) state.checkedEpoch=0;
     BOOL attached=view.window!=nil;
     if (!attached) {
-        if (state) NMInterfaceVisualAdapterRestore(view);
-        else [standbyViews removeObject:view];
+        NMRestoreVisualForReason(view,@"detached");
         return;
     }
     NSDictionary *roles=NMApprovedRoles();
@@ -746,8 +769,7 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     // A plugin-owned sheet can contain exactly the same UIKit classes as
     // approved surfaces. Never place them in standby or style them here.
     if (NMInterfaceHierarchyIsSettingsView(view)) {
-        if (state) NMInterfaceVisualAdapterRestore(view);
-        else [standbyViews removeObject:view];
+        NMRestoreVisualForReason(view,@"plugin-settings");
         return;
     }
     if (preview.running) NMExpirePreviewIfNeeded();
@@ -767,7 +789,7 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
                                                                saved,temporary,targeted,size.width,size.height);
     NSUInteger trial=targeted ? preview.generation : 0;
     if (decision.disposition!=NMVisualTrack) {
-        if (state) NMInterfaceVisualAdapterRestore(view);
+        if (state) NMRestoreVisualForReason(view,decision.disposition==NMVisualStandby ? @"disabled" : @"approval-or-role");
         if (decision.disposition==NMVisualStandby) {
             if (!standbyViews) standbyViews=NMVisualWeakIndex();
             if (!NMVisualPlace(trackedViews,standbyViews,view,NMVisualStandby,NMStandbyLimit))
@@ -809,7 +831,10 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
     if (state.active==ownership.applicable && sameGeometry && NMMaterialGeometryMatches(view,state)) {
         stablePasses++;
     } else {
-        NMUpdateEffects(view,state,ownership.applicable);
+        NSString *reason=state.paused & state.active ? @"ownership-lost" :
+            (state.hostContainer && !state.hostFits) ? @"host-geometry" :
+            preview.running ? @"preview" : !requested ? @"disabled" : @"geometry-or-policy";
+        NMUpdateEffects(view,state,ownership.applicable,reason);
     }
     state.previewGeneration=trial;
     // An insertion can synchronously end the preview. Only attribute
@@ -823,6 +848,40 @@ static void NMReconcileVisualState(UIView *view, NMInterfaceVisualState *state) 
         NMRememberLayoutCheck(state,epoch,checkedClass,bounds);
 }
 
+// The second #350 report showed many short-lived corner mounts. Delay
+// only first-time, manually approved, corners-only attachments in a
+// bounded weak batch. Never delay restoring a detached/reused view,
+// a bar/player, an active effect, or an explicit timed preview.
+static BOOL NMEnqueueCornerAttachment(UIView *view, NMInterfaceVisualState *state) {
+    if (state || !view.window || preview.running || NMHostRoleForView(view)) return NO;
+    NSString *role=NMApprovedRoles()[NSStringFromClass(view.class)];
+    if (!role || NMRequestedEffects(role)!=NMVisualCorners ||
+        NMInterfaceHierarchyIsSettingsView(view)) return NO;
+    if (!pendingCornerAttachments) pendingCornerAttachments=NMVisualWeakIndex();
+    if ([pendingCornerAttachments containsObject:view]) return YES;
+    if (!NMVisualRemember(pendingCornerAttachments,view,128)) {
+        cornerAttachOverflow++;
+        return NO;
+    }
+    cornerAttachDeferred++;
+    if (!cornerBatchScheduled) {
+        cornerBatchScheduled=YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,40*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
+            cornerBatchScheduled=NO;
+            cornerAttachBatches++;
+            NSArray *batch=pendingCornerAttachments.allObjects;
+            [pendingCornerAttachments removeAllObjects];
+            for (UIView *member in batch) {
+                if (!member.window) { cornerAttachCancelled++; continue; }
+                // Re-read approval, live role, preference, ownership and
+                // preview. Do not use the values at enqueue time.
+                NMReconcileVisualState(member,objc_getAssociatedObject(member,NMVisualStateKey));
+            }
+        });
+    }
+    return YES;
+}
+
 void NMInterfaceVisualAdapterApply(UIView *view) {
     if (!view || !NSThread.isMainThread) return;
     BOOL changed=NMHostTrackContainer(view);
@@ -833,6 +892,7 @@ void NMInterfaceVisualAdapterApply(UIView *view) {
         // Let a newly attached component finish constructing its controls.
         if (view.window && !state) return;
     }
+    if (NMEnqueueCornerAttachment(view,state)) return;
     NMReconcileVisualState(view,state);
 }
 
@@ -1000,6 +1060,9 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
         @"stablePasses":@(stablePasses), @"conflictPauses":@(conflictPauses),
         @"reusedLayouts":@(reusedLayouts), @"policyChecks":@(policyChecks),
         @"applied":@(appliedCount), @"restored":@(restoredCount), @"refreshed":@(refreshedCount),
+        @"restoreReasons":[restoreReasons copy] ?: @{}, @"restoreClasses":[restoreClasses copy] ?: @{},
+        @"cornerAttachDeferred":@(cornerAttachDeferred), @"cornerAttachCancelled":@(cornerAttachCancelled),
+        @"cornerAttachBatches":@(cornerAttachBatches), @"cornerAttachOverflow":@(cornerAttachOverflow),
         @"enabled":@(NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)),
         @"policy":@"verified-or-exact-live-host",
         @"glassEnabled":@(tabGlass || playbarGlass),

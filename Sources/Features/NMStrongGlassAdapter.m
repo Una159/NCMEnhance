@@ -17,6 +17,7 @@ static const NSTimeInterval NMStrongInterval=0.75;
 @property(nonatomic,strong) UIView *view;
 @property(nonatomic,copy) NSString *role;
 @property(nonatomic,assign) NSUInteger rank;
+@property(nonatomic,assign) BOOL retainsStableMaterial;
 @property(nonatomic,assign) CGRect rect;
 @end
 @implementation NMStrongCandidate @end
@@ -67,6 +68,8 @@ static double lastMilliseconds, maxMilliseconds;
 static double lastScanMilliseconds, lastRenderMilliseconds;
 static NSUInteger clippedBranches, rescuedStableCandidates;
 static NSUInteger reusedMounts, deferredTimerPasses;
+static NSUInteger timeBudgetHits, prunedBeforeEnqueue;
+static const CFTimeInterval NMStrongScanBudgetSeconds=0.008;
 static CFTimeInterval lastCompletedPass;
 static NSMutableDictionary<NSString *,NSDictionary *> *lastHostRolePass;
 static NSMutableDictionary<NSString *,NSDictionary *> *lastRoleEvidence;
@@ -689,8 +692,14 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         NSMutableDictionary *roleEvidence=[NSMutableDictionary dictionary];
         NSUInteger clipped=0;
         NSUInteger visited=0;
-        BOOL limited=NO;
+        BOOL limited=NO, timedOut=NO;
+        NSUInteger childChecks=0;
         for (NSUInteger i=0; i<queue.count; i++) {
+            // Soft wall-clock ceiling: never interpret a partial traversal
+            // as proof that an existing stable surface vanished.
+            if (i>=180 && (i%12)==0 && CACurrentMediaTime()-start>=NMStrongScanBudgetSeconds) {
+                limited=YES; timedOut=YES; break;
+            }
             UIView *view=queue[i];
             visited++;
             NSString *name=NMStrongName(view);
@@ -736,7 +745,17 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
             if ([view isKindOfClass:UITableView.class]) children=((UITableView *)view).visibleCells;
             else if ([view isKindOfClass:UICollectionView.class]) children=((UICollectionView *)view).visibleCells;
             for (UIView *child in children.reverseObjectEnumerator) {
-                if (queue.count>=NMStrongNodeBudget) { limited=YES; break; }
+                if (queue.count>=NMStrongNodeBudget || childChecks>=NMStrongNodeBudget*2) {
+                    limited=YES; break;
+                }
+                childChecks++;
+                // Hidden/dead children and our inert overlays cannot yield
+                // visible candidates. Do not let them use the queue budget.
+                if (child.window!=window || child.hidden || child.alpha<0.05 ||
+                    [child isKindOfClass:UIVisualEffectView.class]) {
+                    prunedBeforeEnqueue++;
+                    continue;
+                }
                 [queue addObject:child];
             }
         }
@@ -799,15 +818,18 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         lastScanMilliseconds=(CACurrentMediaTime()-start)*1000;
         CFTimeInterval renderStart=CACurrentMediaTime();
         clippedBranches=clipped;
+        // Compute the existing-material tie breaker once per candidate,
+        // rather than walking native material ownership inside every sort comparison.
+        NSArray *stableRoles=@[@"tab",@"playbar",@"navigation",@"search",@"player",@"lyrics",@"comments",@"menus"];
+        for (NMStrongCandidate *candidate in candidates) {
+            NMStrongMount *mount=[mounts objectForKey:candidate.view];
+            candidate.retainsStableMaterial=[stableRoles containsObject:candidate.role] &&
+                [mount.role isEqual:candidate.role] && NMStrongIntact(candidate.view,mount);
+        }
         [candidates sortUsingComparator:^NSComparisonResult(NMStrongCandidate *a,NMStrongCandidate *b) {
             if (a.rank!=b.rank) return a.rank>b.rank ? NSOrderedAscending : NSOrderedDescending;
-            // Equally ranked, valid stable surfaces keep their existing
-            // material if both remain eligible; no preference for recycled rows/buttons.
-            NSArray *stableRoles=@[@"tab",@"playbar",@"navigation",@"search",@"player",@"lyrics",@"comments",@"menus"];
-            NMStrongMount *am=[mounts objectForKey:a.view], *bm=[mounts objectForKey:b.view];
-            BOOL ar=[stableRoles containsObject:a.role] && [am.role isEqual:a.role] && NMStrongIntact(a.view,am);
-            BOOL br=[stableRoles containsObject:b.role] && [bm.role isEqual:b.role] && NMStrongIntact(b.view,bm);
-            if (ar!=br) return ar ? NSOrderedAscending : NSOrderedDescending;
+            if (a.retainsStableMaterial!=b.retainsStableMaterial)
+                return a.retainsStableMaterial ? NSOrderedAscending : NSOrderedDescending;
             CGFloat aa=a.rect.size.width*a.rect.size.height, bb=b.rect.size.width*b.rect.size.height;
             return aa>bb ? NSOrderedAscending : aa<bb ? NSOrderedDescending : NSOrderedSame;
         }];
@@ -858,6 +880,7 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         for (NMStrongCandidate *candidate in selected) NMStrongMountCandidate(candidate);
         passes++;
         if (limited) budgetHits++;
+        if (timedOut) timeBudgetHits++;
         lastRenderMilliseconds=(CACurrentMediaTime()-renderStart)*1000;
         lastCompletedPass=CACurrentMediaTime();
         lastMilliseconds=(lastCompletedPass-start)*1000;
@@ -871,7 +894,7 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         }
         BOOL plugin=pluginRoot;
         lastPass=@{@"matched":[matched copy],@"mounted":[live copy],@"native":[native copy],
-            @"nodes":@(visited),@"limited":@(limited),@"buttons":[buttonEvidence copy],
+            @"nodes":@(visited),@"limited":@(limited),@"timeLimited":@(timedOut),@"buttons":[buttonEvidence copy],
             @"scene":plugin ? @"plugin-settings" : @"host",
             @"uptime":@(NSProcessInfo.processInfo.systemUptime)};
         // Opening a diagnostic sheet changes the visible root. Keep the last
@@ -971,6 +994,7 @@ NSDictionary *NMStrongGlassSnapshot(void) {
         @"lastScanMilliseconds":@(lastScanMilliseconds),@"lastRenderMilliseconds":@(lastRenderMilliseconds),
         @"clippedBranches":@(clippedBranches),@"rescuedStableCandidates":@(rescuedStableCandidates),
         @"reusedMounts":@(reusedMounts),@"deferredTimerPasses":@(deferredTimerPasses),
+        @"timeBudgetHits":@(timeBudgetHits),@"prunedBeforeEnqueue":@(prunedBeforeEnqueue),
         @"lastHostRolePass":[lastHostRolePass copy] ?: @{},@"lastRoleEvidence":[lastRoleEvidence copy] ?: @{},
         @"renderer":@"per-surface-selection",@"lastHostPass":lastHostPass ?: @{},
         @"timerActive":@(reconcileTimer!=nil)};

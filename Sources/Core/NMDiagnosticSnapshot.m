@@ -300,6 +300,11 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@ pending=%@ standbyLimitHits=%@\n",
             visual[@"applied"],visual[@"restored"],visual[@"refreshed"],
             visual[@"refreshPending"],visual[@"standbyLimitHits"]];
+        [text appendFormat:@"- visual restoreReasons=%@ restoreClasses=%@\n",
+            visual[@"restoreReasons"] ?: @{},visual[@"restoreClasses"] ?: @{}];
+        [text appendFormat:@"- visual cornerAttachDeferred=%@ cancelled=%@ batches=%@ overflow=%@\n",
+            visual[@"cornerAttachDeferred"] ?: @0,visual[@"cornerAttachCancelled"] ?: @0,
+            visual[@"cornerAttachBatches"] ?: @0,visual[@"cornerAttachOverflow"] ?: @0];
         [text appendFormat:@"- visual stablePasses=%@ conflictPauses=%@\n",
             visual[@"stablePasses"] ?: @0,visual[@"conflictPauses"] ?: @0];
         [text appendFormat:@"- visual policyChecks=%@ reusedLayouts=%@\n",
@@ -337,8 +342,9 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
                     lastHost[@"buttons"][@"otherControl"] ?: @0,lastHost[@"buttons"][@"otherAccessible"] ?: @0,
                     lastHost[@"buttons"][@"eligible"] ?: @0,lastHost[@"buttons"][@"notApplied"] ?: @0,
                     lastHost[@"mounted"][@"buttons"] ?: @0];
-            [text appendFormat:@"- strongGlass rescuedStableCandidates=%@ reusedMounts=%@ deferredTimerPasses=%@\n",
-                strong[@"rescuedStableCandidates"] ?: @0,strong[@"reusedMounts"] ?: @0,strong[@"deferredTimerPasses"] ?: @0];
+            [text appendFormat:@"- strongGlass rescuedStableCandidates=%@ reusedMounts=%@ deferredTimerPasses=%@ timeBudgetHits=%@ pruned=%@\n",
+                strong[@"rescuedStableCandidates"] ?: @0,strong[@"reusedMounts"] ?: @0,strong[@"deferredTimerPasses"] ?: @0,
+                strong[@"timeBudgetHits"] ?: @0,strong[@"prunedBeforeEnqueue"] ?: @0];
             NSDictionary *hostRolePass=strong[@"lastHostRolePass"];
             for (NSString *role in [[hostRolePass allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
                 NSDictionary *entry=hostRolePass[role];
@@ -416,6 +422,9 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
                 sampled ? (strongHost[@"mounted"][role] ?: @0) : @"未采样",
                 sampled ? (strongHost[@"native"][role] ?: @0) : @"未采样",
                 strong[@"applied"][role] ?: @0,strong[@"restored"][role] ?: @0];
+            NSDictionary *positive=strong[@"lastHostRolePass"][role];
+            if (positive.count) [text appendFormat:@"  最近该角色正向采样：uptime=%@ 识别=%@ 挂载=%@ 原生=%@ 扫描受限=%@（历史，不代表当前屏幕）\n",
+                positive[@"uptime"],positive[@"matched"],positive[@"mounted"],positive[@"native"],positive[@"limited"]];
             continue;
         }
         [text appendFormat:@"- %@：保存开关%@，手动确认 %@ 类，自动识别 %@ 个，连接 %@，尺寸受限 %@，挂载 %@，冲突暂停 %@，累计应用 %@ 次\n",
