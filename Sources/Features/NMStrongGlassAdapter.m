@@ -550,10 +550,14 @@ static CGRect NMStrongFrame(UIView *view, NSString *role, CGFloat *radius, NMBar
         return geometry.frame;
     }
     if ([role isEqual:@"playbar"]) *mode=style.playbarMode;
-    else if ([role isEqual:@"navigation"] || [role isEqual:@"settings"]) *mode=NMBarMaterialClear;
+    else if ([role isEqual:@"navigation"] || [role isEqual:@"settings"] || [role isEqual:@"player"]) *mode=NMBarMaterialClear;
     *radius=MIN(26,MAX(10,MIN(frame.size.width,frame.size.height)*.5));
     if ([role isEqual:@"buttons"]) {
         *radius=MIN(frame.size.width,frame.size.height)*.5;
+    } else if ([role isEqual:@"player"]) {
+        // Quiet, compact playback material rather than a bordered group capsule.
+        *radius=MIN(16,MIN(frame.size.width,frame.size.height)*.5);
+        if (frame.size.width>24 && frame.size.height>24) frame=CGRectInset(frame,3,2);
     }
     if ([role isEqual:@"lists"] || [role isEqual:@"cards"]) {
         *radius=14;
@@ -587,6 +591,13 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate, UIWindow *windo
     CGFloat radius=0;
     NMBarMaterialMode mode;
     CGRect frame=NMStrongFrame(view,candidate.role,&radius,&mode);
+    BOOL player=[candidate.role isEqual:@"player"];
+    // Do not add material over broad playback backgrounds or control groups.
+    // Leave unsupported or unverified surfaces native rather than expanding scope.
+    if (player && (CGRectGetWidth(view.bounds)>180 || CGRectGetHeight(view.bounds)>96)) {
+        NMStrongRestore(view,state,@"player-broad-surface");
+        return;
+    }
     BOOL reduce=UIAccessibilityIsReduceTransparencyEnabled();
     NMHomeBarStyle savedStyle=NMHomeBarSavedStyle();
     NMBarRenderer renderer=[candidate.role isEqual:@"tab"] ? savedStyle.renderer :
@@ -616,14 +627,14 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate, UIWindow *windo
         state.material.layer.cornerRadius=radius;
         // A local rim gives the blur a distinguishable rounded glass edge
         // without replacing any host tint, icon, label or selection lens.
-        state.material.layer.borderWidth=1.0/MAX(1,view.window.screen.scale);
+        state.material.layer.borderWidth=player ? 0 : 1.0/MAX(1,view.window.screen.scale);
         BOOL button=[candidate.role isEqual:@"buttons"];
-        if (!button && view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
+        if (!player && !button && view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
             state.originalFill=view.backgroundColor;
             view.backgroundColor=UIColor.clearColor;
         }
         // Do not clear button backgrounds or alter native highlight fills.
-        NSUInteger index=button ? 0 : NMStrongBackdropIndex(view,state);
+        NSUInteger index=(button || player) ? 0 : NMStrongBackdropIndex(view,state);
         [mounts setObject:state forKey:view];
         [view insertSubview:state.material atIndex:index];
         if (!NMStrongIntact(view,state)) {

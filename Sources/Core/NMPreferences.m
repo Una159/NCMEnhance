@@ -42,20 +42,35 @@ static NSSet<NSString *> *NMOptInPreferenceKeys(void) {
     return keys;
 }
 
+// Focused development profile: suppress retired/non-target visuals while
+// preserving their stored values for rollback. Explicit current tab choices
+// remain independent. Legacy aggregate toggles cannot re-enable a new switch.
+static BOOL NMPreferencePausedForTabFocus(NSString *key) {
+    static NSSet<NSString *> *paused;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        paused=[NSSet setWithArray:@[
+            NMPreferenceAdaptiveSettingsAppearance,
+            NMPreferenceInterfaceVerifiedVisualAdapter,
+            NMPreferenceInterfacePlaybarGlass,
+            NMPreferenceInterfacePlaybarShadow,
+            NMPreferenceInterfaceGlassSurface,
+            NMPreferenceInterfaceFloatingShadow,
+            NMPreferenceInterfacePlayerSoftening,
+            NMPreferencePlaybackSurfaceDiagnostics
+        ]];
+    });
+    return [paused containsObject:key] ||
+        ([key hasPrefix:@"NCMEnhance.StrongGlass."] &&
+         ![key isEqualToString:@"NCMEnhance.StrongGlass.strategy"] &&
+         ![key isEqualToString:@"NCMEnhance.StrongGlass.player"]);
+}
+
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
     if (!key.length) return defaultValue;
+    if (NMPreferencePausedForTabFocus(key)) return NO;
     NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
     id value=[defaults objectForKey:key];
-    // Read-through only; never mutate defaults during layout. After a user
-    // explicitly sets either new switch it no longer inherits its old value.
-    if (!value) {
-        if ([key isEqualToString:NMPreferenceInterfaceTabGlass] ||
-            [key isEqualToString:NMPreferenceInterfacePlaybarGlass])
-            value=[defaults objectForKey:NMPreferenceInterfaceGlassSurface];
-        else if ([key isEqualToString:NMPreferenceInterfaceTabShadow] ||
-                 [key isEqualToString:NMPreferenceInterfacePlaybarShadow])
-            value=[defaults objectForKey:NMPreferenceInterfaceFloatingShadow];
-    }
     // Preferences can survive upgrades or contain values written by older
     // versions. Never send boolValue to an arbitrary stored object.
     if ([value isKindOfClass:NSNumber.class]) {

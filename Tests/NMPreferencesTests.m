@@ -144,7 +144,7 @@ int main(void) {
             [defaults setObject:@2 forKey:key];
             Check(!NMPreferenceBool(key,YES),@"malformed strong scope remains off");
             NMSetPreferenceBool(key,YES);
-            Check(NMPreferenceBool(key,NO),@"strong scope accepts explicit opt-in");
+            Check(NMPreferenceBool(key,NO)==([entry[0] isEqual:@"strategy"] || [entry[0] isEqual:@"player"]),@"only focused visual scopes accept explicit opt-in");
             if (old) [defaults setObject:old forKey:key]; else [defaults removeObjectForKey:key];
         }
         for (NSString *suffix in @[@"master",@"banner",@"feed",@"search",@"comment",@"podcast",@"share",@"live",@"incentive",@"push_guide",@"promotion"]) {
@@ -176,18 +176,18 @@ int main(void) {
         @try {
             for (NSString *key in split) Check(!NMPreferenceBool(key,YES),@"fresh install defaults off");
             [defaults setBool:YES forKey:NMPreferenceInterfaceGlassSurface];
-            Check(NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO) &&
-                  NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO),@"preserve paired opt-in");
+            Check(!NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO) &&
+                  !NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO),@"legacy values do not enable focused switches");
             Check(![defaults objectForKey:NMPreferenceInterfaceTabGlass],@"read does not write during layout");
             Check(!NMPreferenceBool(NMPreferenceInterfaceTabShadow,YES) &&
                   !NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,YES),@"glass never enables shadow");
             NMSetPreferenceBool(NMPreferenceInterfaceTabGlass,NO);
             Check(!NMPreferenceBool(NMPreferenceInterfaceTabGlass,YES) &&
-                  NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO),@"explicit tab opt-out wins");
+                  !NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO),@"explicit tab opt-out wins");
             [defaults setObject:@"yes" forKey:NMPreferenceInterfaceFloatingShadow];
             NMSetPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO);
-            Check(NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO) &&
-                  !NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,YES),@"playbar opt-out is independent");
+            Check(!NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO) &&
+                  !NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,YES),@"legacy shadow does not enable the focused tab");
             [defaults setObject:@2 forKey:NMPreferenceInterfaceFloatingShadow];
             Check(!NMPreferenceBool(NMPreferenceInterfaceTabShadow,YES),@"malformed legacy value stays off");
             [defaults setObject:@[] forKey:NMPreferenceInterfacePlaybarGlass];
@@ -206,7 +206,7 @@ int main(void) {
                 [defaults setObject:@{@"unexpected":@YES} forKey:key];
                 Check(!NMPreferenceBool(key,YES),@"malformed saved feature stays disabled");
                 NMSetPreferenceBool(key,YES);
-                Check(NMPreferenceBool(key,NO),@"explicit enabled feature preserved");
+                Check(NMPreferenceBool(key,NO)==!([@[NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,NMPreferencePlaybackSurfaceDiagnostics] containsObject:key]),@"focused opt-in preserved; paused feature stays off");
                 NMSetPreferenceBool(key,NO);
                 Check(!NMPreferenceBool(key,YES),@"explicit disabled feature preserved");
             } @finally {
@@ -227,9 +227,10 @@ int main(void) {
                 for (NSNumber *phase in @[@YES,@NO]) {
                     NMSetPreferenceBool(target,phase.boolValue);
                     for (NSString *peer in keys) {
-                        BOOL expected=phase.boolValue && [peer isEqualToString:target];
+                        BOOL stored=phase.boolValue && [peer isEqualToString:target];
+                        BOOL expected=stored && !([@[NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,NMPreferencePlaybackSurfaceDiagnostics] containsObject:peer]);
                         if (NMPreferenceBool(peer,!expected)!=expected ||
-                            ![[defaults objectForKey:peer] isEqual:@(expected)]) {
+                            ![[defaults objectForKey:peer] isEqual:@(stored)]) {
                             failure=[NSString stringWithFormat:@"%@=%@ affected %@; expected %d",
                                      target,phase,peer,(int)expected];
                             break;

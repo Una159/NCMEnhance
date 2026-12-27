@@ -182,25 +182,27 @@ static NSString *NMCategorySectionIdentifier(NMFeatureCategory category) {
     return @"other";
 }
 
-// Keep the primary workflow deliberately small. Availability alone does
-// not establish device verification, so new/experimental features never
-// become a main-page destination simply because their class is available.
-// This is presentation-only: feature IDs, defaults and saved state survive.
+// Focused developer panel: only the existing advertising settings, tab
+// visual settings and useful diagnostics are exposed. Retired feature
+// identifiers remain registered for configuration compatibility.
 static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
     if (item.kind==NMSettingsItemKindFeature) {
         NSString *key=item.feature.identifier;
-        if ([@[@"experience.launch_ad",@"experience.internal_ads",@"experience.popup_suppression"] containsObject:key])
+        if ([@[@"experience.launch_ad",@"experience.internal_ads",@"experience.popup_suppression"] containsObject:key] ||
+            [key hasPrefix:@"experience.ad_surface."])
             return NMSettingsHomeActionExperience;
-        if ([key isEqual:NMTabGlassID]) return NMSettingsHomeActionInterface;
-        return NMSettingsHomeActionDiagnostics;
+        if ([key isEqual:NMTabGlassID] || [key isEqual:NMTabShadowID])
+            return NMSettingsHomeActionInterface;
+        if ([key isEqual:@"interface.strong.player"]) return NMSettingsHomeActionPlayback;
+        if ([@[@"interface.runtime_observer",@"interface.navigation_diagnostics",@"interface.strong.strategy"] containsObject:key])
+            return NMSettingsHomeActionDiagnostics;
+        return NMSettingsHomeActionPersonalization; // hidden, not a home or search destination
     }
     switch (item.kind) {
         case NMSettingsItemKindHomeBarStyle:
         case NMSettingsItemKindVisualPreview: return NMSettingsHomeActionInterface;
-        case NMSettingsItemKindExportConfiguration:
-        case NMSettingsItemKindImportConfiguration:
-        case NMSettingsItemKindResetConfiguration:
-        case NMSettingsItemKindUndoConfiguration: return NMSettingsHomeActionConfiguration;
+        case NMSettingsItemKindExperienceStatistics: return NMSettingsHomeActionExperience;
+        case NMSettingsItemKindPanelTheme: return NMSettingsHomeActionPersonalization;
         case NMSettingsItemKindAbout: return NMSettingsHomeActionAbout;
         default: return NMSettingsHomeActionDiagnostics;
     }
@@ -213,15 +215,23 @@ static NSArray<NMSettingsSection *> *NMProProject(NSArray<NMSettingsSection *> *
         NSMutableArray *rows=[NSMutableArray array];
         for (NMSettingsItem *item in section.items) {
             NMSettingsHomeAction owner=NMProPanelForItem(item);
-            if (owner==NMSettingsHomeActionAbout) continue;
+            if (owner==NMSettingsHomeActionAbout || owner==NMSettingsHomeActionPersonalization) continue;
             if (action==NMSettingsHomeActionAll || owner==action ||
                 (action==NMSettingsHomeActionInterface && item.kind==NMSettingsItemKindInterfaceVerification))
                 [rows addObject:item];
         }
         if (!rows.count) continue;
         NSString *title=section.title;
+        if ([section.identifier isEqual:@"experience"]) title=@"去广告";
+        if (action==NMSettingsHomeActionPlayback) title=@"播放页控制区";
         if (action==NMSettingsHomeActionDiagnostics && [section.identifier isEqual:@"interface"])
             title=@"组件验证与观察";
+        if ([section.identifier isEqual:@"interface.appearance"] &&
+            [rows count]==1 && ((NMSettingsItem *)rows.firstObject).kind==NMSettingsItemKindHomeBarStyle) {
+            rows=[NSMutableArray arrayWithObject:[NMSettingsItem actionItem:NMSettingsItemKindHomeBarStyle
+                title:@"底栏外观参数" detail:@"材质、边距、弧度与渲染选择"]];
+            title=@"底栏参数";
+        }
         NMSettingsSection *group=[[NMSettingsSection alloc] initWithIdentifier:section.identifier
             title:title footer:section.footer items:rows];
         // Debug/verification and reports are easy to find at the top of

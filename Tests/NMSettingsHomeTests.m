@@ -41,11 +41,11 @@ static void CheckPageMetrics(void) {
 int main(void) {
     @autoreleasepool {
         NSArray *sections=NMSettingsHomeSections();
-        Check([NMSettingsHomeSectionTitles() isEqual:@[@"净化",@"外观",@"工具",@""]],@"quiet native section headings");
-        Check(sections.count==4 && [sections[0] count]==1 && [sections[1] count]==1 &&
-              [sections[2] count]==2 && [sections[3] count]==1,@"five concise destinations");
+        Check([NMSettingsHomeSectionTitles() isEqual:@[@"净化",@"界面",@"工具",@""]],@"quiet native section headings");
+        Check(sections.count==4 && [sections[0] count]==1 && [sections[1] count]==2 &&
+              [sections[2] count]==1 && [sections[3] count]==1,@"five concise focused destinations");
         NSArray *actions=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionInterface),
-            @(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration),@(NMSettingsHomeActionAbout)];
+            @(NMSettingsHomeActionPlayback),@(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionAbout)];
         NSUInteger position=0;
         for (NSUInteger section=0;section<sections.count;section++)
             for (NSUInteger row=0;row<[sections[section] count];row++) {

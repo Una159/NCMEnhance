@@ -22,7 +22,7 @@
     self=[super initWithFrame:frame];
     if (!self) return nil;
     self.isAccessibilityElement=YES;
-    self.accessibilityLabel=@"首页底栏和迷你播放条示例";
+    self.accessibilityLabel=@"首页底栏示例";
     self.accessibilityIdentifier=@"NCMEnhance.style.sample";
     self.userInteractionEnabled=NO;
     self.clipsToBounds=YES;
@@ -102,8 +102,6 @@
 - (void)setStyle:(NMHomeBarStyle)style {
     if (!self.material.effect || _style.mode!=style.mode || _style.renderer!=style.renderer)
         self.material.effect=NMCreateBarMaterial(style.mode,style.renderer,NULL);
-    if (!self.playbar.effect || _style.playbarMode!=style.playbarMode || _style.playbarRenderer!=style.playbarRenderer)
-        self.playbar.effect=NMCreateBarMaterial(style.playbarMode,style.playbarRenderer,NULL);
     _style=style;
     self.accessibilityValue=[NSString stringWithFormat:@"左右 %ld 点，上下 %ld 点，弧度 %ld%%",
         (long)style.sideInset,(long)style.verticalInset,(long)style.roundness];
@@ -134,7 +132,8 @@
     self.icons.frame=bar;
     self.playbar.frame=CGRectMake(16,height-138,MAX(0,width-32),48);
     self.playback.frame=CGRectInset(self.playbar.frame,16,0);
-    self.playback.hidden=width<160;
+    self.playback.hidden=YES;
+    self.playbar.hidden=YES;
 }
 @end
 
@@ -212,7 +211,7 @@
 @implementation NMHomeBarStyleViewController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title=@"底栏与播放条";
+    self.title=@"底栏外观参数";
     NMInterfaceHierarchyMarkSettingsRoot(self.view);
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"保存"
         style:UIBarButtonItemStyleDone target:self action:@selector(saveStyle)];
@@ -230,8 +229,9 @@
     self.previewCell.isAccessibilityElement=NO;
     self.previewCell.backgroundColor=UIColor.clearColor;
     UIView *content=self.previewCell.contentView;
-    self.surface=[[UISegmentedControl alloc] initWithItems:@[@"首页底栏",@"迷你播放条"]];
+    self.surface=[[UISegmentedControl alloc] initWithItems:@[@"首页底栏"]];
     self.surface.selectedSegmentIndex=0;
+    self.surface.hidden=YES;
     self.surface.accessibilityIdentifier=@"NCMEnhance.style.surface";
     self.surface.accessibilityLabel=@"调整对象";
     [self.surface addTarget:self action:@selector(surfaceChanged:) forControlEvents:UIControlEventValueChanged];
@@ -280,7 +280,6 @@
 }
 - (void)transparencyChanged:(NSNotification *)note {
     self.sample.material.effect=NMCreateBarMaterial(self.draft.mode,self.draft.renderer,NULL);
-    self.sample.playbar.effect=NMCreateBarMaterial(self.draft.playbarMode,self.draft.playbarRenderer,NULL);
     [self updateMaterialTitle];
 }
 - (BOOL)editingPlaybar {
@@ -412,9 +411,9 @@
     return [NSString stringWithFormat:@"%@示例 · %@",mini ? @"播放条" : @"底栏",name];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==0) return @"先选调整对象，再选材质。哪一处变成纯色，就为它选「兼容」。";
-    if (section==1 && !self.editingPlaybar) return @"边距和弧度只调整首页底栏。播放条沿用原有尺寸。";
-    if (section==2) return @"保存会同时保留两处修改，不会打开功能。直接返回会放弃草稿。";
+    if (section==0) return @"调整首页底栏材质与渲染方式。";
+    if (section==1 && !self.editingPlaybar) return @"边距和弧度只调整首页底栏。";
+    if (section==2) return @"保存只应用底栏参数，不会打开功能。直接返回会放弃草稿。";
     return nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {

@@ -265,46 +265,35 @@ static void CheckProProjection(void) {
         [[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.launch_ad" title:@"开屏广告"
             featureDescription:@"说明" preferenceKey:@"launch" defaultEnabled:NO
             category:NMFeatureCategoryExperience availability:NMFeatureAvailabilityReady requiredClasses:@[]],
-        Fixture(NMTabGlassID,@"底栏玻璃"),Fixture(NMPlaybarGlassID,@"播放条玻璃"),
-        Fixture(@"interface.strong.strategy",@"全量强兼"),Fixture(@"interface.future",@"未验收新功能")]];
-    NSArray *categories=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionInterface),
-        @(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration)];
-    NSMutableSet *allFeatures=[NSMutableSet set], *allActions=[NSMutableSet set];
-    for (NSNumber *category in categories) {
-        NMSettingsDataSource *source=[[NMSettingsDataSource alloc] initWithPanelAction:category.integerValue];
-        for (NMSettingsItem *item in VisibleItems(source)) {
-            Check(item.kind!=NMSettingsItemKindAbout,@"about leaked into a category");
-            if (item.feature) {
-                Check(![allFeatures containsObject:item.feature.identifier],@"feature repeated across categories");
-                [allFeatures addObject:item.feature.identifier];
-            } else {
-                Check(item.kind==NMSettingsItemKindInterfaceVerification ||
-                      ![allActions containsObject:@(item.kind)],@"action repeated across categories");
-                [allActions addObject:@(item.kind)];
-            }
-        }
-    }
-    NMSettingsDataSource *global=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionAll];
-    Check(!CountAction(global,NMSettingsItemKindAbout),@"about leaked into search");
-    Check(CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"global verification unique");
-    Check(allFeatures.count==NMAllFeatures().count,@"all original feature IDs remain reachable");
+        [[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.ad_surface.banner" title:@"横幅广告"
+            featureDescription:@"说明" preferenceKey:@"banner" defaultEnabled:NO
+            category:NMFeatureCategoryExperience availability:NMFeatureAvailabilityObserved requiredClasses:@[]],
+        Fixture(NMTabGlassID,@"底栏玻璃"),Fixture(NMTabShadowID,@"底栏悬浮阴影"),Fixture(NMPlaybarGlassID,@"播放条玻璃"),
+        Fixture(@"interface.runtime_observer",@"组件观察"),Fixture(@"interface.strong.strategy",@"全量强兼"),
+        Fixture(@"interface.strong.player",@"播放页控制区"),
+        Fixture(@"interface.future",@"未验收新功能")]];
     NMSettingsDataSource *ads=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionExperience];
     NMSettingsDataSource *bar=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionInterface];
     NMSettingsDataSource *advanced=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionDiagnostics];
-    Check(CountAction(ads,NMSettingsItemKindFeature)==1 && [VisibleItems(ads).firstObject.feature.identifier isEqual:@"experience.launch_ad"],
-        @"Primary ad panel contains an unapproved feature");
-    Check(CountAction(bar,NMSettingsItemKindFeature)==1 && CountAction(bar,NMSettingsItemKindHomeBarStyle)==1,
-        @"Main glass panel must contain only the focus switch and visual tools");
+    NMSettingsDataSource *playback=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionPlayback];
+    NMSettingsDataSource *global=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionAll];
+    Check(CountAction(ads,NMSettingsItemKindFeature)==2 && CountAction(ads,NMSettingsItemKindExperienceStatistics)==1,
+        @"Existing ad settings remain together in the single first-level destination");
+    Check(CountAction(bar,NMSettingsItemKindFeature)==2 && CountAction(bar,NMSettingsItemKindHomeBarStyle)==1,
+        @"Focus only on tab controls and the existing parameter editor");
     for (NMSettingsItem *item in VisibleItems(bar)) if (item.feature)
-        Check([item.feature.identifier isEqual:NMTabGlassID],@"Other visual switches leaked into the focused panel");
-    Check(CountAction(advanced,NMSettingsItemKindFeature)==NMAllFeatures().count-2 &&
-          CountAction(advanced,NMSettingsItemKindPanelTheme)==0 &&
-          CountAction(advanced,NMSettingsItemKindExportReport)==1,
-          @"Advanced panel lost experimental features or diagnostic routes");
-    Check(CountAction(global,NMSettingsItemKindFeature)==NMAllFeatures().count,@"Search dropped hidden features");
-    Check(CountAction(global,NMSettingsItemKindPanelTheme)==0,@"Removed panel cosmetics must not appear in search");
-    NMSettingsDataSource *config=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionConfiguration];
-    Check(VisibleItems(config).count==4 && CountAction(config,NMSettingsItemKindUndoConfiguration)==1,@"configuration actions preserved");
+        Check([@[NMTabGlassID,NMTabShadowID] containsObject:item.feature.identifier],@"Only tab switches belong here");
+    Check(CountAction(advanced,NMSettingsItemKindFeature)==2 &&
+          CountAction(advanced,NMSettingsItemKindExportReport)==1 &&
+          CountAction(advanced,NMSettingsItemKindResetConfiguration)==1,@"Diagnostic and reset actions remain reachable");
+    Check(CountAction(playback,NMSettingsItemKindFeature)==1 &&
+          [VisibleItems(playback).firstObject.feature.identifier isEqual:@"interface.strong.player"],
+          @"full playback has its own focused, existing visual preference");
+    Check(CountAction(global,NMSettingsItemKindFeature)==7 &&
+          CountAction(global,NMSettingsItemKindInterfaceVerification)==1 &&
+          CountAction(global,NMSettingsItemKindPanelTheme)==0,@"Search excludes retired settings and duplicates");
+    [global applySearchQuery:@"未验收新功能"];
+    Check(!global.sections.count,@"retired settings cannot be re-enabled through search");
     testRegistry=nil;
 }
 

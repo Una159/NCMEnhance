@@ -26,7 +26,8 @@
     self.tableView.estimatedRowHeight=68;
     NSMutableArray *effects=[NSMutableArray array];
     for (NMFeatureDescriptor *feature in NMFeaturesInCategory(NMFeatureCategoryInterface)) {
-        if (NMVisualFeatureBits()[feature.identifier]) [effects addObject:feature];
+        if (([feature.identifier isEqual:NMTabGlassID] || [feature.identifier isEqual:NMTabShadowID]) &&
+            NMVisualFeatureBits()[feature.identifier]) [effects addObject:feature];
     }
     self.features=effects;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(previewChanged:)

@@ -19,10 +19,10 @@ typedef NS_ENUM(NSInteger,NMSettingsHomeAction) {
 
 static inline NSString *NMSettingsPanelTitle(NMSettingsHomeAction action) {
     switch (action) {
-        case NMSettingsHomeActionExperience: return @"广告净化";
+        case NMSettingsHomeActionExperience: return @"去广告";
         case NMSettingsHomeActionCleanup: return @"界面净化";
-        case NMSettingsHomeActionInterface: return @"液态玻璃";
-        case NMSettingsHomeActionPlayback: return @"播放增强";
+        case NMSettingsHomeActionInterface: return @"底栏悬浮液态玻璃";
+        case NMSettingsHomeActionPlayback: return @"播放页液态玻璃";
         case NMSettingsHomeActionPersonalization: return @"插件面板";
         case NMSettingsHomeActionDiagnostics: return @"高级设置";
         case NMSettingsHomeActionLaboratory: return @"实验室";
