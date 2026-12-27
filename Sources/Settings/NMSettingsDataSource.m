@@ -208,6 +208,17 @@ static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
     }
 }
 
+NSArray<NMFeatureDescriptor *> *NMSettingsFocusedFeatures(void) {
+    NSMutableArray<NMFeatureDescriptor *> *features=[NSMutableArray array];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+        NMSettingsHomeAction panel=NMProPanelForItem([NMSettingsItem featureItem:feature]);
+        if (panel==NMSettingsHomeActionExperience || panel==NMSettingsHomeActionInterface ||
+            panel==NMSettingsHomeActionPlayback || panel==NMSettingsHomeActionDiagnostics)
+            [features addObject:feature];
+    }
+    return [features copy];
+}
+
 static NSArray<NMSettingsSection *> *NMProProject(NSArray<NMSettingsSection *> *sections, NMSettingsHomeAction action) {
     NSMutableArray *result=[NSMutableArray array];
     NSMutableArray *advancedTools=[NSMutableArray array];

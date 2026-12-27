@@ -147,6 +147,7 @@ typedef void (^NMSettingsRoute)(NMEnhanceSettingsController *owner);
 - (BOOL)applySettingsQuery:(NSString *)query filter:(NMSettingsFeatureFilter)filter;
 - (NSString *)committedQuery;
 - (BOOL)canPresentSettingsUI;
+- (void)setupDiagnosticMenu;
 - (void)scheduleRowMeasurement;
 - (void)requestSettingsAction:(NMSettingsItemKind)kind;
 - (void)routeAfterSearch:(NMSettingsRoute)route;
@@ -207,7 +208,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         self.settingsDataSource=[[NMSettingsDataSource alloc] initWithPanelAction:self.panelAction];
         self.title=NMSettingsPanelTitle(self.panelAction);
         if (self.panelAction==NMSettingsHomeActionDiagnostics) {
-            self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"布局测量" style:UIBarButtonItemStylePlain target:self action:@selector(openPanelGrid)];
+            [self setupDiagnosticMenu];
         }
         if (self.panelAction!=NMSettingsHomeActionDiagnostics && self.panelAction!=NMSettingsHomeActionConfiguration) {
             [self updateFeatureFilterMenu];
@@ -223,15 +224,16 @@ static void NMRemoveSharedFile(NSURL *url) {
     self.emptyStateLabel=emptyState;
     self.tableView.backgroundColor=UIColor.systemBackgroundColor;
     self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
-    UISearchController *search=[[UISearchController alloc]initWithSearchResultsController:nil];
-    search.obscuresBackgroundDuringPresentation=NO;
-    search.searchResultsUpdater=self;
-    search.delegate=self;
-    search.searchBar.placeholder=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
-    search.searchBar.accessibilityLabel=self.categoryPage ? @"搜索当前分类" : @"搜索全部功能";
-    self.settingsSearchController=search;
-    // Search belongs to the root only; secondary pages retain native back navigation.
+    // Allocate and attach search only on the root. Secondary pages can
+    // navigate and filter without an unused search presentation.
     if (!self.categoryPage) {
+        UISearchController *search=[[UISearchController alloc] initWithSearchResultsController:nil];
+        search.obscuresBackgroundDuringPresentation=NO;
+        search.searchResultsUpdater=self;
+        search.delegate=self;
+        search.searchBar.placeholder=@"搜索全部功能";
+        search.searchBar.accessibilityLabel=@"搜索全部功能";
+        self.settingsSearchController=search;
         self.navigationItem.searchController=search;
         if (@available(iOS 16.0,*))
             self.navigationItem.preferredSearchBarPlacement=UINavigationItemSearchBarPlacementStacked;
@@ -292,7 +294,9 @@ static void NMRemoveSharedFile(NSURL *url) {
         [choices addObject:[UIMenu menuWithTitle:@"首次测试前的备份" image:nil identifier:nil
                                           options:UIMenuOptionsDisplayInline children:@[restore,discard]]];
     }
-    for (NMFeatureDescriptor *feature in NMAllFeatures()) {
+    // Use the same focused projection as the visible settings and search.
+    // Compatibility-only registry entries must not reappear in this menu.
+    for (NMFeatureDescriptor *feature in NMSettingsFocusedFeatures()) {
         UIAction *choice=[UIAction actionWithTitle:feature.title image:nil identifier:nil
             handler:^(__kindof UIAction *action) {
                 [weakSelf routeAfterSearch:^(NMEnhanceSettingsController *owner) {
@@ -306,21 +310,28 @@ static void NMRemoveSharedFile(NSURL *url) {
     return [choices copy];
 }
 - (void)setupCategoryHome {
-    // Rebuild on demand, including after a relaunch or another settings window.
+    self.navigationItem.rightBarButtonItem=nil;
+}
+
+- (void)setupDiagnosticMenu {
     __weak typeof(self) weakSelf=self;
-    UIDeferredMenuElement *actions=[UIDeferredMenuElement elementWithUncachedProvider:
+    UIAction *layout=[UIAction actionWithTitle:@"布局测量" image:nil identifier:nil
+        handler:^(__unused UIAction *action) {
+            [weakSelf routeAfterSearch:^(NMEnhanceSettingsController *owner) {
+                [owner openPanelGrid];
+            }];
+        }];
+    UIDeferredMenuElement *tests=[UIDeferredMenuElement elementWithUncachedProvider:
         ^(void (^completion)(NSArray<UIMenuElement *> *)) {
             completion([weakSelf singleFeatureActions] ?: @[]);
         }];
-    UIBarButtonItem *testButton=[[UIBarButtonItem alloc] initWithTitle:@"单项测试"
+    UIMenu *single=[UIMenu menuWithTitle:@"单项测试" children:@[tests]];
+    UIBarButtonItem *button=[[UIBarButtonItem alloc] initWithTitle:@"调试"
         style:UIBarButtonItemStylePlain target:nil action:nil];
-    testButton.menu=[UIMenu menuWithTitle:@"单项测试" children:@[actions]];
-    // Keep single-feature testing available in the diagnostics category instead
-    // of placing a toolbar action in the minimal root navigation bar.
-    (void)testButton;
-    self.navigationItem.rightBarButtonItem=nil;
-    // The navigation bar already identifies the plugin. A second fixed
-    // header wasted space and clipped the title at accessibility sizes.
+    button.accessibilityIdentifier=@"NCMEnhance.diagnostics.menu";
+    button.accessibilityLabel=@"调试工具";
+    button.menu=[UIMenu menuWithTitle:@"调试工具" children:@[layout,single]];
+    self.navigationItem.rightBarButtonItem=button;
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -417,7 +428,7 @@ static void NMRemoveSharedFile(NSURL *url) {
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
-    if (!self.isViewLoaded || !self.settingsSearchController || !previousTraitCollection) return;
+    if (!self.isViewLoaded || !previousTraitCollection) return;
     // UIKit semantic colors resolve automatically. A new content size also
     // needs a fresh self-sizing pass, including cells returning from reuse.
     BOOL textChanged=![previousTraitCollection.preferredContentSizeCategory
@@ -713,7 +724,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         self.navigationController.transitionCoordinator ||
         (self.navigationController && self.navigationController.topViewController!=self)) return;
     UISearchController *search=self.settingsSearchController;
-    if (search.active || self.presentedViewController==search) {
+    if (search && (search.active || self.presentedViewController==search)) {
         self.pendingSearchAction=route;
         if (search.active) search.active=NO;
         return;

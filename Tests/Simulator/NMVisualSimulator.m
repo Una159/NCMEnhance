@@ -8,6 +8,7 @@
 #import "../../Sources/Features/NMSettingsEntry.h"
 #import "../../Sources/Core/NMVisualPolicy.h"
 #import "../../Sources/Core/NMStrongGlassPolicy.h"
+#import "../../Sources/Core/NMPreferences.h"
 #import "../../Sources/Features/NMStrongGlassAdapter.h"
 #import "../../Sources/Core/NMVisualReview.h"
 #import "../../Sources/Core/NMVisualPreview.h"
@@ -296,8 +297,8 @@ static void Query(UITableViewController *page, NSString *term) {
 static void CheckSurfaceGroups(UITableViewController *page) {
     UITableView *table=page.tableView;
     Check(table.numberOfSections==3,@"Expected only bottom-bar workflow sections");
-    NSArray *headers=@[@"预览与验证",@"底栏",@"外观"];
-    NSArray *counts=@[@2,@1,@1];
+    NSArray *headers=@[@"预览与验证",@"底栏",@"底栏参数"];
+    NSArray *counts=@[@2,@2,@1];
     for (NSUInteger i=0;i<headers.count;i++) {
         Check([[table.dataSource tableView:table titleForHeaderInSection:i] isEqual:headers[i]],
               @"Focused interface section order changed");
@@ -1018,8 +1019,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               legacy.tableView.separatorStyle==UITableViewCellSeparatorStyleSingleLine,
               @"Legacy theme preferences must not change native list appearance");
         Check(home.tableView.numberOfSections==4 &&
-              [home.tableView numberOfRowsInSection:0]==1 && [home.tableView numberOfRowsInSection:1]==1 &&
-              [home.tableView numberOfRowsInSection:2]==2 && [home.tableView numberOfRowsInSection:3]==1,
+              [home.tableView numberOfRowsInSection:0]==1 && [home.tableView numberOfRowsInSection:1]==2 &&
+              [home.tableView numberOfRowsInSection:2]==1 && [home.tableView numberOfRowsInSection:3]==1,
               @"Primary home must have five concise destinations");
         if (@available(iOS 16.0,*))
             Check(home.navigationItem.preferredSearchBarPlacement==UINavigationItemSearchBarPlacementStacked,
@@ -1030,7 +1031,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Home row should not recreate a white card");
         Capture(app.window,@"home-light.png");
         NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:1];
-        Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:@"液态玻璃"],@"Missing interface category");
+        Check([[home.tableView cellForRowAtIndexPath:path].textLabel.text isEqual:NMSettingsPanelTitle(NMSettingsHomeActionInterface)],@"Missing interface category");
+        Check(!home.navigationItem.rightBarButtonItem,@"Debug tools must stay off the main settings page");
         [home.tableView.delegate tableView:home.tableView didSelectRowAtIndexPath:path];
     }];
     [self add:@"light layout, real switch and saved state" delay:0.65 check:^(NMVisualTestApp *app) {
@@ -1088,8 +1090,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         NMVisualPreviewViewController *controller=(id)app.navigation.topViewController;
         Check([controller isKindOfClass:NMVisualPreviewViewController.class],@"Preview action opened the wrong controller");
         VerifyRows(controller,3);
-        Check(controller.tableView.numberOfSections==2 && [controller.tableView numberOfRowsInSection:1]==6,
-              @"Expected the latest result and six visual choices");
+        Check(controller.tableView.numberOfSections==2 && [controller.tableView numberOfRowsInSection:1]==2,
+              @"Expected the latest result and two focused bottom-bar choices");
         Capture(app.window,@"preview-options.png");
         NSIndexPath *latest=[NSIndexPath indexPathForRow:0 inSection:0];
         [controller.tableView.delegate tableView:controller.tableView didSelectRowAtIndexPath:latest];
@@ -1151,7 +1153,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
     [self add:@"return to six choices and restart after clear" delay:0.25 check:^(NMVisualTestApp *app) {
         NMVisualPreviewViewController *controller=(id)app.navigation.topViewController;
-        Check(controller.tableView.numberOfSections==1 && [controller.tableView numberOfRowsInSection:0]==6,
+        Check(controller.tableView.numberOfSections==1 && [controller.tableView numberOfRowsInSection:0]==2,
               @"Stale last result remained on preview page");
         Check([app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],@"Clear lost approvals");
         Check(NMInterfaceVisualPreviewStart(NMPlaybarGlassID,Generation()),@"Restart after clearing results failed");
@@ -1174,21 +1176,30 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"diagnostic actions remain reachable" delay:0.85 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         VerifyRows(panel,4);
-        Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections>5,
-              @"Advanced must contain grouped diagnostics and experimental features");
-        NSUInteger rows=0, reports=0;
+        Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections>=5,
+              @"Advanced must contain grouped diagnostics and configuration");
+        UIBarButtonItem *debug=panel.navigationItem.rightBarButtonItem;
+        Check(!panel.navigationItem.searchController &&
+              [debug.accessibilityIdentifier isEqual:@"NCMEnhance.diagnostics.menu"] &&
+              debug.menu.children.count==2,@"Advanced must expose one native debug menu");
+        NSUInteger rows=0, reports=0, verification=0;
+        NSIndexPath *verificationPath=nil;
         for (NSInteger i=0;i<panel.tableView.numberOfSections;i++) {
             rows+=[panel.tableView numberOfRowsInSection:i];
             for (NSInteger row=0;row<[panel.tableView numberOfRowsInSection:i];row++) {
                 NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:i];
                 UITableViewCell *cell=[panel tableView:panel.tableView cellForRowAtIndexPath:path];
                 if ([cell.textLabel.text isEqual:@"导出完整诊断"]) reports++;
+                if ([cell.textLabel.text isEqual:@"主界面组件验证"]) {
+                    verification++;
+                    verificationPath=path;
+                }
                 Check(![cell.accessoryView.accessibilityIdentifier isEqual:NMTabGlassID],@"Focus switch duplicated in Advanced");
             }
         }
-        Check(rows>20 && reports==1,@"Advanced lost features or complete diagnostic export");
+        Check(rows>=12 && reports==1 && verification==1,@"Advanced lost essential tools or duplicated routes");
         Capture(app.window,@"diagnostics-light.png");
-        Select(panel,0,0);
+        Select(panel,verificationPath.section,verificationPath.row);
     }];
     [self add:@"confirmation view from diagnostics" delay:0.75 check:^(NMVisualTestApp *app) {
         Check(app.navigation.viewControllers.count==3 &&
@@ -1325,15 +1336,22 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"Plugin needs opaque full-screen navigation and a close control");
         VerifyRows((UITableViewController *)app.navigation.topViewController,3);
         BOOL previousStrategy=NMFeatureIsEnabled(NMFeatureWithIdentifier(NMStrongGlassID(@"strategy")));
-        BOOL previousSettings=NMFeatureIsEnabled(NMFeatureWithIdentifier(NMStrongGlassID(@"settings")));
+        BOOL previousTab=NMFeatureIsEnabled(NMFeatureWithIdentifier(NMTabGlassID));
+        NSString *legacyKey=NMStrongGlassPreferenceKey(@"settings");
+        id previousSettings=[NSUserDefaults.standardUserDefaults objectForKey:legacyKey];
         Set(NMStrongGlassID(@"strategy"),YES);
-        Set(NMStrongGlassID(@"settings"),YES);
+        Set(NMTabGlassID,YES);
+        // This development profile pauses the legacy setting effect even if
+        // older stored values request it. Verify isolation with the active strategy.
+        NMSetPreferenceBool(NMStrongGlassPreferenceKey(@"settings"),YES);
         NMStrongGlassReconcileWindow(app.window);
         NSDictionary *isolation=NMStrongGlassSnapshot();
         Check([isolation[@"lastPass"][@"scene"] isEqual:@"plugin-settings"] &&
               [isolation[@"active"] count]==0,
               @"Legacy host settings glass must never style the plugin");
-        Set(NMStrongGlassID(@"settings"),previousSettings);
+        if (previousSettings) [NSUserDefaults.standardUserDefaults setObject:previousSettings forKey:legacyKey];
+        else [NSUserDefaults.standardUserDefaults removeObjectForKey:legacyKey];
+        Set(NMTabGlassID,previousTab);
         Set(NMStrongGlassID(@"strategy"),previousStrategy);
         NMVisualPreviewViewController *preview=[[NMVisualPreviewViewController alloc]
             initWithStyle:UITableViewStyleInsetGrouped];
@@ -1342,8 +1360,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"select tab glass with no saved approval" delay:0.35 check:^(NMVisualTestApp *app) {
         NMVisualPreviewViewController *preview=(id)app.navigation.topViewController;
         NSInteger effects=preview.tableView.numberOfSections-1;
-        Check([preview.tableView numberOfRowsInSection:effects]==6,@"Expected six preview choices");
-        Select(preview,effects,1);
+        Check([preview.tableView numberOfRowsInSection:effects]==2,@"Expected two focused preview choices");
+        Select(preview,effects,0);
     }];
     [self add:@"scoped verification opens with observation still off" delay:0.85 check:^(NMVisualTestApp *app) {
         NMInterfaceVerificationViewController *page=(id)app.navigation.topViewController;
@@ -1777,7 +1795,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"one remaining class takes direct confirmation route" delay:0.3 check:^(NMVisualTestApp *app) {
         Check(!Material(app.tab) && !Material(app.unapproved) && !Material(app.bar),@"Leak after revocation");
         NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
-        Select(page,page.tableView.numberOfSections-1,1);
+        Select(page,page.tableView.numberOfSections-1,0);
     }];
     [self add:@"single approval alert and stale target handling" delay:0.7 check:^(NMVisualTestApp *app) {
         NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
@@ -1836,7 +1854,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"reopen picker with a prior verdict for only one target" delay:0.25 check:^(NMVisualTestApp *app) {
         NMVisualPreviewViewController *page=(id)app.navigation.topViewController;
         Check([ReviewCell(page,0).detailTextLabel.text containsString:@"白屏"],@"Last result failed to refresh");
-        Select(page,1,1);
+        Select(page,1,0);
     }];
     [self add:@"picker annotates only the tested class" delay:0.8 check:^(NMVisualTestApp *app) {
         NMVisualTargetViewController *picker=(id)app.navigation.topViewController;

@@ -292,6 +292,11 @@ static void CheckProProjection(void) {
     Check(CountAction(global,NMSettingsItemKindFeature)==7 &&
           CountAction(global,NMSettingsItemKindInterfaceVerification)==1 &&
           CountAction(global,NMSettingsItemKindPanelTheme)==0,@"Search excludes retired settings and duplicates");
+    NSMutableSet *debugIDs=[NSMutableSet set], *searchIDs=[NSMutableSet set];
+    for (NMFeatureDescriptor *feature in NMSettingsFocusedFeatures()) [debugIDs addObject:feature.identifier];
+    for (NMSettingsItem *item in VisibleItems(global)) if (item.feature) [searchIDs addObject:item.feature.identifier];
+    Check([debugIDs isEqualToSet:searchIDs] && ![debugIDs containsObject:@"interface.future"] &&
+          ![debugIDs containsObject:NMPlaybarGlassID],@"Single-feature tools must use the same focused projection");
     [global applySearchQuery:@"未验收新功能"];
     Check(!global.sections.count,@"retired settings cannot be re-enabled through search");
     testRegistry=nil;

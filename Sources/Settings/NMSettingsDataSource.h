@@ -58,6 +58,9 @@ typedef NS_ENUM(NSUInteger, NMSettingsFeatureFilter) {
     NMSettingsFeatureFilterReady,
 };
 
+// Current feature choices shared by settings, global search and debug menus.
+FOUNDATION_EXPORT NSArray<NMFeatureDescriptor *> *NMSettingsFocusedFeatures(void);
+
 @interface NMSettingsDataSource : NSObject
 @property(nonatomic,copy,readonly) NSArray<NMSettingsSection *> *sections;
 @property(nonatomic,copy,readonly) NSString *query;
