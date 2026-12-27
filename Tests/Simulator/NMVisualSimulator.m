@@ -176,6 +176,11 @@ static void VerifyRows(UITableViewController *controller, NSUInteger minRows) {
     UITableView *table=controller.tableView;
     [table layoutIfNeeded];
     Check(table.window && table.visibleCells.count>=minRows,@"Missing or blank plugin table");
+    if ([controller isKindOfClass:NMPanelTableController.class]) {
+        Check(table.style==UITableViewStylePlain &&
+              table.separatorStyle==UITableViewCellSeparatorStyleSingleLine,
+              @"Plugin pages must stay plain with native separators");
+    }
     for (UITableViewCell *cell in table.visibleCells) {
         [cell layoutIfNeeded];
         Check(cell.textLabel.text.length>0 && cell.bounds.size.height>0,@"Empty setting row");
@@ -1314,6 +1319,22 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               NMInterfaceHierarchyIsSettingsView(app.navigation.navigationBar) &&
               !NMInterfaceHierarchyIsSettingsView(app.window.rootViewController.view),
               @"Settings boundary missing or included the host");
+        Check(app.navigation.modalPresentationStyle==UIModalPresentationFullScreen &&
+              !app.navigation.navigationBar.translucent &&
+              app.navigation.topViewController.navigationItem.leftBarButtonItem!=nil,
+              @"Plugin needs opaque full-screen navigation and a close control");
+        VerifyRows((UITableViewController *)app.navigation.topViewController,3);
+        BOOL previousStrategy=NMFeatureIsEnabled(NMFeatureWithIdentifier(NMStrongGlassID(@"strategy")));
+        BOOL previousSettings=NMFeatureIsEnabled(NMFeatureWithIdentifier(NMStrongGlassID(@"settings")));
+        Set(NMStrongGlassID(@"strategy"),YES);
+        Set(NMStrongGlassID(@"settings"),YES);
+        NMStrongGlassReconcileWindow(app.window);
+        NSDictionary *isolation=NMStrongGlassSnapshot();
+        Check([isolation[@"lastPass"][@"scene"] isEqual:@"plugin-settings"] &&
+              [isolation[@"active"] count]==0,
+              @"Legacy host settings glass must never style the plugin");
+        Set(NMStrongGlassID(@"settings"),previousSettings);
+        Set(NMStrongGlassID(@"strategy"),previousStrategy);
         NMVisualPreviewViewController *preview=[[NMVisualPreviewViewController alloc]
             initWithStyle:UITableViewStyleInsetGrouped];
         [app.navigation pushViewController:preview animated:NO];
