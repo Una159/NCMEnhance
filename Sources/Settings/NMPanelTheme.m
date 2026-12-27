@@ -1,8 +1,7 @@
 #import "NMPanelTheme.h"
 #import "../Core/NMPanelThemePolicy.h"
 #import <ImageIO/ImageIO.h>
-#import <objc/runtime.h>
-#import <QuartzCore/QuartzCore.h>
+#import "../Features/NMInterfaceHierarchyObserver.h"
 
 static NSString *const NMThemeKey=@"NCMEnhance.panelTheme.v1";
 static dispatch_queue_t NMThemeIOQueue(void) {
@@ -84,163 +83,36 @@ void NMPanelThemeImportPhoto(NSURL *source, void (^completion)(NSString *,NSErro
     });
 }
 
-@interface NMPanelBackground : UIView
-@property(nonatomic,strong) UIImageView *imageView;
-@property(nonatomic,strong) UIVisualEffectView *blurView;
-@property(nonatomic,strong) UIView *shade;
-@property(nonatomic,copy) NSString *asset;
-@property(nonatomic,copy) NSDictionary *theme;
-@end
-@implementation NMPanelBackground
-- (instancetype)initWithFrame:(CGRect)frame {
-    self=[super initWithFrame:frame];
-    if (!self) return nil;
-    self.clipsToBounds=YES;
-    self.userInteractionEnabled=NO;
-    self.imageView=[UIImageView new];
-    self.imageView.contentMode=UIViewContentModeScaleAspectFill;
-    self.blurView=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
-    self.shade=[UIView new];
-    [self addSubview:self.imageView]; [self addSubview:self.blurView]; [self addSubview:self.shade];
-    return self;
-}
-- (void)configure:(NSDictionary *)theme traits:(UITraitCollection *)traits {
-    self.theme=theme;
-    self.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.imageView.alpha=[theme[@"opacity"] doubleValue];
-    self.blurView.alpha=[theme[@"blur"] doubleValue];
-    CGFloat brightness=[theme[@"brightness"] doubleValue];
-    self.shade.backgroundColor=brightness<0.5 ? [UIColor.blackColor colorWithAlphaComponent:(0.5-brightness)*1.3] :
-        [UIColor.whiteColor colorWithAlphaComponent:(brightness-0.5)*0.65];
-    NSString *asset=NMPanelThemeAssetForAppearance(theme, traits.userInterfaceStyle==UIUserInterfaceStyleDark);
-    if (![asset isEqual:self.asset] && (asset || self.asset)) {
-        self.asset=asset;
-        self.imageView.image=nil;
-        UIImage *cached=[NMThemeCache() objectForKey:asset ?: @""];
-        if (cached) self.imageView.image=cached;
-        else if (asset) {
-            __weak NMPanelBackground *weakSelf=self;
-            dispatch_async(NMThemeIOQueue(), ^{
-                UIImage *result=[UIImage imageWithContentsOfFile:NMThemeURL(asset).path];
-                if (result) {
-                    NSUInteger cost=(NSUInteger)(result.size.width*result.size.height*result.scale*result.scale*4);
-                    [NMThemeCache() setObject:result forKey:asset cost:cost];
-                }
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    NMPanelBackground *current=weakSelf;
-                    if ([current.asset isEqual:asset]) { current.imageView.image=result; [current setNeedsLayout]; }
-                });
-            });
-        }
-    }
-    self.blurView.hidden=!asset;
-    self.shade.hidden=!asset;
-    [self setNeedsLayout];
-}
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGRect bounds=self.bounds;
-    CGFloat w=CGRectGetWidth(bounds),h=CGRectGetHeight(bounds);
-    CGSize size=self.imageView.image.size;
-    CGFloat scale=size.width>0 && size.height>0 ? MAX(w/size.width,h/size.height)*[self.theme[@"zoom"] doubleValue] : 0;
-    CGFloat iw=size.width*scale,ih=size.height*scale;
-    CGFloat x=(w-iw)/2.0+(iw-w)/2.0*[self.theme[@"offsetX"] doubleValue];
-    CGFloat y=(h-ih)/2.0+(ih-h)/2.0*[self.theme[@"offsetY"] doubleValue];
-    self.imageView.frame=scale>0 ? CGRectMake(x,y,iw,ih) : bounds;
-    self.blurView.frame=bounds; self.shade.frame=bounds;
-}
-@end
-
-@interface NMPanelCellState : NSObject
-@property(nonatomic,strong) UIBackgroundConfiguration *originalConfiguration;
-@property(nonatomic,strong) UIColor *originalColor;
-@property(nonatomic,strong) UIView *originalView;
-@end
-@implementation NMPanelCellState
-@end
-static char NMPanelCellKey;
-static void NMPanelStyleCell(UITableViewCell *cell, NSDictionary *theme) {
-    NMPanelCellState *state=objc_getAssociatedObject(cell,&NMPanelCellKey);
-    if (![theme[@"enabled"] boolValue]) {
-        if (state) {
-            cell.backgroundConfiguration=state.originalConfiguration;
-            if (!state.originalConfiguration) cell.backgroundView=state.originalView;
-            cell.backgroundColor=state.originalColor;
-            objc_setAssociatedObject(cell,&NMPanelCellKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        return;
-    }
-    if (!state) {
-        state=[NMPanelCellState new]; state.originalConfiguration=cell.backgroundConfiguration;
-        state.originalColor=cell.backgroundColor; state.originalView=cell.backgroundView;
-        objc_setAssociatedObject(cell,&NMPanelCellKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    // One wallpaper blur per page. Cards use a legible semantic translucent
-    // fill, not an expensive live blur or falsely labelled native glass per cell.
-    UIBackgroundConfiguration *configuration=[UIBackgroundConfiguration listGroupedCellConfiguration];
-    configuration.backgroundColor=[UIColor.secondarySystemGroupedBackgroundColor colorWithAlphaComponent:[theme[@"material"] doubleValue]];
-    configuration.cornerRadius=[theme[@"radius"] doubleValue];
-    configuration.backgroundInsets=NSDirectionalEdgeInsetsMake(2,0,2,0);
-    cell.backgroundConfiguration=configuration;
-    cell.backgroundColor=UIColor.clearColor;
-}
-
-@interface NMPanelTableController ()
-@property(nonatomic,strong) NMPanelBackground *nm_background;
-@property(nonatomic,strong) UIView *nm_originalBackground;
-@property(nonatomic,strong) UIColor *nm_originalColor;
-@property(nonatomic,strong) UIView *nm_overlay;
-@property(nonatomic,assign) UITableViewCellSeparatorStyle nm_originalSeparator;
-@property(nonatomic,assign) BOOL nm_themeInstalled;
-@property(nonatomic,copy) NSDictionary *nm_resolvedTheme;
-@end
+// Plugin UI is intentionally plain. Legacy wallpaper/theme preferences are
+// retained for compatibility but never applied to the settings interface.
 @implementation NMPanelTableController
-- (NSDictionary *)nm_currentTheme { return self.nm_themeDraft ?: NMPanelThemeSaved(); }
+- (instancetype)initWithStyle:(UITableViewStyle)style {
+    (void)style;
+    return [super initWithStyle:UITableViewStylePlain];
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    NMInterfaceHierarchyMarkSettingsRoot(self.tableView);
+    [self nm_refreshPanelTheme];
+}
 - (void)nm_refreshPanelTheme {
     if (!self.isViewLoaded) return;
-    NSDictionary *theme=[self nm_currentTheme];
-    self.nm_resolvedTheme=theme;
-    UITableView *table=self.tableView;
-    if ([theme[@"enabled"] boolValue]) {
-        if (!self.nm_themeInstalled) {
-            self.nm_originalBackground=table.backgroundView;
-            self.nm_originalColor=table.backgroundColor;
-            self.nm_originalSeparator=table.separatorStyle;
-            self.nm_background=[NMPanelBackground new];
-            self.nm_themeInstalled=YES;
-        }
-        [self.nm_background configure:theme traits:self.traitCollection];
-        table.backgroundView=self.nm_background;
-        table.backgroundColor=UIColor.clearColor;
-        table.separatorStyle=UITableViewCellSeparatorStyleNone;
-        if (self.nm_overlay) {
-            self.nm_overlay.frame=self.nm_background.bounds;
-            self.nm_overlay.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-            [self.nm_background addSubview:self.nm_overlay];
-        }
-    } else if (self.nm_themeInstalled) {
-        [self.nm_overlay removeFromSuperview];
-        if (table.backgroundView==self.nm_background) table.backgroundView=self.nm_overlay ?: self.nm_originalBackground;
-        table.backgroundColor=self.nm_originalColor;
-        table.separatorStyle=self.nm_originalSeparator;
-        self.nm_themeInstalled=NO; self.nm_background=nil; self.nm_originalBackground=nil;
-    }
-    for (UITableViewCell *cell in table.visibleCells) NMPanelStyleCell(cell,theme);
+    self.tableView.backgroundColor=UIColor.systemBackgroundColor;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
+    self.tableView.separatorColor=UIColor.separatorColor;
 }
 - (void)nm_setPanelOverlay:(UIView *)overlay {
-    [self.nm_overlay removeFromSuperview];
-    self.nm_overlay=overlay;
-    if (self.nm_themeInstalled) [self nm_refreshPanelTheme];
-    else self.tableView.backgroundView=overlay;
+    self.tableView.backgroundView=overlay;
 }
-- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self nm_refreshPanelTheme]; }
-- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; [self nm_refreshPanelTheme]; }
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
-    [super traitCollectionDidChange:previousTraitCollection];
-    if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection])
-        [self nm_refreshPanelTheme];
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self nm_refreshPanelTheme];
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self nm_refreshPanelTheme];
 }
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    NMPanelStyleCell(cell,self.nm_resolvedTheme ?: [self nm_currentTheme]);
+    // Native table cells retain their normal system backgrounds and selection.
 }
 @end

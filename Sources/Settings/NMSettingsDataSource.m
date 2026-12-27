@@ -314,8 +314,6 @@ static BOOL NMSameRows(NSArray<NMSettingsSection *> *previous,NSArray<NMSettings
             [sections addObjectsFromArray:NMEngineeringSections(!indexedInInterface)];
         }
     }
-    if (self.proScope) [sections addObject:NMGroup(@"panel.theme",@"面板外观",@[
-        [NMSettingsItem actionItem:NMSettingsItemKindPanelTheme title:@"主题与自定义壁纸" detail:@"本地壁纸、深浅色、材质、连续圆角与实时预览"]])];
     [sections addObject:NMAboutSection()];
     self.allSections=self.proScope ? NMProProject(sections,self.panelAction) : sections;
     self.sections=nil;

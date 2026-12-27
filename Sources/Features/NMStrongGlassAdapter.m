@@ -366,7 +366,8 @@ static NSString *NMStrongRole(UIView *view, NSString *name, NSString *buttonKind
     BOOL navigation=[view isKindOfClass:UINavigationBar.class];
     BOOL search=[view isKindOfClass:UISearchTextField.class];
     *rank=20;
-    if (plugin || hostSettings) {
+    if (plugin) return nil;
+    if (hostSettings) {
         BOOL entry=[view.accessibilityIdentifier isEqual:@"NCMEnhance.inlineEntry"];
         if (requested[@"settings"] && (row || navigation || search || entry)) {
             *rank=entry ? 95 : navigation ? 80 : search ? 75 : 15;
@@ -721,9 +722,8 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
         UIView *root=NMStrongRoot(window);
         if (!root || root.window!=window) { NMStrongRestoreAll(@"inactive-root"); lastPass=@{}; return; }
         BOOL pluginRoot=NMInterfaceHierarchyIsSettingsView(root);
-        // The diagnostic/settings sheet is not a music host. If its own
-        // styling is disabled, restore overlays once and avoid traversing it.
-        if (pluginRoot && !requested[@"settings"]) {
+        // Plugin settings must remain native even with old visual preferences.
+        if (pluginRoot) {
             NMStrongRestoreAll(@"plugin-settings");
             lastPass=@{@"scene":@"plugin-settings",@"nodes":@0,@"limited":@NO,
                        @"uptime":@(NSProcessInfo.processInfo.systemUptime)};

@@ -65,7 +65,15 @@ void NMSettingsEntryOpen(UIViewController *host) {
     // Keep plugin navigation independent of the host's hidden/custom bar.
     UINavigationController *wrapper =
         [[UINavigationController alloc] initWithRootViewController:controller];
-    wrapper.modalPresentationStyle = UIModalPresentationPageSheet;
+    wrapper.modalPresentationStyle = UIModalPresentationFullScreen;
+    UINavigationBarAppearance *appearance=[UINavigationBarAppearance new];
+    [appearance configureWithOpaqueBackground];
+    appearance.backgroundColor=UIColor.systemBackgroundColor;
+    appearance.shadowColor=UIColor.separatorColor;
+    wrapper.navigationBar.standardAppearance=appearance;
+    wrapper.navigationBar.scrollEdgeAppearance=appearance;
+    wrapper.navigationBar.compactAppearance=appearance;
+    wrapper.navigationBar.translucent=NO;
     [wrapper setNavigationBarHidden:NO animated:NO];
     // A standalone modal has no host navigation back button.
     NMSettingsFallbackTarget *closeTarget=[NMSettingsFallbackTarget new];

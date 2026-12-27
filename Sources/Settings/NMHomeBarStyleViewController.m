@@ -26,8 +26,6 @@
     self.accessibilityIdentifier=@"NCMEnhance.style.sample";
     self.userInteractionEnabled=NO;
     self.clipsToBounds=YES;
-    self.layer.cornerCurve=kCACornerCurveContinuous;
-    self.layer.cornerRadius=18;
     _gradient=[CAGradientLayer layer];
     _gradient.startPoint=CGPointMake(0,0.22);
     _gradient.endPoint=CGPointMake(1,0.8);
@@ -218,7 +216,7 @@
     NMInterfaceHierarchyMarkSettingsRoot(self.view);
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"保存"
         style:UIBarButtonItemStyleDone target:self action:@selector(saveStyle)];
-    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.backgroundColor=UIColor.systemBackgroundColor;
     self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
     self.tableView.separatorColor=UIColor.separatorColor;
     self.tableView.separatorInset=UIEdgeInsetsMake(0,16,0,16);

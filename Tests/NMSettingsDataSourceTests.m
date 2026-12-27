@@ -298,11 +298,11 @@ static void CheckProProjection(void) {
     for (NMSettingsItem *item in VisibleItems(bar)) if (item.feature)
         Check([item.feature.identifier isEqual:NMTabGlassID],@"Other visual switches leaked into the focused panel");
     Check(CountAction(advanced,NMSettingsItemKindFeature)==NMAllFeatures().count-2 &&
-          CountAction(advanced,NMSettingsItemKindPanelTheme)==1 &&
+          CountAction(advanced,NMSettingsItemKindPanelTheme)==0 &&
           CountAction(advanced,NMSettingsItemKindExportReport)==1,
           @"Advanced panel lost experimental features or diagnostic routes");
     Check(CountAction(global,NMSettingsItemKindFeature)==NMAllFeatures().count,@"Search dropped hidden features");
-    Check(CountAction(global,NMSettingsItemKindPanelTheme)==1,@"theme editor searchable exactly once");
+    Check(CountAction(global,NMSettingsItemKindPanelTheme)==0,@"Removed panel cosmetics must not appear in search");
     NMSettingsDataSource *config=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionConfiguration];
     Check(VisibleItems(config).count==4 && CountAction(config,NMSettingsItemKindUndoConfiguration)==1,@"configuration actions preserved");
     testRegistry=nil;

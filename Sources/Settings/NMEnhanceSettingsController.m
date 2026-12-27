@@ -1,6 +1,5 @@
 #import "NMEnhanceSettingsController.h"
 #import "NMPanelGrid.h"
-#import "NMPanelThemeController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
 #import "../Core/NMConfigurationCodec.h"
@@ -222,7 +221,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     emptyState.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     emptyState.adjustsFontForContentSizeCategory=YES;
     self.emptyStateLabel=emptyState;
-    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.backgroundColor=UIColor.systemBackgroundColor;
     self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     UISearchController *search=[[UISearchController alloc]initWithSearchResultsController:nil];
     search.obscuresBackgroundDuringPresentation=NO;
@@ -406,7 +405,7 @@ static void NMRemoveSharedFile(NSURL *url) {
 }
 - (void)applyAdaptiveAppearance {
     self.adaptiveAppearance=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,NO);
-    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.backgroundColor=UIColor.systemBackgroundColor;
     self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
     self.tableView.separatorColor=UIColor.separatorColor;
     self.tableView.separatorInset=UIEdgeInsetsMake(0,16,0,16);
@@ -763,7 +762,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         case NMSettingsItemKindFeature: return;
         case NMSettingsItemKindVisualPreview: page=NMVisualPreviewViewController.class; break;
         case NMSettingsItemKindHomeBarStyle: page=NMHomeBarStyleViewController.class; break;
-        case NMSettingsItemKindPanelTheme: page=NMPanelThemeController.class; break;
+        case NMSettingsItemKindPanelTheme: return;
         case NMSettingsItemKindExperienceStatistics: page=NMExperienceStatisticsViewController.class; break;
         case NMSettingsItemKindDiagnostics: page=NMDiagnosticsViewController.class; break;
         case NMSettingsItemKindRuntimeInspector: page=NMRuntimeInspectorViewController.class; break;

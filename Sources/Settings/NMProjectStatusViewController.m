@@ -25,7 +25,7 @@ static NSString *const NMReleasePage=@"https://github.com/Una159/NCMEnhance/rele
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title=self.engineeringMode ? @"工程状态" : @"关于";
-    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.backgroundColor=UIColor.systemBackgroundColor;
     self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
     self.tableView.separatorColor=UIColor.separatorColor;
     self.tableView.separatorInset=UIEdgeInsetsMake(0,16,0,16);

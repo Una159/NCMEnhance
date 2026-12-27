@@ -288,7 +288,6 @@ static NSArray *NMClassPath(UIView *view) {
     CGFloat width = MIN(340, CGRectGetWidth(window.bounds) - 16);
     self.panel = [[UIView alloc] initWithFrame:CGRectMake(8, window.safeAreaInsets.top + 8, width, 148)];
     self.panel.backgroundColor = UIColor.secondarySystemBackgroundColor;
-    self.panel.layer.cornerRadius = 12;
     self.panel.layer.borderWidth = 1;
     self.panel.layer.borderColor = UIColor.separatorColor.CGColor;
     self.panel.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;

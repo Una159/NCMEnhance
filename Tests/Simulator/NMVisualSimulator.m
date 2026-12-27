@@ -1004,6 +1004,14 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         VerifyRows(home,3);
         Check(!home.tableView.tableHeaderView && !home.title.length,@"Duplicate plugin title header");
+        Check(home.tableView.style==UITableViewStylePlain,@"Plugin must use an unrounded native list");
+        NMPanelTableController *legacy=[[NMPanelTableController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        legacy.nm_themeDraft=@{@"enabled":@YES,@"radius":@28,@"material":@0.4};
+        [legacy loadViewIfNeeded];
+        [legacy nm_refreshPanelTheme];
+        Check(legacy.tableView.style==UITableViewStylePlain && !legacy.tableView.backgroundView &&
+              legacy.tableView.separatorStyle==UITableViewCellSeparatorStyleSingleLine,
+              @"Legacy theme preferences must not change native list appearance");
         Check(home.tableView.numberOfSections==4 &&
               [home.tableView numberOfRowsInSection:0]==1 && [home.tableView numberOfRowsInSection:1]==1 &&
               [home.tableView numberOfRowsInSection:2]==2 && [home.tableView numberOfRowsInSection:3]==1,
