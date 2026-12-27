@@ -1,9 +1,5 @@
 name: Build NCMEnhance
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       intel_package:
@@ -14,6 +10,7 @@ on:
         description: Manually run optional UIKit and Liquid Glass simulator validation
         type: boolean
         default: false
+
 permissions:
   contents: read
 jobs:
