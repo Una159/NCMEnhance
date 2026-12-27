@@ -55,12 +55,12 @@
 
 static NSDictionary *NMPanelConfigurationEvidence(void) {
     NSDictionary *saved=NMPanelThemeSaved();
-    return @{@"enabled":saved[@"enabled"] ?: @NO,
+    return @{@"enabled":@NO,@"legacyEnabled":saved[@"enabled"] ?: @NO,@"presentation":@"native-plain",
         @"sharedWallpaperConfigured":@([saved[@"shared"] isKindOfClass:NSString.class] && [saved[@"shared"] length]>0),
         @"lightWallpaperConfigured":@([saved[@"light"] isKindOfClass:NSString.class] && [saved[@"light"] length]>0),
         @"darkWallpaperConfigured":@([saved[@"dark"] isKindOfClass:NSString.class] && [saved[@"dark"] length]>0),
         @"radius":saved[@"radius"] ?: @0,@"blur":saved[@"blur"] ?: @0,
-        @"material":saved[@"material"] ?: @0,@"scope":@"saved-settings-not-rendered"};
+        @"material":saved[@"material"] ?: @0,@"scope":@"legacy-preferences-read-only"};
 }
 
 static NSString *NMDeviceMachine(void) {
@@ -293,9 +293,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         sample[@"geometrySampled"] ?: @NO,sample[@"arrowSampled"] ?: @NO,sample[@"visitedNodes"] ?: @0,
         sample[@"textCandidates"] ?: @0,sample[@"limited"] ?: @NO,sample[@"sourceClass"] ?: @"",sample[@"rowClass"] ?: @""];
     NSDictionary *panel=NMPanelConfigurationEvidence();
-    [text appendFormat:@"- 插件面板（已保存，不代表已渲染）启用=%@ 通用壁纸=%@ 浅色壁纸=%@ 深色壁纸=%@ 圆角=%@ 模糊=%@ 材质=%@\n",
-        panel[@"enabled"],panel[@"sharedWallpaperConfigured"],panel[@"lightWallpaperConfigured"],
-        panel[@"darkWallpaperConfigured"],panel[@"radius"],panel[@"blur"],panel[@"material"]];
+    [text appendFormat:@"- 插件面板：原生平铺列表（旧主题和壁纸配置不再应用；历史开关=%@）\n",panel[@"legacyEnabled"]];
     if ([visual[@"liveAvailable"] boolValue]) {
         [text appendFormat:@"- visual applied=%@ restored=%@ refreshed=%@ pending=%@ standbyLimitHits=%@\n",
             visual[@"applied"],visual[@"restored"],visual[@"refreshed"],

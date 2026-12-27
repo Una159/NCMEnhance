@@ -73,7 +73,6 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Features/NMNativeSettingsEvidenceCollector.m \
     Sources/Settings/NMSettingsDataSource.m \
     Sources/Settings/NMPanelTheme.m \
-    Sources/Settings/NMPanelThemeController.m \
     Sources/Settings/NMDiagnosticsViewController.m \
     Sources/Settings/NMVisualDebug.m \
     Sources/Settings/NMExperienceStatisticsViewController.m \

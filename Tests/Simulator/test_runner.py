@@ -63,6 +63,7 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(metrics["objectCount"], len(sources) + 1)
         self.assertEqual(set(metrics["secondsBySource"]), set(compiled))
         self.assertNotIn("Tweak.xm", linked)
+        self.assertNotIn("Sources/Settings/NMPanelThemeController.m", linked)
         self.assertFalse(any(p.startswith("experimental/") for p in linked))
 
     def test_names_in_different_folders_never_overwrite(self):
