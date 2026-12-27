@@ -1,4 +1,5 @@
 #import "NMEnhanceSettingsController.h"
+#import "NMPanelGrid.h"
 #import "NMPanelThemeController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
@@ -182,6 +183,8 @@ static void NMRemoveSharedFile(NSURL *url) {
         seconds:NSProcessInfo.processInfo.systemUptime-start];
 }
 
+- (void)openPanelGrid { NMOpenPanelGrid(self); }
+
 - (void)reloadSettingsTable {
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
     self.needsRowMeasurement=NO;
@@ -204,6 +207,9 @@ static void NMRemoveSharedFile(NSURL *url) {
     else {
         self.settingsDataSource=[[NMSettingsDataSource alloc] initWithPanelAction:self.panelAction];
         self.title=NMSettingsPanelTitle(self.panelAction);
+        if (self.panelAction==NMSettingsHomeActionDiagnostics) {
+            self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"布局测量" style:UIBarButtonItemStylePlain target:self action:@selector(openPanelGrid)];
+        }
         if (self.panelAction!=NMSettingsHomeActionDiagnostics && self.panelAction!=NMSettingsHomeActionConfiguration) {
             [self updateFeatureFilterMenu];
         }
