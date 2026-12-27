@@ -182,32 +182,19 @@ static NSString *NMCategorySectionIdentifier(NMFeatureCategory category) {
     return @"other";
 }
 
+// Keep the primary workflow deliberately small. Availability alone does
+// not establish device verification, so new/experimental features never
+// become a main-page destination simply because their class is available.
+// This is presentation-only: feature IDs, defaults and saved state survive.
 static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
     if (item.kind==NMSettingsItemKindFeature) {
         NSString *key=item.feature.identifier;
-        if (item.feature.category!=NMFeatureCategoryDiagnostics && item.feature.availability!=NMFeatureAvailabilityReady &&
-            ![key isEqual:@"interface.runtime_observer"] && ![key isEqual:@"interface.navigation_diagnostics"] &&
-            ![key isEqual:@"interface.playback_diagnostics"]) return NMSettingsHomeActionLaboratory;
-        if (item.feature.category==NMFeatureCategoryExperience) {
-            if ([key isEqual:@"experience.popup_suppression"] ||
-                [key isEqual:@"experience.ad_surface.push_guide"] ||
-                [key isEqual:@"experience.ad_surface.promotion"]) return NMSettingsHomeActionCleanup;
+        if ([@[@"experience.launch_ad",@"experience.internal_ads",@"experience.popup_suppression"] containsObject:key])
             return NMSettingsHomeActionExperience;
-        }
-        if (item.feature.category==NMFeatureCategoryDiagnostics ||
-            [key isEqual:@"interface.runtime_observer"] ||
-            [key isEqual:@"interface.navigation_diagnostics"] ||
-            [key isEqual:@"interface.playback_diagnostics"]) return NMSettingsHomeActionDiagnostics;
-        if ([key isEqual:@"interface.adaptive_settings"] ||
-            [key isEqual:@"interface.verified_visual_adapter"]) return NMSettingsHomeActionPersonalization;
-        if ([key isEqual:@"interface.player_softening"] ||
-            [key isEqual:NMStrongGlassID(@"player")] ||
-            [key isEqual:NMStrongGlassID(@"lyrics")]) return NMSettingsHomeActionPlayback;
-        return NMSettingsHomeActionInterface;
+        if ([key isEqual:NMTabGlassID]) return NMSettingsHomeActionInterface;
+        return NMSettingsHomeActionDiagnostics;
     }
     switch (item.kind) {
-        case NMSettingsItemKindExperienceStatistics: return NMSettingsHomeActionExperience;
-        case NMSettingsItemKindPanelTheme: return NMSettingsHomeActionPersonalization;
         case NMSettingsItemKindHomeBarStyle:
         case NMSettingsItemKindVisualPreview: return NMSettingsHomeActionInterface;
         case NMSettingsItemKindExportConfiguration:
@@ -221,22 +208,30 @@ static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
 
 static NSArray<NMSettingsSection *> *NMProProject(NSArray<NMSettingsSection *> *sections, NMSettingsHomeAction action) {
     NSMutableArray *result=[NSMutableArray array];
+    NSMutableArray *advancedTools=[NSMutableArray array];
     for (NMSettingsSection *section in sections) {
         NSMutableArray *rows=[NSMutableArray array];
         for (NMSettingsItem *item in section.items) {
             NMSettingsHomeAction owner=NMProPanelForItem(item);
-            // About is a single root row. The component verification route
-            // remains discoverable from both advanced and the visual workflow.
             if (owner==NMSettingsHomeActionAbout) continue;
             if (action==NMSettingsHomeActionAll || owner==action ||
                 (action==NMSettingsHomeActionInterface && item.kind==NMSettingsItemKindInterfaceVerification))
                 [rows addObject:item];
         }
         if (!rows.count) continue;
-        if (rows.count==section.items.count) [result addObject:section];
-        else [result addObject:[[NMSettingsSection alloc] initWithIdentifier:section.identifier
-            title:section.title footer:section.footer items:rows]];
+        NSString *title=section.title;
+        if (action==NMSettingsHomeActionDiagnostics && [section.identifier isEqual:@"interface"])
+            title=@"组件验证与观察";
+        NMSettingsSection *group=[[NMSettingsSection alloc] initWithIdentifier:section.identifier
+            title:title footer:section.footer items:rows];
+        // Debug/verification and reports are easy to find at the top of
+        // Advanced; experimental visual and promotion switches stay below.
+        if (action==NMSettingsHomeActionDiagnostics &&
+            ([section.identifier isEqual:@"interface"] || [section.identifier hasPrefix:@"engineering"]))
+            [advancedTools addObject:group];
+        else [result addObject:group];
     }
+    if (advancedTools.count) return [advancedTools arrayByAddingObjectsFromArray:result];
     return result;
 }
 

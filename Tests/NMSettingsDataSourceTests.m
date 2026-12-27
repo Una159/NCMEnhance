@@ -261,10 +261,14 @@ static void CheckVisualGroups(void) {
 }
 
 static void CheckProProjection(void) {
-    NSArray *categories=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup),
-        @(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),
-        @(NMSettingsHomeActionPersonalization),@(NMSettingsHomeActionLaboratory),@(NMSettingsHomeActionDiagnostics),
-        @(NMSettingsHomeActionConfiguration)];
+    testRegistry=[NMAllFeatures() arrayByAddingObjectsFromArray:@[
+        [[NMFeatureDescriptor alloc] initWithIdentifier:@"experience.launch_ad" title:@"开屏广告"
+            featureDescription:@"说明" preferenceKey:@"launch" defaultEnabled:NO
+            category:NMFeatureCategoryExperience availability:NMFeatureAvailabilityReady requiredClasses:@[]],
+        Fixture(NMTabGlassID,@"底栏玻璃"),Fixture(NMPlaybarGlassID,@"播放条玻璃"),
+        Fixture(@"interface.strong.strategy",@"全量强兼"),Fixture(@"interface.future",@"未验收新功能")]];
+    NSArray *categories=@[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionInterface),
+        @(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration)];
     NSMutableSet *allFeatures=[NSMutableSet set], *allActions=[NSMutableSet set];
     for (NSNumber *category in categories) {
         NMSettingsDataSource *source=[[NMSettingsDataSource alloc] initWithPanelAction:category.integerValue];
@@ -284,11 +288,24 @@ static void CheckProProjection(void) {
     Check(!CountAction(global,NMSettingsItemKindAbout),@"about leaked into search");
     Check(CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"global verification unique");
     Check(allFeatures.count==NMAllFeatures().count,@"all original feature IDs remain reachable");
-    NMSettingsDataSource *lab=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionLaboratory];
-    Check(VisibleItems(lab).count==2,@"observed and unavailable switches isolated in lab");
+    NMSettingsDataSource *ads=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionExperience];
+    NMSettingsDataSource *bar=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionInterface];
+    NMSettingsDataSource *advanced=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionDiagnostics];
+    Check(CountAction(ads,NMSettingsItemKindFeature)==1 && [VisibleItems(ads).firstObject.feature.identifier isEqual:@"experience.launch_ad"],
+        @"Primary ad panel contains an unapproved feature");
+    Check(CountAction(bar,NMSettingsItemKindFeature)==1 && CountAction(bar,NMSettingsItemKindHomeBarStyle)==1,
+        @"Main glass panel must contain only the focus switch and visual tools");
+    for (NMSettingsItem *item in VisibleItems(bar)) if (item.feature)
+        Check([item.feature.identifier isEqual:NMTabGlassID],@"Other visual switches leaked into the focused panel");
+    Check(CountAction(advanced,NMSettingsItemKindFeature)==NMAllFeatures().count-2 &&
+          CountAction(advanced,NMSettingsItemKindPanelTheme)==1 &&
+          CountAction(advanced,NMSettingsItemKindExportReport)==1,
+          @"Advanced panel lost experimental features or diagnostic routes");
+    Check(CountAction(global,NMSettingsItemKindFeature)==NMAllFeatures().count,@"Search dropped hidden features");
     Check(CountAction(global,NMSettingsItemKindPanelTheme)==1,@"theme editor searchable exactly once");
     NMSettingsDataSource *config=[[NMSettingsDataSource alloc] initWithPanelAction:NMSettingsHomeActionConfiguration];
     Check(VisibleItems(config).count==4 && CountAction(config,NMSettingsItemKindUndoConfiguration)==1,@"configuration actions preserved");
+    testRegistry=nil;
 }
 
 int main(void) {

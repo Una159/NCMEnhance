@@ -290,22 +290,19 @@ static void Query(UITableViewController *page, NSString *term) {
 
 static void CheckSurfaceGroups(UITableViewController *page) {
     UITableView *table=page.tableView;
-    Check(table.numberOfSections==5,@"Expected five visual groups without repeated about");
-    NSArray *headers=@[@"预览与验证",@"底栏",@"迷你播放条",@"外观",@"全量强兼"];
-    NSArray *counts=@[@2,@2,@2,@1,@9];
+    Check(table.numberOfSections==3,@"Expected only bottom-bar workflow sections");
+    NSArray *headers=@[@"预览与验证",@"底栏",@"外观"];
+    NSArray *counts=@[@2,@1,@1];
     for (NSUInteger i=0;i<headers.count;i++) {
         Check([[table.dataSource tableView:table titleForHeaderInSection:i] isEqual:headers[i]],
-              @"Interface section order changed");
-        Check([table numberOfRowsInSection:i]==[counts[i] integerValue],@"Missing or duplicated interface rows");
+              @"Focused interface section order changed");
+        Check([table numberOfRowsInSection:i]==[counts[i] integerValue],@"Experimental settings leaked into main glass panel");
     }
-    for (NSUInteger i=0;i<4;i++) {
-        NSString *identifier=(@[NMTabGlassID,NMTabShadowID,NMPlaybarGlassID,NMPlaybarShadowID])[i];
-        NSIndexPath *path=[NSIndexPath indexPathForRow:i%2 inSection:1+i/2];
-        UITableViewCell *cell=[table cellForRowAtIndexPath:path];
-        Check([cell.accessoryView.accessibilityIdentifier isEqual:identifier],@"Mixed tab and playback settings");
-        Check(![cell.detailTextLabel.text containsString:@"已关闭"],@"Simple off status should not duplicate the switch");
-        VerifyDetailFits(cell);
-    }
+    NSIndexPath *path=[NSIndexPath indexPathForRow:0 inSection:1];
+    UITableViewCell *cell=[table cellForRowAtIndexPath:path];
+    Check([cell.accessoryView.accessibilityIdentifier isEqual:NMTabGlassID],@"Missing native bottom-bar switch");
+    Check(![cell.detailTextLabel.text containsString:@"已关闭"],@"Simple off status should not duplicate the switch");
+    VerifyDetailFits(cell);
 }
 
 static void Capture(UIWindow *window, NSString *name) {
@@ -1008,9 +1005,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         VerifyRows(home,3);
         Check(!home.tableView.tableHeaderView && !home.title.length,@"Duplicate plugin title header");
         Check(home.tableView.numberOfSections==4 &&
-              [home.tableView numberOfRowsInSection:0]==2 && [home.tableView numberOfRowsInSection:1]==3 &&
-              [home.tableView numberOfRowsInSection:2]==3 && [home.tableView numberOfRowsInSection:3]==1,
-              @"Home categories no longer form three purposeful groups plus about");
+              [home.tableView numberOfRowsInSection:0]==1 && [home.tableView numberOfRowsInSection:1]==1 &&
+              [home.tableView numberOfRowsInSection:2]==2 && [home.tableView numberOfRowsInSection:3]==1,
+              @"Primary home must have five concise destinations");
         if (@available(iOS 16.0,*))
             Check(home.navigationItem.preferredSearchBarPlacement==UINavigationItemSearchBarPlacementStacked,
                   @"Home search should prefer the top navigation stack");
@@ -1042,7 +1039,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
     [self add:@"multiline status fits without a full reload" delay:0.25 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
-        VerifyRows(panel,5);
+        VerifyRows(panel,4);
         UITableViewCell *cell=VisibleSwitch(panel,NMTabGlassID);
         VerifyDetailFits(cell);
         UISwitch *toggle=(UISwitch *)cell.accessoryView;
@@ -1056,7 +1053,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check([detail isEqual:toggle.accessibilityHint], [@"Stale switch hint: " stringByAppendingString:trace]);
         Check([detail isEqual:cell.accessibilityHint], [@"Stale row hint: " stringByAppendingString:trace]);
         Check(InterfaceReloadCount()==app.reloadBaseline,@"A single status update reloaded the table");
-        Check(![(UISwitch *)VisibleSwitch(panel,NMPlaybarGlassID).accessoryView isOn],@"Other surface toggled");
+        Check(!NMFeatureIsEnabled(NMFeatureWithIdentifier(NMPlaybarGlassID)) && !VisibleSwitch(panel,NMPlaybarGlassID),
+              @"Other surface toggled or leaked out of Advanced");
         Capture(app.window,@"interface-status.png");
         toggle.on=NO;
         [toggle sendActionsForControlEvents:UIControlEventValueChanged];
@@ -1163,11 +1161,19 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"diagnostic actions remain reachable" delay:0.85 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         VerifyRows(panel,4);
-        Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections==5,
-              @"Expected five advanced groups, no repeated configuration or about");
-        NSUInteger rows=0;
-        for (NSInteger i=0;i<5;i++) rows+=[panel.tableView numberOfRowsInSection:i];
-        Check(rows==13,@"Expected one complete diagnostic export; remaining advanced actions preserved");
+        Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections>5,
+              @"Advanced must contain grouped diagnostics and experimental features");
+        NSUInteger rows=0, reports=0;
+        for (NSInteger i=0;i<panel.tableView.numberOfSections;i++) {
+            rows+=[panel.tableView numberOfRowsInSection:i];
+            for (NSInteger row=0;row<[panel.tableView numberOfRowsInSection:i];row++) {
+                NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:i];
+                UITableViewCell *cell=[panel tableView:panel.tableView cellForRowAtIndexPath:path];
+                if ([cell.textLabel.text isEqual:@"导出完整诊断"]) reports++;
+                Check(![cell.accessoryView.accessibilityIdentifier isEqual:NMTabGlassID],@"Focus switch duplicated in Advanced");
+            }
+        }
+        Check(rows>20 && reports==1,@"Advanced lost features or complete diagnostic export");
         Capture(app.window,@"diagnostics-light.png");
         Select(panel,0,0);
     }];
@@ -1203,10 +1209,9 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(tab.textLabel.font.pointSize>app.normalFontSize,@"Content size did not affect the title");
         VerifyDetailFits(tab);
         Capture(app.window,@"interface-large.png");
-        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:2]
+        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:2]
                       atScrollPosition:UITableViewScrollPositionBottom animated:NO];
-        VerifyRows(panel,2);
-        VerifyDetailFits(VisibleSwitch(panel,NMPlaybarShadowID));
+        VerifyRows(panel,1);
         [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
                       atScrollPosition:UITableViewScrollPositionTop animated:NO];
         [table layoutIfNeeded];
@@ -2611,7 +2616,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     [self add:@"open bar appearance without granting a component" delay:0.1 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
         Check([panel isKindOfClass:NMEnhanceSettingsController.class],@"Missing interface category");
-        Select(panel,3,0);
+        Select(panel,2,0);
         [app expectController:NMHomeBarStyleViewController.class depth:3 search:NO];
     }];
     [self add:@"draft drives the real material without saving sliders" delay:0.1 check:^(NMVisualTestApp *app) {
@@ -2707,7 +2712,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
     }];
     [self add:@"leaving the bar editor discards the draft" delay:0.25 check:^(NMVisualTestApp *app) {
         Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()),@"Back saved an edit");
-        Select((id)app.navigation.topViewController,3,0);
+        Select((id)app.navigation.topViewController,2,0);
         [app expectController:NMHomeBarStyleViewController.class depth:3 search:NO];
     }];
     [self add:@"saving appearance is independent of all switches" delay:0.1 check:^(NMVisualTestApp *app) {

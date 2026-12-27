@@ -17,15 +17,15 @@ static NMSettingsHomeItem *NMHomeItem(NSString *title,NSString *symbol,NSString 
     return item;
 }
 NSArray<NSString *> *NMSettingsHomeSectionTitles(void) {
-    return @[@"净化",@"外观与播放",@"工具",@""];
+    return @[@"净化",@"外观",@"工具",@""];
 }
 NSArray<NSArray<NMSettingsHomeItem *> *> *NMSettingsHomeSections(void) {
     static NSArray *sections; static dispatch_once_t once;
     dispatch_once(&once,^{
         NSArray *groups=@[
-            @[@(NMSettingsHomeActionExperience),@(NMSettingsHomeActionCleanup)],
-            @[@(NMSettingsHomeActionInterface),@(NMSettingsHomeActionPlayback),@(NMSettingsHomeActionPersonalization)],
-            @[@(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration),@(NMSettingsHomeActionLaboratory)],
+            @[@(NMSettingsHomeActionExperience)],
+            @[@(NMSettingsHomeActionInterface)],
+            @[@(NMSettingsHomeActionDiagnostics),@(NMSettingsHomeActionConfiguration)],
             @[@(NMSettingsHomeActionAbout)]];
         NSMutableArray *result=[NSMutableArray array];
         for (NSArray *actions in groups) {
