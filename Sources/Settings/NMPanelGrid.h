@@ -117,8 +117,9 @@ THE SOFTWARE.
 - (void)showBarReport {
     NSDictionary *sample=NMHomeBarLastGeometryReport();
     NSString *message=sample.count ? [NSString stringWithFormat:
-        @"历史挂载记录（不是当前画面）\n原生 UIButton：%@，可测图标/文字：%@\n容器：%@\n请求材质：%@\n实际材质：%@\n可测内容：%@\n原生玻璃：%@；材质原因：%@\n内容覆盖：%@；材质拦截触摸：%@",
-        sample[@"buttons"],sample[@"visualPieces"],sample[@"bounds"],sample[@"requestedFrame"],
+        @"历史挂载记录（不是当前画面）\n目标：%@\n导航位置：%@/3，首页标签：%@/3，可测内容：%@\n容器：%@\n请求材质：%@\n实际材质：%@\n可测内容范围：%@\n原生玻璃：%@；材质原因：%@\n内容覆盖：%@；材质拦截触摸：%@",
+        sample[@"targetClass"] ?: @"未记录",sample[@"buttons"],sample[@"homeCaptions"] ?: @0,
+        sample[@"visualPieces"],sample[@"bounds"],sample[@"requestedFrame"],
         sample[@"installedFrame"],sample[@"visualBounds"],[sample[@"native"] boolValue]?@"是":@"否",
         sample[@"material"],[sample[@"visualPieces"] unsignedIntegerValue]==0 ? @"未观测" :
         [sample[@"coversObservedInk"] boolValue]?@"是":@"否",[sample[@"interactiveOverlay"] boolValue]?@"是":@"否"] :

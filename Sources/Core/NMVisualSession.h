@@ -21,6 +21,8 @@ static inline NSString *NMVisualRoleForClassName(NSString *name) {
     // The media stack shares the navigation prefix. Its children, artwork
     // and background must never be offered as independent bottom bars.
     if ([name hasPrefix:@"NMTabBarPlaying"] || [name hasPrefix:@"NMTabBarMedia"] ||
+        [name hasPrefix:@"_NMTabBarMedia"] || [name isEqual:@"_UIBottomTabBarGroupView"] ||
+        [name containsString:@"_UITabBarPlatterView"] || [name containsString:@"_UITabBarItemPlatterView"] ||
         [name hasPrefix:@"NMHomeTabbarItem"] || [name isEqual:@"NMFlatTabBarHostView"]) return nil;
     NSString *value=name.lowercaseString;
     if ([value containsString:@"tabbar"]) return @"tab";

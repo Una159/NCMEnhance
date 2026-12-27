@@ -142,6 +142,19 @@ static BOOL NMStrongOwner(UIView *view, NSString *name) {
     return NO;
 }
 
+// A public tab bar must be the actual bar of the tab controller, not a
+// similarly shaped nested UIKit surface or the player's own toolbar.
+static BOOL NMStrongOwnsPublicTabBar(UIView *view) {
+    UIResponder *r=view;
+    for (NSUInteger i=0; r && i<40; i++,r=r.nextResponder) {
+        if (![r isKindOfClass:UITabBarController.class] ||
+            ![NMStrongName(r) isEqual:@"NMTabBarController"]) continue;
+        UITabBarController *controller=(UITabBarController *)r;
+        return controller.isViewLoaded && controller.tabBar==view;
+    }
+    return NO;
+}
+
 static BOOL NMStrongSensitive(UIView *view) {
     UIResponder *r=view;
     for (NSUInteger i=0; r && i<40; i++,r=r.nextResponder) {
@@ -195,7 +208,7 @@ static BOOL NMStrongHasDockEvidence(UIView *view) {
         if (child!=view && !child.hidden && child.alpha>0.05 &&
             ([child isKindOfClass:UITabBar.class] || [name isEqual:@"_UIBottomTabBarGroupView"] ||
              [name containsString:@"_UITabBarPlatterView"] ||
-             [name isEqual:@"NMTabBar"])) return YES;
+             [name isEqual:@"NMTabBar"] || [name isEqual:@"NMHomeTabbarView"])) return YES;
         if (child.hidden || child.alpha<0.05) continue;
         for (UIView *node in child.subviews) {
             if (queue.count>=48) break;
@@ -317,7 +330,10 @@ static NSString *NMStrongObservedRole(UIView *view, NSString *name, NSDictionary
     dispatch_once(&once,^{ roles=[NSCache new]; roles.countLimit=512; });
     NSString *role=[roles objectForKey:name];
     if (!role) {
-        if ([view isKindOfClass:UISearchTextField.class] || NMStrongSearchShell(name)) role=@"search";
+        if ([name isEqual:@"NMHomeTabbarView"] || [name isEqual:@"NMFlatTabBarHostView"] ||
+            [view isKindOfClass:UITabBar.class] || [name isEqual:@"_UIBottomTabBarGroupView"] ||
+            [name containsString:@"_UITabBarPlatterView"]) role=@"tab";
+        else if ([view isKindOfClass:UISearchTextField.class] || NMStrongSearchShell(name)) role=@"search";
         else if ([view isKindOfClass:UINavigationBar.class]) role=@"navigation";
         else if ([name hasPrefix:@"NM"] || [name hasPrefix:@"RN"] || [name hasPrefix:@"RCT"]) {
             NSString *lower=name.lowercaseString;
@@ -358,6 +374,13 @@ static BOOL NMStrongPotential(UIView *view, NSString *name) {
         @"card",@"control",@"toolbar",@"actionbar",@"operationbar",@"buttonbar",@"bottomview",@"toolview",@"toolpanel"]);
 }
 
+static BOOL NMStrongCombinedTab(UIView *view) {
+    NSString *name=NMStrongName(view);
+    return [name isEqual:@"NMFlatTabBarHostView"] ||
+        ([name isEqual:@"NMHomeTabbarView"] && CGRectGetHeight(view.bounds)>96);
+}
+static CGRect NMStrongTabBounds(UIView *view);
+
 static NSString *NMStrongRole(UIView *view, NSString *name, NSString *buttonKind, CGRect rect,
                               NSDictionary *requested, BOOL plugin, NSUInteger *rank) {
     NSString *role=nil;
@@ -385,19 +408,29 @@ static NSString *NMStrongRole(UIView *view, NSString *name, NSString *buttonKind
         return requested[@"playbar"] && NMStrongBottomFits(rect,view.window,YES) ? @"playbar" : nil;
     }
     if ([name isEqual:@"NMHomeTabbarView"] || [view isKindOfClass:UITabBar.class] ||
-        [name isEqual:@"NMFlatTabBarHostView"] || [name isEqual:@"_UIBottomTabBarGroupView"] ||
-        [name containsString:@"_UITabBarPlatterView"]) {
+        [name isEqual:@"NMFlatTabBarHostView"]) {
         if (!requested[@"tab"] || !NMStrongBottomFits(rect,view.window,NO)) return nil;
         BOOL publicTab=[view isKindOfClass:UITabBar.class];
         BOOL home=[name isEqual:@"NMHomeTabbarView"];
         BOOL shell=[name isEqual:@"NMFlatTabBarHostView"];
+        if (NMStrongOwner(view,@"NMPlayViewController")) return nil;
         if (!home && !NMStrongOwner(view,@"NMTabBarController") &&
             !NMStrongHasAncestor(view,@"NMFlatTabBarHostView")) return nil;
-        if (publicTab && !NMStrongOwner(view,@"NMTabBarController")) return nil;
-        if (shell && !NMStrongHasDockEvidence(view)) return nil;
-        *rank=publicTab ? 120 : home ? 110 : shell ? 65 : 100;
+        if (publicTab && (!NMStrongOwnsPublicTabBar(view) ||
+                          ((UITabBar *)view).items.count!=3)) return nil;
+        if (shell && (!NMStrongHasDockEvidence(view) || !NMStrongOwner(view,@"NMTabBarController"))) return nil;
+        NSUInteger captions=0;
+        NSUInteger slots=NMHomeBarLiveControlCount(view,NMStrongTabBounds(view),&captions);
+        // A wrapper that includes a mini player needs the three specific
+        // navigation captions, not merely three arbitrary touch surfaces.
+        if (slots!=3 || (NMStrongCombinedTab(view) && captions!=3)) return nil;
+        *rank=home ? 140 : publicTab ? 130 : 65;
         return @"tab";
     }
+    // UIKit's internal floating/platter decoration is observation evidence
+    // only. It may represent a different bar or a partial native lens.
+    if ([name isEqual:@"_UIBottomTabBarGroupView"] || [name containsString:@"_UITabBarPlatterView"])
+        return nil;
     if (search && requested[@"search"]) { *rank=85; return @"search"; }
     if (requested[@"search"] && NMStrongSearchShell(name) &&
         rect.size.height>=28 && rect.size.height<=100 && rect.size.width>=88 &&
@@ -500,16 +533,18 @@ static NSUInteger NMStrongBackdropIndex(UIView *view, NMStrongMount *state) {
                            ((UITableViewCell *)view).backgroundView==child) ||
                            ([view isKindOfClass:UICollectionViewCell.class] &&
                             ((UICollectionViewCell *)view).backgroundView==child);
-        if ((!stock && !rowBackground && child.userInteractionEnabled) ||
+        BOOL tabBackdrop=[state.role isEqual:@"tab"] && [child isMemberOfClass:UIView.class] &&
+            !child.subviews.count && !child.layer.mask && !child.layer.contents;
+        if ((!stock && !rowBackground && !tabBackdrop && child.userInteractionEnabled) ||
             child.isAccessibilityElement || child.gestureRecognizers.count ||
             !CGRectContainsRect(child.frame,state.frame)) break;
         BOOL emptyBlur=[child isKindOfClass:UIVisualEffectView.class] &&
             !((UIVisualEffectView *)child).contentView.subviews.count;
         BOOL plain=[child isMemberOfClass:UIView.class] && !child.subviews.count &&
             !child.layer.sublayers.count && !child.layer.contents && !child.layer.mask;
-        if (!plain && !emptyBlur && !stock && !(rowBackground && !child.subviews.count && !child.layer.contents)) break;
+        if (!plain && !emptyBlur && !stock && !tabBackdrop && !(rowBackground && !child.subviews.count && !child.layer.contents)) break;
         // Strip only an inert flat color, never an image, gradient or label.
-        if (!state.backing && plain && child.backgroundColor &&
+        if (!state.backing && plain && !([state.role isEqual:@"tab"] && NMStrongCombinedTab(view)) && child.backgroundColor &&
             ![child.backgroundColor isEqual:UIColor.clearColor]) {
             state.backing=child;
             state.originalBacking=child.backgroundColor;
@@ -531,7 +566,7 @@ static BOOL NMStrongIntact(UIView *view, NMStrongMount *state) {
 
 static CGRect NMStrongTabBounds(UIView *view) {
     CGRect frame=view.bounds;
-    if ([NMStrongName(view) isEqual:@"NMFlatTabBarHostView"] && frame.size.height>96) {
+    if (NMStrongCombinedTab(view) && frame.size.height>96) {
         CGFloat height=MIN(frame.size.height,64+view.safeAreaInsets.bottom);
         frame.origin.y=CGRectGetMaxY(frame)-height;
         frame.size.height=height;
@@ -576,6 +611,14 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate, UIWindow *windo
         staleCandidates++;
         NMStrongRestore(view,state,@"stale-candidate");
         return;
+    }
+    if ([candidate.role isEqual:@"tab"]) {
+        NSUInteger captions=0;
+        NSUInteger slots=NMHomeBarLiveControlCount(view,NMStrongTabBounds(view),&captions);
+        if (slots!=3 || (NMStrongCombinedTab(view) && captions!=3)) {
+            NMStrongRestore(view,state,@"tab-controls-missing");
+            return;
+        }
     }
     if (state && state.window!=window) {
         NMStrongRestore(view,state,@"window-changed");
@@ -629,7 +672,8 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate, UIWindow *windo
         // without replacing any host tint, icon, label or selection lens.
         state.material.layer.borderWidth=player ? 0 : 1.0/MAX(1,view.window.screen.scale);
         BOOL button=[candidate.role isEqual:@"buttons"];
-        if (!player && !button && view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
+        BOOL combinedTab=[candidate.role isEqual:@"tab"] && NMStrongCombinedTab(view);
+        if (!player && !button && !combinedTab && view.backgroundColor && ![view.backgroundColor isEqual:UIColor.clearColor]) {
             state.originalFill=view.backgroundColor;
             view.backgroundColor=UIColor.clearColor;
         }
@@ -789,7 +833,7 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
                 if (eligible) {
                     NMStrongCandidate *candidate=[NMStrongCandidate new];
                     candidate.view=view; candidate.role=role; candidate.rank=rank; candidate.rect=rect;
-                    if ([role isEqual:@"tab"] && [name isEqual:@"NMFlatTabBarHostView"]) {
+                    if ([role isEqual:@"tab"] && NMStrongCombinedTab(view)) {
                         CGFloat radius; NMBarMaterialMode mode;
                         candidate.rect=[view convertRect:NMStrongFrame(view,role,&radius,&mode) toView:window];
                     }
@@ -865,7 +909,7 @@ void NMStrongGlassReconcileWindow(UIWindow *window) {
                 if (mount && ![mount.role isEqual:role]) continue;
                 NMStrongCandidate *candidate=[NMStrongCandidate new];
                 candidate.view=view; candidate.role=role; candidate.rank=rank; candidate.rect=rect;
-                if ([role isEqual:@"tab"] && [name isEqual:@"NMFlatTabBarHostView"]) {
+                if ([role isEqual:@"tab"] && NMStrongCombinedTab(view)) {
                     CGFloat radius; NMBarMaterialMode mode;
                     candidate.rect=[view convertRect:NMStrongFrame(view,role,&radius,&mode) toView:window];
                 }

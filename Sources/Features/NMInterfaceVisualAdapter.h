@@ -13,6 +13,8 @@ FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutForBounds(CGRect bounds, CGFloa
 FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutIncludingVisualBounds(CGRect bounds, CGFloat safeBottom,
     NMHomeBarStyle style, CGRect visuals);
 FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutForLiveControls(UIView *bar, CGRect bounds, NMHomeBarStyle style);
+// Count occupied navigation slots and exact home-tab captions, without exporting text.
+FOUNDATION_EXPORT NSUInteger NMHomeBarLiveControlCount(UIView *bar, CGRect bounds, NSUInteger *homeCaptions);
 FOUNDATION_EXPORT void NMHomeBarRecordGeometry(UIView *bar, CGRect bounds, NMHomeBarStyle style,
     UIVisualEffectView *material, NSString *rendererReason);
 FOUNDATION_EXPORT NSDictionary *NMHomeBarLastGeometryReport(void);

@@ -2452,6 +2452,23 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         bottom.backgroundColor=fill;
         mini.backgroundColor=fill;
         [root addSubview:top]; [root addSubview:bottom]; [root addSubview:mini];
+        NSArray *captions=@[@"首页",@"关注",@"我的"];
+        NSMutableArray<UILabel *> *tabTitles=[NSMutableArray array];
+        for (NSUInteger i=0; i<captions.count; i++) {
+            UIView *wrapper=[[UIView alloc] initWithFrame:CGRectMake(i*size.width/3,0,size.width/3,42)];
+            UILabel *label=[[UILabel alloc] initWithFrame:CGRectMake(6,8,wrapper.bounds.size.width-12,24)];
+            label.text=captions[i]; label.textAlignment=NSTextAlignmentCenter;
+            [wrapper addSubview:label]; [bottom addSubview:wrapper]; [tabTitles addObject:label];
+        }
+        NSUInteger captionCount=0;
+        Check(NMHomeBarLiveControlCount(bottom,bottom.bounds,&captionCount)==3 && captionCount==3,
+              @"Nested native tab captions must identify all three positions");
+        tabTitles[1].hidden=YES;
+        Check(NMHomeBarLiveControlCount(bottom,bottom.bounds,&captionCount)==2 && captionCount==2,
+              @"A hidden caption cannot certify an occupied tab");
+        tabTitles[1].hidden=NO;
+        NMHomeTabbarView *emptyDock=[[NMHomeTabbarView alloc] initWithFrame:bottom.frame];
+        [root insertSubview:emptyDock belowSubview:bottom];
         UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
         button.frame=CGRectMake(8,0,80,44); [mini addSubview:button];
         NMHomeBarStyle previousStyle=NMHomeBarSavedStyle();
@@ -2465,7 +2482,12 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(!Material(bottom),@"Strong mode must respect prior rejection");
         NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",YES,@"strong compatibility fixture");
         NMStrongGlassReconcileWindow(app.window);
-        Check(Material(bottom) && Material(mini) && !Material(top),@"Strong compatibility must select onscreen bottom surfaces");
+        Check(Material(bottom) && Material(mini) && !Material(top) && !Material(emptyDock),
+              @"Strong compatibility must select the real navigation row, not an empty same-sized dock");
+        Check(CGRectContainsRect(Material(bottom).frame,[tabTitles[1] convertRect:tabTitles[1].bounds toView:bottom]),
+              @"The floating background must cover the nested caption");
+        Check(!Material(bottom).userInteractionEnabled && tabTitles[1].superview.superview==bottom,
+              @"Navigation controls must stay in their original hierarchy");
         Check([Material(bottom).effect isKindOfClass:UIBlurEffect.class] && !Material(mini).userInteractionEnabled &&
               button.superview==mini,@"Strong compatibility must preserve host controls and use blur");
         NMHomeBarStyle native=compatible;

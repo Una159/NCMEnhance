@@ -30,6 +30,9 @@ static void CheckVisualScope(void) {
         }
     }
     Check(!NMVisualRoleForClassName(@"NMTabBarMediaSongView") &&
+          !NMVisualRoleForClassName(@"_NMTabBarMediaSongMiguCoverFloatingView") &&
+          !NMVisualRoleForClassName(@"_UIBottomTabBarGroupView") &&
+          !NMVisualRoleForClassName(@"UIKit._UITabBarItemPlatterView") &&
           !NMVisualRoleForClassName(@"NMTabBarPlayingMediaBackgroundView") &&
           !NMVisualRoleForClassName(@"NMHomeTabbarItemView"),@"media children offered as navigation bars");
     Check([NMVisualRoleForClassName(@"NMPlayView") isEqual:@"player"] &&

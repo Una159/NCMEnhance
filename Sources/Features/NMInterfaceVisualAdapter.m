@@ -477,53 +477,126 @@ NMHomeBarLayout NMHomeBarLayoutIncludingVisualBounds(CGRect bounds, CGFloat safe
     return (NMHomeBarLayout){frame,MIN(frame.size.width,frame.size.height)*.5*rounding};
 }
 
-// Limited to existing direct UIKit buttons and their public image/title
-// surfaces. No text, images, selectors, arbitrary hierarchy scans, or
-// control mutations. Unrecognized controls leave the requested layout alone.
-static CGRect NMHomeBarVisualBounds(UIView *bar, CGRect bounds, NSUInteger *buttons, NSUInteger *pieces) {
+// Inspect only an already identified dock, not the entire screen. Native
+// versions can nest their tab labels in controls or UIKit hosting wrappers.
+// Recognize the three navigation captions without retaining/exporting text.
+static NSUInteger NMHomeBarCaptionBit(NSString *caption) {
+    if ([caption isEqualToString:@"首页"] || [caption isEqualToString:@"首頁"] ||
+        (caption.length && [caption caseInsensitiveCompare:@"Home"]==NSOrderedSame)) return 1;
+    if ([caption isEqualToString:@"关注"] || [caption isEqualToString:@"關注"] ||
+        (caption.length && [caption caseInsensitiveCompare:@"Following"]==NSOrderedSame)) return 2;
+    if ([caption isEqualToString:@"我的"] ||
+        (caption.length && [caption caseInsensitiveCompare:@"Me"]==NSOrderedSame)) return 4;
+    return 0;
+}
+
+static CGRect NMHomeBarPartRect(UIView *part, UIView *bar, CGRect bounds) {
+    if (!part || part.hidden || part.alpha<.05 || CGRectIsEmpty(part.bounds)) return CGRectNull;
+    CGRect rect=[part convertRect:part.bounds toView:bar];
+    if (!isfinite(rect.origin.x) || !isfinite(rect.origin.y) ||
+        !isfinite(rect.size.width) || !isfinite(rect.size.height)) return CGRectNull;
+    CGRect visible=CGRectIntersection(rect,bounds);
+    for (UIView *parent=part.superview; parent && parent!=bar; parent=parent.superview) {
+        if (parent.hidden || parent.alpha<.05) return CGRectNull;
+        if (parent.clipsToBounds)
+            visible=CGRectIntersection(visible,[parent convertRect:parent.bounds toView:bar]);
+    }
+    return CGRectIsEmpty(visible) ? CGRectNull : visible;
+}
+
+static NSUInteger NMHomeBarBitCount(NSUInteger mask) {
+    return (mask&1 ? 1 : 0)+(mask&2 ? 1 : 0)+(mask&4 ? 1 : 0);
+}
+
+static CGRect NMHomeBarVisualBounds(UIView *bar, CGRect bounds, NSUInteger *buttons,
+                                     NSUInteger *pieces, NSUInteger *homeCaptions) {
     CGRect ink=CGRectNull;
-    NSUInteger checked=0;
+    NSUInteger slots=0,captions=0,visuals=0;
+    NSMutableArray<UIView *> *queue=[NSMutableArray array];
+    const NSUInteger limit=72;
     for (UIView *child in bar.subviews) {
-        if (++checked>24) break;
-        if (child.hidden || child.alpha<.05 || ![child isKindOfClass:UIButton.class]) continue;
-        UIButton *button=(UIButton *)child;
-        if (!CGRectIntersectsRect([button convertRect:button.bounds toView:bar],bounds)) continue;
-        if (buttons) (*buttons)++;
-        UIView *image=button.imageView, *title=button.titleLabel;
-        for (id candidate in @[(id)image ?: NSNull.null,(id)title ?: NSNull.null]) {
-            if (![candidate isKindOfClass:UIView.class]) continue;
-            UIView *part=candidate;
-            if (part.hidden || part.alpha<.05 ||
-                ![part isDescendantOfView:button] || CGRectIsEmpty(part.bounds)) continue;
-            CGRect rect=[part convertRect:part.bounds toView:bar];
-            if (!isfinite(rect.origin.x) || !isfinite(rect.origin.y) ||
-                !isfinite(rect.size.width) || !isfinite(rect.size.height)) continue;
-            rect=CGRectIntersection(rect,bounds);
-            if (CGRectIsEmpty(rect)) continue;
-            ink=CGRectUnion(ink,rect);
-            if (pieces) (*pieces)++;
+        if (queue.count>=limit) break;
+        [queue addObject:child];
+    }
+    for (NSUInteger i=0; i<queue.count; i++) {
+        UIView *child=queue[i];
+        if (child.hidden || child.alpha<.05 || [child isKindOfClass:UIScrollView.class]) continue;
+        if ([child isKindOfClass:UIVisualEffectView.class]) {
+            // Real UIKit content, not the effect's private backdrop tree.
+            UIView *content=((UIVisualEffectView *)child).contentView;
+            if (!content.hidden && content.alpha>=.05) for (UIView *node in content.subviews) {
+                if (queue.count>=limit) break;
+                [queue addObject:node];
+            }
+            continue;
+        }
+        NSString *name=NSStringFromClass(object_getClass(child));
+        if ([name hasPrefix:@"NMTabBarPlaying"] || [name hasPrefix:@"_NMTabBarMedia"] ||
+            [name hasPrefix:@"NMTabBarMedia"]) continue;
+        CGRect rect=NMHomeBarPartRect(child,bar,bounds);
+        NSUInteger caption=0;
+        if ([child isKindOfClass:UILabel.class]) caption=NMHomeBarCaptionBit(((UILabel *)child).text);
+        if (!caption && child.isAccessibilityElement) caption=NMHomeBarCaptionBit(child.accessibilityLabel);
+        BOOL control=[child isKindOfClass:UIControl.class] &&
+            ((UIControl *)child).enabled && child.userInteractionEnabled;
+        // Only small, row-sized native controls or known captions count.
+        // Full-width wrapper controls cannot certify an actual navigation row.
+        BOOL rowPiece=!CGRectIsNull(rect) && CGRectGetWidth(bounds)>0 &&
+            CGRectGetWidth(rect)>=10 && CGRectGetWidth(rect)<=CGRectGetWidth(bounds)*.48 &&
+            CGRectGetHeight(rect)>=10 && CGRectGetHeight(rect)<=96;
+        if (rowPiece && (control || caption)) {
+            CGFloat fraction=(CGRectGetMidX(rect)-CGRectGetMinX(bounds))/CGRectGetWidth(bounds);
+            NSUInteger column=(NSUInteger)MAX(0,MIN(2,floor(fraction*3)));
+            slots|=(1UL<<column);
+            captions|=caption;
+            if (caption) { ink=CGRectUnion(ink,rect); visuals++; }
+            if ([child isKindOfClass:UIButton.class]) {
+                UIButton *button=(UIButton *)child;
+                for (id candidate in @[(id)button.imageView ?: NSNull.null,
+                                       (id)button.titleLabel ?: NSNull.null]) {
+                    if (![candidate isKindOfClass:UIView.class] ||
+                        ![(UIView *)candidate isDescendantOfView:button]) continue;
+                    CGRect part=NMHomeBarPartRect(candidate,bar,bounds);
+                    if (!CGRectIsNull(part)) { ink=CGRectUnion(ink,part); visuals++; }
+                }
+            }
+        }
+        if ([child isKindOfClass:UILabel.class] || [child isKindOfClass:UIImageView.class]) continue;
+        for (UIView *node in child.subviews) {
+            if (queue.count>=limit) break;
+            [queue addObject:node];
         }
     }
+    if (buttons) *buttons=NMHomeBarBitCount(slots);
+    if (pieces) *pieces=visuals;
+    if (homeCaptions) *homeCaptions=NMHomeBarBitCount(captions);
     return ink;
+}
+
+NSUInteger NMHomeBarLiveControlCount(UIView *bar, CGRect bounds, NSUInteger *homeCaptions) {
+    NSUInteger buttons=0;
+    NMHomeBarVisualBounds(bar,bounds,&buttons,NULL,homeCaptions);
+    return buttons;
 }
 
 NMHomeBarLayout NMHomeBarLayoutForLiveControls(UIView *bar, CGRect bounds, NMHomeBarStyle style) {
     return NMHomeBarLayoutIncludingVisualBounds(bounds,bar.safeAreaInsets.bottom,style,
-        NMHomeBarVisualBounds(bar,bounds,NULL,NULL));
+        NMHomeBarVisualBounds(bar,bounds,NULL,NULL,NULL));
 }
 
 static NSDictionary *lastHomeBarGeometry;
 void NMHomeBarRecordGeometry(UIView *bar, CGRect bounds, NMHomeBarStyle style,
     UIVisualEffectView *material, NSString *rendererReason) {
     if (!NSThread.isMainThread || !bar.window || material.superview!=bar || !material.effect) return;
-    NSUInteger buttons=0,pieces=0;
-    CGRect ink=NMHomeBarVisualBounds(bar,bounds,&buttons,&pieces);
+    NSUInteger buttons=0,pieces=0,captions=0;
+    CGRect ink=NMHomeBarVisualBounds(bar,bounds,&buttons,&pieces,&captions);
     NMHomeBarLayout base=NMHomeBarLayoutForBounds(bounds,bar.safeAreaInsets.bottom,style);
     lastHomeBarGeometry=@{@"uptime":@(NSProcessInfo.processInfo.systemUptime),
         @"bounds":NSStringFromCGRect(bounds),@"requestedFrame":NSStringFromCGRect(base.frame),
         @"installedFrame":NSStringFromCGRect(material.frame),
         @"visualBounds":pieces ? NSStringFromCGRect(ink) : @"unobserved",
-        @"buttons":@(buttons),@"visualPieces":@(pieces),
+        @"targetClass":NSStringFromClass(object_getClass(bar)),
+        @"buttons":@(buttons),@"homeCaptions":@(captions),@"visualPieces":@(pieces),
         @"expanded":@(!NMOverlayFrameMatches(base.frame,material.frame)),
         @"coversObservedInk":@(pieces>0 && CGRectContainsRect(material.frame,ink)),
         @"material":rendererReason ?: @"unknown",@"native":@(NMIsLiquidGlass(material.effect)),
