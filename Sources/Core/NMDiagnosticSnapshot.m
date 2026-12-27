@@ -311,6 +311,7 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
             visual[@"policyChecks"] ?: @0,visual[@"reusedLayouts"] ?: @0];
         [text appendFormat:@"- bars homeBarReady=%@ nativeGlassMounted=%@ blurMounted=%@\n",
             visual[@"homeBarReady"] ?: @0,visual[@"nativeGlassMounted"] ?: @0,visual[@"blurMounted"] ?: @0];
+        [text appendFormat:@"- homeBarGeometry (historical mount, not live proof) %@\n",visual[@"lastHomeBarGeometry"] ?: @{}];
         [text appendFormat:@"- hostMatch passes=%@ lastViews=%@ limitHits=%@\n",
             visual[@"hostPasses"] ?: @0,visual[@"hostNodes"] ?: @0,visual[@"hostLimitHits"] ?: @0];
         for (NSString *check in visual[@"hostContainers"][@"checks"])

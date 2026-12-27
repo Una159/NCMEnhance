@@ -8,6 +8,14 @@ typedef struct {
     CGFloat radius;
 } NMHomeBarLayout;
 FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutForBounds(CGRect bounds, CGFloat safeBottom, NMHomeBarStyle style);
+// Extend the capsule only as necessary to cover visible button artwork.
+// Control frames, hit targets and the system gesture area are unchanged.
+FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutIncludingVisualBounds(CGRect bounds, CGFloat safeBottom,
+    NMHomeBarStyle style, CGRect visuals);
+FOUNDATION_EXPORT NMHomeBarLayout NMHomeBarLayoutForLiveControls(UIView *bar, CGRect bounds, NMHomeBarStyle style);
+FOUNDATION_EXPORT void NMHomeBarRecordGeometry(UIView *bar, CGRect bounds, NMHomeBarStyle style,
+    UIVisualEffectView *material, NSString *rendererReason);
+FOUNDATION_EXPORT NSDictionary *NMHomeBarLastGeometryReport(void);
 // Reasons describe how an effect was chosen. Only the simulator test
 // measures rendered pixels, and only on its own synthetic surfaces.
 FOUNDATION_EXPORT UIVisualEffect *NMCreateBarMaterial(NMBarMaterialMode mode, NMBarRenderer renderer,

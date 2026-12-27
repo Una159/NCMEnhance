@@ -2584,6 +2584,16 @@ typedef void (^NMStage)(NMVisualTestApp *app);
                       @"Slider limits clipped a narrow or compact tab bar");
             }
         }
+        // Fit the background around observed artwork, not around hit targets.
+        CGRect barBounds=CGRectMake(0,0,390,88);
+        CGRect ink=CGRectMake(6,2,378,48);
+        NMHomeBarLayout requested=NMHomeBarLayoutForBounds(barBounds,30,extreme);
+        NMHomeBarLayout fitted=NMHomeBarLayoutIncludingVisualBounds(barBounds,30,extreme,ink);
+        Check(CGRectContainsRect(fitted.frame,ink) && fitted.frame.size.width>requested.frame.size.width &&
+              CGRectGetMaxY(fitted.frame)<=58 && CGRectContainsRect(barBounds,fitted.frame),
+              @"Fitted material clipped button artwork or invaded the gesture area");
+        NMHomeBarLayout missing=NMHomeBarLayoutIncludingVisualBounds(barBounds,30,extreme,CGRectNull);
+        Check(CGRectEqualToRect(missing.frame,requested.frame),@"Unobserved buttons modified the requested style");
         Set(@"experience.internal_ads",YES);
         app.trialSettings=Saved();
         app.beforeReview=NMInterfaceVerificationSnapshot();

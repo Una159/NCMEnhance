@@ -528,17 +528,22 @@ static BOOL NMStrongIntact(UIView *view, NMStrongMount *state) {
          [state.backing.backgroundColor isEqual:UIColor.clearColor]));
 }
 
+static CGRect NMStrongTabBounds(UIView *view) {
+    CGRect frame=view.bounds;
+    if ([NMStrongName(view) isEqual:@"NMFlatTabBarHostView"] && frame.size.height>96) {
+        CGFloat height=MIN(frame.size.height,64+view.safeAreaInsets.bottom);
+        frame.origin.y=CGRectGetMaxY(frame)-height;
+        frame.size.height=height;
+    }
+    return frame;
+}
+
 static CGRect NMStrongFrame(UIView *view, NSString *role, CGFloat *radius, NMBarMaterialMode *mode) {
     CGRect frame=view.bounds;
     NMHomeBarStyle style=NMHomeBarSavedStyle();
     *mode=NMBarMaterialStandard;
     if ([role isEqual:@"tab"]) {
-        if ([NMStrongName(view) isEqual:@"NMFlatTabBarHostView"] && frame.size.height>96) {
-            CGFloat height=MIN(frame.size.height,64+view.safeAreaInsets.bottom);
-            frame.origin.y=CGRectGetMaxY(frame)-height;
-            frame.size.height=height;
-        }
-        NMHomeBarLayout geometry=NMHomeBarLayoutForBounds(frame,view.safeAreaInsets.bottom,style);
+        NMHomeBarLayout geometry=NMHomeBarLayoutForLiveControls(view,NMStrongTabBounds(view),style);
         *radius=geometry.radius;
         *mode=style.mode;
         return geometry.frame;
@@ -665,6 +670,8 @@ static void NMStrongMountCandidate(NMStrongCandidate *candidate, UIWindow *windo
     if (!currentRim || !CGColorEqualToColor(currentRim,rim.CGColor))
         state.material.layer.borderColor=rim.CGColor;
     else unchangedRims++;
+    if ([candidate.role isEqual:@"tab"])
+        NMHomeBarRecordGeometry(view,NMStrongTabBounds(view),savedStyle,state.material,state.materialReason);
 }
 
 static BOOL NMStrongClippedBranch(UIView *view, UIWindow *window) {

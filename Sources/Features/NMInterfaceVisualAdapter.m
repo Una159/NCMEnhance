@@ -459,13 +459,88 @@ NMHomeBarLayout NMHomeBarLayoutForBounds(CGRect bounds, CGFloat safeBottom, NMHo
     return (NMHomeBarLayout){frame,MIN(frame.size.width,frame.size.height)*0.5*rounding};
 }
 
+// Do not shrink hit targets or reposition native buttons to fit a capsule.
+// Only widen its inert background within the available non-gesture area.
+NMHomeBarLayout NMHomeBarLayoutIncludingVisualBounds(CGRect bounds, CGFloat safeBottom,
+    NMHomeBarStyle style, CGRect visuals) {
+    NMHomeBarLayout base=NMHomeBarLayoutForBounds(bounds,safeBottom,style);
+    if (CGRectIsEmpty(base.frame) || CGRectIsNull(visuals) || CGRectIsEmpty(visuals) ||
+        !isfinite(visuals.origin.x) || !isfinite(visuals.origin.y) ||
+        !isfinite(visuals.size.width) || !isfinite(visuals.size.height)) return base;
+    CGFloat bottom=MIN(MAX(0,isfinite(safeBottom) ? safeBottom : 0),MAX(0,bounds.size.height-50));
+    CGRect usable=UIEdgeInsetsInsetRect(bounds,UIEdgeInsetsMake(0,0,bottom,0));
+    CGRect ink=CGRectIntersection(usable,visuals);
+    if (CGRectIsEmpty(ink)) return base;
+    CGRect padded=CGRectIntersection(usable,CGRectInset(ink,-3,-3));
+    CGRect frame=CGRectUnion(base.frame,padded);
+    CGFloat rounding=MAX(25,MIN(100,style.roundness))/100.0;
+    return (NMHomeBarLayout){frame,MIN(frame.size.width,frame.size.height)*.5*rounding};
+}
+
+// Limited to existing direct UIKit buttons and their public image/title
+// surfaces. No text, images, selectors, arbitrary hierarchy scans, or
+// control mutations. Unrecognized controls leave the requested layout alone.
+static CGRect NMHomeBarVisualBounds(UIView *bar, CGRect bounds, NSUInteger *buttons, NSUInteger *pieces) {
+    CGRect ink=CGRectNull;
+    NSUInteger checked=0;
+    for (UIView *child in bar.subviews) {
+        if (++checked>24) break;
+        if (child.hidden || child.alpha<.05 || ![child isKindOfClass:UIButton.class]) continue;
+        UIButton *button=(UIButton *)child;
+        if (!CGRectIntersectsRect([button convertRect:button.bounds toView:bar],bounds)) continue;
+        if (buttons) (*buttons)++;
+        UIView *image=button.imageView, *title=button.titleLabel;
+        for (id candidate in @[(id)image ?: NSNull.null,(id)title ?: NSNull.null]) {
+            if (![candidate isKindOfClass:UIView.class]) continue;
+            UIView *part=candidate;
+            if (part.hidden || part.alpha<.05 ||
+                ![part isDescendantOfView:button] || CGRectIsEmpty(part.bounds)) continue;
+            CGRect rect=[part convertRect:part.bounds toView:bar];
+            if (!isfinite(rect.origin.x) || !isfinite(rect.origin.y) ||
+                !isfinite(rect.size.width) || !isfinite(rect.size.height)) continue;
+            rect=CGRectIntersection(rect,bounds);
+            if (CGRectIsEmpty(rect)) continue;
+            ink=CGRectUnion(ink,rect);
+            if (pieces) (*pieces)++;
+        }
+    }
+    return ink;
+}
+
+NMHomeBarLayout NMHomeBarLayoutForLiveControls(UIView *bar, CGRect bounds, NMHomeBarStyle style) {
+    return NMHomeBarLayoutIncludingVisualBounds(bounds,bar.safeAreaInsets.bottom,style,
+        NMHomeBarVisualBounds(bar,bounds,NULL,NULL));
+}
+
+static NSDictionary *lastHomeBarGeometry;
+void NMHomeBarRecordGeometry(UIView *bar, CGRect bounds, NMHomeBarStyle style,
+    UIVisualEffectView *material, NSString *rendererReason) {
+    if (!NSThread.isMainThread || !bar.window || material.superview!=bar || !material.effect) return;
+    NSUInteger buttons=0,pieces=0;
+    CGRect ink=NMHomeBarVisualBounds(bar,bounds,&buttons,&pieces);
+    NMHomeBarLayout base=NMHomeBarLayoutForBounds(bounds,bar.safeAreaInsets.bottom,style);
+    lastHomeBarGeometry=@{@"uptime":@(NSProcessInfo.processInfo.systemUptime),
+        @"bounds":NSStringFromCGRect(bounds),@"requestedFrame":NSStringFromCGRect(base.frame),
+        @"installedFrame":NSStringFromCGRect(material.frame),
+        @"visualBounds":pieces ? NSStringFromCGRect(ink) : @"unobserved",
+        @"buttons":@(buttons),@"visualPieces":@(pieces),
+        @"expanded":@(!NMOverlayFrameMatches(base.frame,material.frame)),
+        @"coversObservedInk":@(pieces>0 && CGRectContainsRect(material.frame,ink)),
+        @"material":rendererReason ?: @"unknown",@"native":@(NMIsLiquidGlass(material.effect)),
+        @"interactiveOverlay":@(material.userInteractionEnabled)};
+}
+
+NSDictionary *NMHomeBarLastGeometryReport(void) {
+    return NSThread.isMainThread ? (lastHomeBarGeometry ?: @{}) : @{};
+}
+
 static BOOL NMUseHomeLayout(UIView *view) {
     return [NMHostRoleForView(view) isEqual:@"tab"];
 }
 
 static NMHomeBarLayout NMBarLayout(UIView *view) {
     if (NMUseHomeLayout(view))
-        return NMHomeBarLayoutForBounds(view.bounds,view.safeAreaInsets.bottom,NMCurrentHomeStyle());
+        return NMHomeBarLayoutForLiveControls(view,view.bounds,NMCurrentHomeStyle());
     return (NMHomeBarLayout){view.bounds,view.layer.cornerRadius};
 }
 
@@ -626,6 +701,8 @@ static BOOL NMUpdateOverlay(UIView *view, NMInterfaceVisualState *state, NMVisua
         overlay.layer.cornerRadius=radius;
         changed=YES;
     }
+    if ((material & NMVisualTabGlass) && NMUseHomeLayout(view))
+        NMHomeBarRecordGeometry(view,view.bounds,NMCurrentHomeStyle(),overlay,state.materialReason);
     return changed;
 }
 
@@ -1051,7 +1128,8 @@ NSDictionary *NMInterfaceVisualAdapterSnapshot(void) {
     return @{
         @"liveAvailable":@YES, @"refreshPending":@(refreshScheduled), @"preview":previewState,
         @"strongGlass":NMStrongGlassSnapshot(),
-        @"hostContainers":hostReport,@"hostPasses":@(hostPasses),@"hostNodes":@(hostNodes),
+        @"hostContainers":hostReport,@"hostPasses":@(hostPasses),
+        @"lastHomeBarGeometry":NMHomeBarLastGeometryReport(),@"hostNodes":@(hostNodes),
         @"hostLimitHits":@(hostLimitHits),
         @"homeBarReady":@([hostReport[@"byRole"][@"tab"] isEqual:@"ready"]), @"nativeGlassMounted":@(glass), @"blurMounted":@(blur),
         @"barMaterials":[summary componentsJoinedByString:@","],

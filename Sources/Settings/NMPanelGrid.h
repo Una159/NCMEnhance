@@ -26,6 +26,8 @@ THE SOFTWARE.
 */
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import "../Features/NMInterfaceVisualAdapter.h"
+#import "../Features/NMInterfaceHierarchyObserver.h"
 
 @interface NMPanelGrid : UIView
 @property(nonatomic,strong) UIImage *panelImage;
@@ -75,6 +77,7 @@ THE SOFTWARE.
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title=@"面板布局测量";
+    NMInterfaceHierarchyMarkSettingsRoot(self.view);
     self.view.backgroundColor=UIColor.systemBackgroundColor;
     UILabel *info=[UILabel new];
     info.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -92,7 +95,11 @@ THE SOFTWARE.
     self.grid.backgroundColor=UIColor.secondarySystemBackgroundColor;
     self.grid.accessibilityLabel=@"插件面板布局快照";
     self.grid.isAccessibilityElement=YES;
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[info,spacing,self.grid]];
+    UIButton *barReport=[UIButton buttonWithType:UIButtonTypeSystem];
+    [barReport setTitle:@"底栏诊断" forState:UIControlStateNormal];
+    [barReport addTarget:self action:@selector(showBarReport) forControlEvents:UIControlEventTouchUpInside];
+    [barReport setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[info,spacing,barReport,self.grid]];
     stack.axis=UILayoutConstraintAxisVertical;
     stack.spacing=12;
     stack.translatesAutoresizingMaskIntoConstraints=NO;
@@ -106,6 +113,22 @@ THE SOFTWARE.
     ]];
     [info setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     [spacing setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+}
+- (void)showBarReport {
+    NSDictionary *sample=NMHomeBarLastGeometryReport();
+    NSString *message=sample.count ? [NSString stringWithFormat:
+        @"历史挂载记录（不是当前画面）\n原生 UIButton：%@，可测图标/文字：%@\n容器：%@\n请求材质：%@\n实际材质：%@\n可测内容：%@\n原生玻璃：%@；材质原因：%@\n内容覆盖：%@；材质拦截触摸：%@",
+        sample[@"buttons"],sample[@"visualPieces"],sample[@"bounds"],sample[@"requestedFrame"],
+        sample[@"installedFrame"],sample[@"visualBounds"],[sample[@"native"] boolValue]?@"是":@"否",
+        sample[@"material"],[sample[@"visualPieces"] unsignedIntegerValue]==0 ? @"未观测" :
+        [sample[@"coversObservedInk"] boolValue]?@"是":@"否",[sample[@"interactiveOverlay"] boolValue]?@"是":@"否"] :
+        @"尚无底栏挂载记录。请手动开启底栏玻璃，回到首页观察，再返回此页。";
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"底栏诊断" message:message
+        preferredStyle:UIAlertControllerStyleAlert];
+    if (sample.count) [alert addAction:[UIAlertAction actionWithTitle:@"复制记录" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) { UIPasteboard.generalPasteboard.string=message; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)updateGrid:(UISegmentedControl *)sender {
     const CGFloat steps[]={0,8,16,24};
