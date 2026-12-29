@@ -206,7 +206,7 @@ int main(void) {
                 [defaults setObject:@{@"unexpected":@YES} forKey:key];
                 Check(!NMPreferenceBool(key,YES),@"malformed saved feature stays disabled");
                 NMSetPreferenceBool(key,YES);
-                Check(NMPreferenceBool(key,NO)==!([@[NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,NMPreferencePlaybackSurfaceDiagnostics] containsObject:key]),@"focused opt-in preserved; paused feature stays off");
+                Check(NMPreferenceBool(key,NO)==!([@[NMPreferenceInterfaceHierarchyObserver,NMPreferenceHostNavigationDiagnostics,NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,NMPreferencePlaybackSurfaceDiagnostics] containsObject:key]),@"focused opt-in preserved; paused feature stays off");
                 NMSetPreferenceBool(key,NO);
                 Check(!NMPreferenceBool(key,YES),@"explicit disabled feature preserved");
             } @finally {

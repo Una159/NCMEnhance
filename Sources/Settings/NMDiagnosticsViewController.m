@@ -1,134 +1,65 @@
 #import "NMDiagnosticsViewController.h"
-#import "NMVisualDebug.h"
-#import "../Core/NMDiagnosticSnapshot.h"
-#import "../Core/NMFeatureRegistry.h"
-#import "../Core/NMFeatureStatus.h"
-#import "../Core/NMVisualPreview.h"
+#import "../Features/NMStrongGlassAdapter.h"
 #import "../Core/NMBuildIdentity.h"
-#import "../Core/NMSettingsHome.h"
+
+NSDictionary *NMLightweightBarDiagnosticSnapshot(void) {
+    if (!NSThread.isMainThread) return @{};
+    NSDictionary *glass=NMStrongGlassSnapshot();
+    return @{@"schema":@1, @"scope":@"home-and-full-player",
+        @"build":NM_BUILD_NUMBER, @"commit":NM_BUILD_COMMIT,
+        @"app":NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"unknown",
+        @"system":UIDevice.currentDevice.systemVersion ?: @"unknown",
+        @"capturedUptime":@(NSProcessInfo.processInfo.systemUptime),
+        @"strongGlass":glass ?: @{}};
+}
 
 @interface NMDiagnosticsViewController ()
-@property(nonatomic,strong) NMDiagnosticSnapshot *snapshot;
-@property(nonatomic,copy) NSArray<NSString *> *classNames;
-@property(nonatomic,copy) NSArray<NMFeatureDescriptor *> *features;
+@property(nonatomic,copy) NSDictionary *report;
 @end
 
 @implementation NMDiagnosticsViewController
-
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"运行状态";
-    self.classNames = @[];
-    self.features = NMAllFeatures();
-    self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 60.0;
-    self.navigationItem.rightBarButtonItem =
-        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
-                                                     target:self
-                                                     action:@selector(refreshSnapshot)];
-    UIBarButtonItem *visual=[[UIBarButtonItem alloc] initWithTitle:@"可视化调试" style:UIBarButtonItemStylePlain target:self action:@selector(openVisualDebug)];
-    self.navigationItem.rightBarButtonItems=@[self.navigationItem.rightBarButtonItem,visual];
+    self.title=@"底栏诊断";
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight=88;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshSnapshot)];
 }
-
-- (void)openVisualDebug {
-    NMOpenVisualDebug(self.view.window);
-}
-
 - (void)refreshSnapshot {
-    self.snapshot = [NMDiagnosticSnapshot capture];
-    self.classNames = [[self.snapshot.classStates allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    self.report=NMLightweightBarDiagnosticSnapshot();
     [self.tableView reloadData];
 }
-
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return self.snapshot ? 4 : 1;
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (!self.snapshot) return self.features.count;
-    if (section == 0) return [self.snapshot.visualSnapshot[@"preview"] count] ? 8 : 7;
-    if (section == 1) return self.snapshot.settingsPageMetrics.count;
-    if (section == 2) return self.classNames.count;
-    return self.features.count;
-}
-
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 2; }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == 0) {
-        if (!self.snapshot) return @"已保存的开关 · 点右上角刷新采集运行状态";
-        NSString *time=[NSDateFormatter localizedStringFromDate:self.snapshot.capturedAt
-            dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle];
-        return [NSString stringWithFormat:@"环境 · %@",time ?: @"未知"];
-    }
-    if (section == 1) return self.snapshot.settingsPageMetrics.count ? @"插件页面 · 本次运行" : nil;
-    if (section == 2) return self.snapshot ? @"运行时组件" : nil;
-    return @"功能开关（开启不代表已生效）";
+    return self.report ? @"最近一次宿主识别" : @"点右上角刷新采集";
 }
-
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==3 && self.snapshot)
-        return @"挂载数仅统计采集时仍在窗口中的已确认组件，不代表效果可见。切回原页面核对后，可在此重新刷新。";
-    if (section!=1 || !self.snapshot.settingsPageMetrics.count) return nil;
-    return @"耗时按最近一次 / 最长一次显示。显示耗时包含转场动画，搜索耗时不含输入等待。整表刷新仅统计插件主动调用。";
+    return @"先在网易云首页和全屏播放页开启对应功能并停留，再返回这里刷新。采集已有渲染状态，不开启额外扫描。最近挂载不代表肉眼可见或点击正常。";
 }
-
-- (UITableViewCell *)cellForTableView:(UITableView *)tableView {
-    static NSString *identifier = @"NMDiagnosticCell";
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
-    cell.accessoryType = UITableViewCellAccessoryNone;
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    cell.textLabel.numberOfLines = 0;
-    cell.detailTextLabel.numberOfLines = 0;
-    cell.textLabel.adjustsFontForContentSizeCategory = YES;
-    cell.detailTextLabel.adjustsFontForContentSizeCategory = YES;
-    return cell;
-}
-
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = [self cellForTableView:tableView];
-    if (self.snapshot && indexPath.section == 0) {
-        if (indexPath.row==7) {
-            NSDictionary *state=self.snapshot.visualSnapshot[@"preview"];
-            NMFeatureDescriptor *target=NMFeatureWithIdentifier(state[@"identifier"]);
-            cell.textLabel.text=@"视觉预览 · 采集时";
-            cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@\n%@",
-                target.title ?: @"未知效果",NMVisualPreviewEndText(state),NMVisualPreviewResultText(state)];
-            return cell;
-        }
-        NSArray *titles = @[@"Bundle", @"网易云版本", @"网易云构建", @"iOS", @"设备", @"插件构建", @"插件提交"];
-        NSArray *values = @[
-            self.snapshot.bundleIdentifier ?: @"unknown",
-            self.snapshot.appVersion ?: @"unknown",
-            self.snapshot.buildVersion ?: @"unknown",
-            self.snapshot.systemVersion ?: @"unknown",
-            self.snapshot.deviceModel ?: @"unknown",
-            NM_BUILD_NUMBER,
-            NM_BUILD_COMMIT
-        ];
-        cell.textLabel.text = titles[indexPath.row];
-        cell.detailTextLabel.text = values[indexPath.row];
-        return cell;
-    }
-
-    if (indexPath.section == 1) {
-        NSDictionary *page=self.snapshot.settingsPageMetrics[indexPath.row];
-        cell.textLabel.text=page[@"title"];
-        cell.detailTextLabel.text=[NMSettingsPageMetrics detailForPage:page];
-        return cell;
-    }
-
-    if (indexPath.section == 2) {
-        NSString *name = self.classNames[indexPath.row];
-        cell.textLabel.text = name;
-        cell.detailTextLabel.text = self.snapshot.classStates[name];
-        return cell;
-    }
-
-    NMFeatureDescriptor *feature = self.features[indexPath.row];
-    cell.textLabel.text = feature.title;
-    BOOL enabled=self.snapshot ? [self.snapshot.featureStates[feature.identifier] boolValue] : NMFeatureIsEnabled(feature);
-    cell.detailTextLabel.text=NMFeatureStatusWithVisualSnapshot(feature.identifier,enabled,
-                                                               feature.availability,self.snapshot.visualSnapshot);
+    static NSString *identifier=@"NMBarDiagnostic";
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:identifier];
+    if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
+    cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    cell.textLabel.textColor=UIColor.labelColor;
+    cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
+    cell.detailTextLabel.numberOfLines=0;
+    NSString *role=indexPath.row==0 ? @"tab" : @"player";
+    cell.textLabel.text=indexPath.row==0 ? @"首页底栏" : @"全屏播放器底栏";
+    NSDictionary *glass=self.report[@"strongGlass"];
+    if (!self.report) { cell.detailTextLabel.text=@"尚未采集"; return cell; }
+    BOOL requested=[glass[@"requested"][role] boolValue];
+    NSDictionary *pass=glass[@"lastHostRolePass"][role];
+    NSDictionary *evidence=glass[@"lastRoleEvidence"][role];
+    NSString *state=!requested ? @"已关闭" : !pass ? @"尚无宿主记录" :
+        ![pass[@"matched"] unsignedIntegerValue] ? @"未识别目标" :
+        ![pass[@"mounted"] unsignedIntegerValue] ? @"已识别，未挂载" : @"最近已挂载，待真机确认";
+    NSString *age=pass[@"uptime"] ?
+        [NSString stringWithFormat:@"%.0f 秒前",MAX(0.0,[self.report[@"capturedUptime"] doubleValue]-[pass[@"uptime"] doubleValue])] : @"无记录";
+    cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@\n匹配 %@｜挂载 %@｜原生材质 %@\n最近目标：%@\n候选类别：%@",
+        state,age,pass[@"matched"] ?: @0,pass[@"mounted"] ?: @0,pass[@"native"] ?: @0,
+        glass[@"lastTarget"][role] ?: @"无",evidence[@"classes"] ?: @"无"];
     return cell;
 }
 @end

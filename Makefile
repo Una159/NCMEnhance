@@ -74,15 +74,7 @@ NeteaseCloudMusicTweak_FILES = \
     Sources/Settings/NMSettingsDataSource.m \
     Sources/Settings/NMPanelTheme.m \
     Sources/Settings/NMDiagnosticsViewController.m \
-    Sources/Settings/NMVisualDebug.m \
     Sources/Settings/NMExperienceStatisticsViewController.m \
-    Sources/Settings/NMRuntimeInspectorViewController.m \
-    Sources/Settings/NMEventLogViewController.m \
-    Sources/Settings/NMSelfCheckViewController.m \
-    Sources/Settings/NMSettingsProbeViewController.m \
-    Sources/Settings/NMHostLifecycleViewController.m \
-    Sources/Settings/NMBridgeEvidenceViewController.m \
-    Sources/Settings/NMContractVerificationViewController.m \
     Sources/Settings/NMInterfaceVerificationViewController.m \
     Sources/Settings/NMHomeBarStyleViewController.m \
     Sources/Settings/NMVisualPreviewViewController.m \

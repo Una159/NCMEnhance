@@ -1146,43 +1146,38 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 }
 
 - (void)planPluginNavigation {
-    [self add:@"open grouped diagnostics and its original verification route" delay:0.3 check:^(NMVisualTestApp *app) {
+    [self add:@"open lightweight diagnostics" delay:0.3 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *home=(id)app.navigation.topViewController;
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
         Select(home,2,0);
     }];
-    [self add:@"diagnostic actions remain reachable" delay:0.85 check:^(NMVisualTestApp *app) {
+    [self add:@"diagnostics has no default debug toolbar or redundant pages" delay:0.85 check:^(NMVisualTestApp *app) {
         NMEnhanceSettingsController *panel=(id)app.navigation.topViewController;
-        VerifyRows(panel,4);
-        Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections>=5,
-              @"Advanced must contain grouped diagnostics and configuration");
-        UIBarButtonItem *debug=panel.navigationItem.rightBarButtonItem;
-        Check(!panel.navigationItem.searchController &&
-              [debug.accessibilityIdentifier isEqual:@"NCMEnhance.diagnostics.menu"] &&
-              debug.menu.children.count==2,@"Advanced must expose one native debug menu");
-        NSUInteger rows=0, reports=0, verification=0;
-        NSIndexPath *verificationPath=nil;
+        Check(app.navigation.viewControllers.count==2 && panel.tableView.numberOfSections==3,
+              @"Diagnostics should contain only bar status, export and configuration");
+        Check(!panel.navigationItem.rightBarButtonItem,@"No debug toolbar without a legacy backup");
+        NSUInteger rows=0, reports=0;
+        NSIndexPath *statusPath=nil;
         for (NSInteger i=0;i<panel.tableView.numberOfSections;i++) {
             rows+=[panel.tableView numberOfRowsInSection:i];
             for (NSInteger row=0;row<[panel.tableView numberOfRowsInSection:i];row++) {
                 NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:i];
                 UITableViewCell *cell=[panel tableView:panel.tableView cellForRowAtIndexPath:path];
-                if ([cell.textLabel.text isEqual:@"导出完整诊断"]) reports++;
-                if ([cell.textLabel.text isEqual:@"主界面组件验证"]) {
-                    verification++;
-                    verificationPath=path;
-                }
-                Check(![cell.accessoryView.accessibilityIdentifier isEqual:NMTabGlassID],@"Focus switch duplicated in Advanced");
+                if ([cell.textLabel.text isEqual:@"导出底栏诊断"]) reports++;
+                if ([cell.textLabel.text isEqual:@"底栏诊断"]) statusPath=path;
+                Check(![cell.accessoryView isKindOfClass:UISwitch.class],@"Diagnostics must not enable background scans");
             }
         }
-        Check(rows>=12 && reports==1 && verification==1,@"Advanced lost essential tools or duplicated routes");
+        Check(rows==6 && reports==1 && statusPath,@"One status and one export plus configuration actions");
         Capture(app.window,@"diagnostics-light.png");
-        Select(panel,verificationPath.section,verificationPath.row);
+        Select(panel,statusPath.section,statusPath.row);
     }];
-    [self add:@"confirmation view from diagnostics" delay:0.75 check:^(NMVisualTestApp *app) {
-        Check(app.navigation.viewControllers.count==3 &&
-              [app.navigation.topViewController isKindOfClass:NMInterfaceVerificationViewController.class],
-              @"Diagnostics no longer opens verification");
+    [self add:@"on-demand status page" delay:0.75 check:^(NMVisualTestApp *app) {
+        UITableViewController *page=(id)app.navigation.topViewController;
+        Check(app.navigation.viewControllers.count==3 && [page.title isEqual:@"底栏诊断"],
+              @"Diagnostics route must show bar status");
+        Check([page.tableView numberOfRowsInSection:0]==2,@"Home and full player must stay separate");
+        PressItem(page.navigationItem.rightBarButtonItem);
         [app.navigation popToRootViewControllerAnimated:NO];
     }];
     [self add:@"open interface again for large text" delay:0.25 check:^(NMVisualTestApp *app) {

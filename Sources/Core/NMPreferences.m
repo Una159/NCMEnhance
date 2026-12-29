@@ -50,6 +50,8 @@ static BOOL NMPreferencePausedForTabFocus(NSString *key) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         paused=[NSSet setWithArray:@[
+            NMPreferenceInterfaceHierarchyObserver,
+            NMPreferenceHostNavigationDiagnostics,
             NMPreferenceAdaptiveSettingsAppearance,
             NMPreferenceInterfaceVerifiedVisualAdapter,
             NMPreferenceInterfacePlaybarGlass,

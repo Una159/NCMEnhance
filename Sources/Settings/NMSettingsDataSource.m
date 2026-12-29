@@ -80,21 +80,12 @@ static NSArray<NMSettingsSection *> *NMEngineeringSections(BOOL includeVerificat
     static NSArray *local, *global;
     static dispatch_once_t once;
     dispatch_once(&once,^{
-        NMSettingsSection *health=NMGroup(@"engineering",@"运行与自检",@[
-            [NMSettingsItem actionItem:NMSettingsItemKindDiagnostics title:@"运行状态" detail:@"页面耗时、刷新次数与各项功能状态"],
-            [NMSettingsItem actionItem:NMSettingsItemKindSelfCheck title:@"工程自检" detail:@"检查运行环境、功能注册和组件支持情况"],
-            [NMSettingsItem actionItem:NMSettingsItemKindEventLog title:@"事件记录" detail:@"查看本次运行中的插件事件"],
-            [NMSettingsItem actionItem:NMSettingsItemKindLifecycle title:@"宿主生命周期" detail:@"查看设置页的进出和层级变化"]
+        NMSettingsSection *health=NMGroup(@"engineering",@"运行诊断",@[
+            [NMSettingsItem actionItem:NMSettingsItemKindDiagnostics title:@"底栏诊断" detail:@"按需查看首页与播放页的识别、挂载和原生材质状态"]
         ]);
-        NSArray *components=@[
-            [NMSettingsItem actionItem:NMSettingsItemKindSettingsProbe title:@"设置宿主探测" detail:@"查看网易云设置页的可见行和视图层级"],
-            [NMSettingsItem actionItem:NMSettingsItemKindContractVerification title:@"原生入口验证" detail:@"检查设置入口是否具备插入条件"],
-            [NMSettingsItem actionItem:NMSettingsItemKindRuntimeInspector title:@"Runtime 能力" detail:@"检查设置控制器、Cell 和 Frame"],
-            [NMSettingsItem actionItem:NMSettingsItemKindBridgeEvidence title:@"原生组件证据" detail:@"Bridge Evidence · Model、Selector 与 ABI 验证结果"]
-        ];
         NMSettingsSection *exports=NMGroup(@"engineering.reports",@"诊断报告",@[
-            [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出完整诊断"
-                detail:@"一次分享：运行摘要、诊断 JSON、原生入口验证、组件证据、事件和日志"]
+            [NMSettingsItem actionItem:NMSettingsItemKindExportReport title:@"导出底栏诊断"
+                detail:@"仅导出底栏运行状态与最近识别证据（诊断 JSON）"]
         ]);
         NMSettingsSection *configuration=NMGroup(@"engineering.configuration",@"配置管理",@[
             [NMSettingsItem actionItem:NMSettingsItemKindExportConfiguration title:@"导出插件配置" detail:@"仅备份功能开关，不含账号与诊断日志"],
@@ -102,9 +93,8 @@ static NSArray<NMSettingsSection *> *NMEngineeringSections(BOOL includeVerificat
             [NMSettingsItem actionItem:NMSettingsItemKindResetConfiguration title:@"恢复默认开关" detail:@"将开关恢复为初始状态"],
             [NMSettingsItem actionItem:NMSettingsItemKindUndoConfiguration title:@"撤销上次配置更改" detail:@"还原本次运行中最近一次批量更改"]
         ]);
-        NSArray *withVerification=[@[NMVerificationAction()] arrayByAddingObjectsFromArray:components];
-        local=@[health,NMGroup(@"engineering.components",@"组件与入口",withVerification),exports,configuration];
-        global=@[health,NMGroup(@"engineering.components",@"组件与入口",components),exports,configuration];
+        local=@[health,NMGroup(@"engineering.components",@"组件验证",@[NMVerificationAction()]),exports,configuration];
+        global=@[health,exports,configuration];
     });
     return includeVerification ? local : global;
 }
@@ -194,8 +184,8 @@ static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
         if ([key isEqual:NMTabGlassID] || [key isEqual:NMTabShadowID])
             return NMSettingsHomeActionInterface;
         if ([key isEqual:@"interface.strong.player"]) return NMSettingsHomeActionPlayback;
-        if ([@[@"interface.runtime_observer",@"interface.navigation_diagnostics",@"interface.strong.strategy"] containsObject:key])
-            return NMSettingsHomeActionDiagnostics;
+        // Broad observer, navigation diagnostics and the redundant strategy switch
+        // are not exposed in the focused settings/search projection.
         return NMSettingsHomeActionPersonalization; // hidden, not a home or search destination
     }
     switch (item.kind) {
@@ -203,6 +193,7 @@ static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
         case NMSettingsItemKindVisualPreview: return NMSettingsHomeActionInterface;
         case NMSettingsItemKindExperienceStatistics: return NMSettingsHomeActionExperience;
         case NMSettingsItemKindAbout: return NMSettingsHomeActionAbout;
+        case NMSettingsItemKindInterfaceVerification: return NMSettingsHomeActionInterface;
         default: return NMSettingsHomeActionDiagnostics;
     }
 }
@@ -226,8 +217,7 @@ static NSArray<NMSettingsSection *> *NMProProject(NSArray<NMSettingsSection *> *
         for (NMSettingsItem *item in section.items) {
             NMSettingsHomeAction owner=NMProPanelForItem(item);
             if (owner==NMSettingsHomeActionAbout || owner==NMSettingsHomeActionPersonalization) continue;
-            if (action==NMSettingsHomeActionAll || owner==action ||
-                (action==NMSettingsHomeActionInterface && item.kind==NMSettingsItemKindInterfaceVerification))
+            if (action==NMSettingsHomeActionAll || owner==action)
                 [rows addObject:item];
         }
         if (!rows.count) continue;

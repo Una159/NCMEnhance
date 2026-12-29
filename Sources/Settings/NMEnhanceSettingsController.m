@@ -1,5 +1,4 @@
 #import "NMEnhanceSettingsController.h"
-#import "NMPanelGrid.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
 #import "../Core/NMConfigurationCodec.h"
@@ -7,29 +6,19 @@
 #import "NMSettingsDataSource.h"
 #import "NMDiagnosticsViewController.h"
 #import "NMExperienceStatisticsViewController.h"
-#import "NMRuntimeInspectorViewController.h"
-#import "NMEventLogViewController.h"
-#import "NMSelfCheckViewController.h"
-#import "NMSettingsProbeViewController.h"
-#import "NMHostLifecycleViewController.h"
-#import "NMBridgeEvidenceViewController.h"
-#import "NMContractVerificationViewController.h"
 #import "NMInterfaceVerificationViewController.h"
 #import "NMHomeBarStyleViewController.h"
 #import "NMVisualPreviewViewController.h"
 #import "NMProjectStatusViewController.h"
-#import "../Core/NMNativeSettingsVerificationReport.h"
 #import "../Core/NMFeatureRegistry.h"
 #import "../Core/NMFeatureStatus.h"
 #import "../Core/NMInterfaceComponentContract.h"
 #import "../Core/NMVisualSession.h"
 #import "../Core/NMStrongGlassPolicy.h"
 #import "../Core/NMSettingsHome.h"
-#import "../Core/NMDiagnosticSnapshot.h"
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMEventStore.h"
 #import "../Core/NMPreferences.h"
-#import "../Features/NMNativeSettingsProbe.h"
 #import "../Features/NMInterfaceVisualAdapter.h"
 
 // Strong-compat modules have their own page, one switch and explicit
@@ -182,7 +171,6 @@ static void NMRemoveSharedFile(NSURL *url) {
         seconds:NSProcessInfo.processInfo.systemUptime-start];
 }
 
-- (void)openPanelGrid { NMOpenPanelGrid(self); }
 
 - (void)reloadSettingsTable {
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
@@ -254,82 +242,36 @@ static void NMRemoveSharedFile(NSURL *url) {
     if (self.viewIfLoaded.window) [self refreshVisibleSettingsForIdentifier:nil];
 }
 
-- (NSArray<UIMenuElement *> *)singleFeatureActions {
-    __weak typeof(self) weakSelf=self;
-    NSMutableArray<UIMenuElement *> *choices=[NSMutableArray array];
-    NSDictionary *preview=NMInterfaceVisualPreviewSnapshot();
-    BOOL running=[preview[@"active"] boolValue];
-    UIAction *openPreview=[UIAction actionWithTitle:(running ? @"查看当前预览" : @"60 秒视觉预览")
-        image:[UIImage systemImageNamed:@"timer"] identifier:nil handler:^(__unused UIAction *action) {
-            [weakSelf requestSettingsAction:NMSettingsItemKindVisualPreview];
-        }];
-    if (running) {
-        NSUInteger token=[preview[@"generation"] unsignedIntegerValue];
-        UIAction *stop=[UIAction actionWithTitle:@"结束预览" image:[UIImage systemImageNamed:@"stop.circle"]
-            identifier:nil handler:^(__unused UIAction *action) {
-                if (!NMInterfaceVisualPreviewStop(token)) [weakSelf showConfigurationStatus:@"这次预览已结束"];
-            }];
-        return @[openPreview,stop];
-    }
-    [choices addObject:openPreview];
-    NMTestConfigurationBackup *backup=[[NMTestConfigurationBackup alloc]
-                                       initWithDefaults:NSUserDefaults.standardUserDefaults];
-    if (backup.exists) {
-        UIAction *restore=[UIAction actionWithTitle:@"恢复测试前开关"
-            image:[UIImage systemImageNamed:@"arrow.uturn.backward"] identifier:nil
-            handler:^(__kindof UIAction *action) {
-                [weakSelf routeAfterSearch:^(NMEnhanceSettingsController *owner) {
-                    [owner confirmTestBackup:backup discard:NO];
-                }];
-            }];
-        UIAction *discard=[UIAction actionWithTitle:@"保留当前开关并删除备份"
-            image:[UIImage systemImageNamed:@"trash"] identifier:nil
-            handler:^(__kindof UIAction *action) {
-                [weakSelf routeAfterSearch:^(NMEnhanceSettingsController *owner) {
-                    [owner confirmTestBackup:backup discard:YES];
-                }];
-            }];
-        discard.attributes=UIMenuElementAttributesDestructive;
-        [choices addObject:[UIMenu menuWithTitle:@"首次测试前的备份" image:nil identifier:nil
-                                          options:UIMenuOptionsDisplayInline children:@[restore,discard]]];
-    }
-    // Use the same focused projection as the visible settings and search.
-    // Compatibility-only registry entries must not reappear in this menu.
-    for (NMFeatureDescriptor *feature in NMSettingsFocusedFeatures()) {
-        UIAction *choice=[UIAction actionWithTitle:feature.title image:nil identifier:nil
-            handler:^(__kindof UIAction *action) {
-                [weakSelf routeAfterSearch:^(NMEnhanceSettingsController *owner) {
-                    [owner confirmConfigurationForSingleFeature:feature];
-                }];
-            }];
-        if (feature.availability==NMFeatureAvailabilityUnavailable)
-            choice.attributes=UIMenuElementAttributesDisabled;
-        [choices addObject:choice];
-    }
-    return [choices copy];
-}
 - (void)setupCategoryHome {
     self.navigationItem.rightBarButtonItem=nil;
 }
 
+// No normal debug toolbar. Only expose a migration action if a previous
+// version created a test backup, so an upgrade cannot strand that backup.
 - (void)setupDiagnosticMenu {
+    NMTestConfigurationBackup *backup=[[NMTestConfigurationBackup alloc]
+        initWithDefaults:NSUserDefaults.standardUserDefaults];
+    if (!backup.exists) {
+        self.navigationItem.rightBarButtonItem=nil;
+        return;
+    }
     __weak typeof(self) weakSelf=self;
-    UIAction *layout=[UIAction actionWithTitle:@"布局测量" image:nil identifier:nil
+    UIAction *restore=[UIAction actionWithTitle:@"恢复测试前开关" image:nil identifier:nil
         handler:^(__unused UIAction *action) {
             [weakSelf routeAfterSearch:^(NMEnhanceSettingsController *owner) {
-                [owner openPanelGrid];
+                [owner confirmTestBackup:backup discard:NO];
             }];
         }];
-    UIDeferredMenuElement *tests=[UIDeferredMenuElement elementWithUncachedProvider:
-        ^(void (^completion)(NSArray<UIMenuElement *> *)) {
-            completion([weakSelf singleFeatureActions] ?: @[]);
+    UIAction *discard=[UIAction actionWithTitle:@"删除旧测试备份" image:nil identifier:nil
+        handler:^(__unused UIAction *action) {
+            [weakSelf routeAfterSearch:^(NMEnhanceSettingsController *owner) {
+                [owner confirmTestBackup:backup discard:YES];
+            }];
         }];
-    UIMenu *single=[UIMenu menuWithTitle:@"单项测试" children:@[tests]];
-    UIBarButtonItem *button=[[UIBarButtonItem alloc] initWithTitle:@"调试"
+    discard.attributes=UIMenuElementAttributesDestructive;
+    UIBarButtonItem *button=[[UIBarButtonItem alloc] initWithTitle:@"旧备份"
         style:UIBarButtonItemStylePlain target:nil action:nil];
-    button.accessibilityIdentifier=@"NCMEnhance.diagnostics.menu";
-    button.accessibilityLabel=@"调试工具";
-    button.menu=[UIMenu menuWithTitle:@"调试工具" children:@[layout,single]];
+    button.menu=[UIMenu menuWithTitle:@"旧测试备份" children:@[restore,discard]];
     self.navigationItem.rightBarButtonItem=button;
 }
 
@@ -768,25 +710,15 @@ static void NMRemoveSharedFile(NSURL *url) {
         case NMSettingsItemKindHomeBarStyle: page=NMHomeBarStyleViewController.class; break;
         case NMSettingsItemKindExperienceStatistics: page=NMExperienceStatisticsViewController.class; break;
         case NMSettingsItemKindDiagnostics: page=NMDiagnosticsViewController.class; break;
-        case NMSettingsItemKindRuntimeInspector: page=NMRuntimeInspectorViewController.class; break;
-        case NMSettingsItemKindSelfCheck: page=NMSelfCheckViewController.class; break;
-        case NMSettingsItemKindLifecycle: page=NMHostLifecycleViewController.class; break;
-        case NMSettingsItemKindBridgeEvidence: page=NMBridgeEvidenceViewController.class; break;
-        case NMSettingsItemKindContractVerification: page=NMContractVerificationViewController.class; break;
         case NMSettingsItemKindInterfaceVerification: page=NMInterfaceVerificationViewController.class; break;
-        case NMSettingsItemKindEventLog: page=NMEventLogViewController.class; break;
         case NMSettingsItemKindAbout: page=NMProjectStatusViewController.class; break;
-        case NMSettingsItemKindSettingsProbe: {
-            UIViewController *host=self.settingsOriginHost;
-            if (!host || !host.isViewLoaded) {
-                [self showConfigurationMessage:@"无法探测宿主"
-                    message:@"原页面已不可用，请返回网易云设置页后重新打开插件。"];
-                return;
-            }
-            NMNativeSettingsProbeResult *probe=NMProbeNativeSettingsHost(host);
-            [self pushSettingsController:[[NMSettingsProbeViewController alloc] initWithProbeResult:probe]];
-            return;
-        }
+        case NMSettingsItemKindRuntimeInspector:
+        case NMSettingsItemKindSelfCheck:
+        case NMSettingsItemKindLifecycle:
+        case NMSettingsItemKindBridgeEvidence:
+        case NMSettingsItemKindContractVerification:
+        case NMSettingsItemKindEventLog:
+        case NMSettingsItemKindSettingsProbe: return; // retired actions
         case NMSettingsItemKindExportReport:
         case NMSettingsItemKindExportConfiguration: [self beginSettingsExport:kind]; return;
         case NMSettingsItemKindImportConfiguration: [self importConfiguration]; return;
@@ -977,7 +909,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         plan=[backup restorePlanForValues:[self allConfigurationValues]];
         if (!plan) {
             [self showConfigurationMessage:@"无法恢复测试前开关"
-                message:@"备份不完整或对应功能已移除。未修改开关。可在单项测试菜单中选择保留当前开关并删除备份。"];
+                message:@"备份不完整或对应功能已移除。未修改开关。可在旧备份菜单中选择保留当前开关并删除备份。"];
             return;
         }
         for (NSString *identifier in plan.changedIdentifiers) {
@@ -1009,10 +941,11 @@ static void NMRemoveSharedFile(NSURL *url) {
             }
             if (!discard && ![strongSelf applyCheckedPlan:plan rememberUndo:YES]) return;
             if (![backup removeIfCurrent]) {
-                [strongSelf showConfigurationStatus:@"备份未清除，请重新检查单项测试菜单"];
+                [strongSelf showConfigurationStatus:@"备份未清除，请重新检查旧备份菜单"];
                 return;
             }
             [strongSelf showConfigurationStatus:discard ? @"已保留当前开关并删除备份" : @"已恢复测试前开关"];
+            [strongSelf setupDiagnosticMenu];
             NMEventRecord(NMEventLevelInfo,@"settings",discard ? @"test backup discarded" : @"test backup restored",
                           @{@"changed":@(plan.changedIdentifiers.count)});
         }]];
@@ -1135,83 +1068,35 @@ static void NMRemoveSharedFile(NSURL *url) {
     [self presentViewController:preview animated:YES completion:nil];
 }
 - (void)confirmResetConfiguration {
-    [self confirmConfigurationForSingleFeature:nil];
-}
-- (void)confirmConfigurationForSingleFeature:(NMFeatureDescriptor *)target {
     if ([NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue]) {
-        [self showConfigurationStatus:@"请先在「单项测试」结束视觉预览"];
+        [self showConfigurationStatus:@"请先结束视觉预览"];
         return;
     }
-    if (target && (target.availability==NMFeatureAvailabilityUnavailable ||
-                   !target.identifier.length || ![NMAllFeatures() containsObject:target])) return;
     if (![self canStartConfigurationOperation]) return;
     NSDictionary *current=[self allConfigurationValues];
-    NMTestConfigurationBackup *backup=nil;
-    NMConfigurationPlan *plan=nil;
-    if (target) {
-        plan=NMConfigurationSingleFeaturePlan(target.identifier,current);
-        backup=[[NMTestConfigurationBackup alloc] initWithDefaults:NSUserDefaults.standardUserDefaults];
-    } else if (current.count) {
-        NSMutableDictionary *defaults=[NSMutableDictionary dictionary];
-        for (NMFeatureDescriptor *feature in NMAllFeatures()) {
-            defaults[feature.identifier]=@(feature.defaultEnabled);
-        }
-        plan=NMConfigurationMakePlan(defaults,current);
-    }
+    NSMutableDictionary *defaults=[NSMutableDictionary dictionary];
+    for (NMFeatureDescriptor *feature in NMAllFeatures()) defaults[feature.identifier]=@(feature.defaultEnabled);
+    NMConfigurationPlan *plan=NMConfigurationMakePlan(defaults,current);
     if (!plan || plan.unresolvedIdentifiers.count) {
-        [self showConfigurationMessage:(target ? @"无法开始测试" : @"无法恢复默认") message:@"部分开关状态无法读取，请重新打开插件后再试。"];
+        [self showConfigurationMessage:@"无法恢复默认" message:@"部分开关状态无法读取，请重新打开插件后再试。"];
         return;
-    }
-    if (target && NMFeatureRequiresComponentApproval(target.identifier)) {
-        NSDictionary *metrics=NMInterfaceVisualAdapterSnapshot()[@"liveByFeature"][target.identifier];
-        if (![metrics[@"approvedClasses"] unsignedIntegerValue]) {
-            // A test with no approved target cannot show anything. Leave
-            // the user's other switches, test backup and undo record alone.
-            [self pushSettingsController:[[NMInterfaceVerificationViewController alloc]
-                initForEffectIdentifier:target.identifier]];
-            return;
-        }
     }
     NSUInteger changes=plan.changedIdentifiers.count;
-    if (!changes) {
-        [self showConfigurationStatus:(target ? @"当前仅开启所选功能" : @"开关已是默认状态")];
-        return;
-    }
+    if (!changes) { [self showConfigurationStatus:@"开关已是默认状态"]; return; }
     NSString *message=[NSString stringWithFormat:@"将 %lu 个开关恢复为默认值。\n\n%@",(unsigned long)changes,[self configurationChangesDescription:plan]];
-    if (target) {
-        NSString *backupNote=backup.exists ? @"沿用首次测试前的备份，不覆盖它。" : @"先备份当前开关。";
-        message=[NSString stringWithFormat:@"仅开启「%@」，关闭其他功能。%@重启后仍可从「单项测试」恢复。此次切换会替换上一次撤销记录。\n\n%@",
-                 target.title,backupNote,[self configurationChangesDescription:plan]];
-    }
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:(target ? @"单项测试" : @"恢复默认开关") message:message preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"恢复默认开关" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
-    [alert addAction:[UIAlertAction actionWithTitle:(target ? @"确认切换" : @"恢复默认") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-        typeof(self) strongSelf=weakSelf;
-        if (!strongSelf) return;
-        if (NMConfigurationConflicts(plan,[strongSelf configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
-            [strongSelf showConfigurationStatus:@"配置已变化，请重新确认"];
-            return;
-        }
+    [alert addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        typeof(self) owner=weakSelf;
+        if (!owner) return;
         if ([NMInterfaceVisualPreviewSnapshot()[@"active"] boolValue]) {
-            [strongSelf showConfigurationStatus:@"视觉预览已开始，未切换开关"];
+            [owner showConfigurationStatus:@"视觉预览已开始，未切换开关"];
             return;
         }
-        if (target && NMFeatureRequiresComponentApproval(target.identifier) &&
-            ![NMInterfaceVisualAdapterSnapshot()[@"liveByFeature"][target.identifier][@"approvedClasses"] unsignedIntegerValue]) {
-            [strongSelf showConfigurationStatus:@"组件确认已撤销，未切换开关"];
-            return;
-        }
-        if (target && ![backup preserveOriginalValues:plan.baseline]) {
-            [strongSelf showConfigurationStatus:@"备份已变化或不兼容，未切换开关"];
-            return;
-        }
-        if (![strongSelf applyCheckedPlan:plan rememberUndo:YES]) return;
-        NSString *result=target ? [NSString stringWithFormat:@"仅开启：%@",target.title]
-            : [NSString stringWithFormat:@"已恢复 %lu 项默认开关",(unsigned long)changes];
-        [strongSelf showConfigurationStatus:result];
-        NMEventRecord(NMEventLevelInfo,@"settings",(target ? @"single feature test" : @"configuration reset"),
-                      @{@"changed":@(changes),@"identifier":target.identifier ?: @""});
+        if (![owner applyCheckedPlan:plan rememberUndo:YES]) return;
+        [owner showConfigurationStatus:[NSString stringWithFormat:@"已恢复 %lu 项默认开关",(unsigned long)changes]];
+        NMEventRecord(NMEventLevelInfo,@"settings",@"configuration reset",@{@"changed":@(changes)});
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -1219,7 +1104,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     if (![self canStartConfigurationOperation]) return;
     NMConfigurationPlan *plan=NMRecentConfigurationUndo;
     if (!plan.changedIdentifiers.count) {
-        [self showConfigurationMessage:@"没有可撤销的更改" message:@"只能撤销本次运行中最近一次批量更改。测试前的备份请从「单项测试」恢复。"];
+        [self showConfigurationMessage:@"没有可撤销的更改" message:@"只能撤销本次运行中最近一次批量更改。测试前的备份请从「旧备份」恢复。"];
         return;
     }
     if (NMConfigurationConflicts(plan,[self configurationValuesForIdentifiers:plan.baseline.allKeys]).count) {
@@ -1297,17 +1182,12 @@ static void NMRemoveSharedFile(NSURL *url) {
     // Only the main thread may gather live UI state. Do not let the background
     // block retain the controller, the snapshot or any mutable report objects.
     NSDictionary *values=nil;
-    NSDictionary *verification=nil;
-    NSString *summary=nil;
     switch (kind) {
         case NMSettingsItemKindExportConfiguration:
             values=[self allConfigurationValues];
             break;
         case NMSettingsItemKindExportReport: {
-            NMDiagnosticSnapshot *snapshot=[NMDiagnosticSnapshot capture];
-            summary=[[snapshot textReport] copy];
-            values=NMDiagnosticDetachedJSON([snapshot dictionaryRepresentation]);
-            verification=NMDiagnosticDetachedJSON(NMNativeSettingsMinimalVerificationReport());
+            values=NMDiagnosticDetachedJSON(NMLightweightBarDiagnosticSnapshot());
             break;
         }
         default:
@@ -1322,7 +1202,7 @@ static void NMRemoveSharedFile(NSURL *url) {
                 NSData *encoded=values ? NMConfigurationEncode(values,&error) : nil;
                 if (encoded) url=NMDiagnosticWriteConfigurationFile(encoded,&error);
             } else {
-                url=NMDiagnosticWriteFullReport(summary,values,verification,&error);
+                url=NMDiagnosticWriteJSONFile(values,NO,&error);
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 typeof(self) strongSelf=weakSelf;

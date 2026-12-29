@@ -108,9 +108,9 @@ static void CheckGlobalIndex(void) {
     [global applySearchQuery:@"诊断 JSON"];
     Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindExportReport)==1,
           @"old JSON search leads to unified export");
-    [global applySearchQuery:@"导出 原生入口验证"];
+    [global applySearchQuery:@"导出 底栏诊断"];
     Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindExportReport)==1,
-          @"old verification export search leads to unified export");
+          @"focused bar diagnostic export");
     [global applySearchQuery:@"导出"];
     Check(registryReads==before+1,@"typing does not rebuild the index");
     NMSettingsDataSource *second=[NMSettingsDataSource globalSearchDataSource];
@@ -282,13 +282,14 @@ static void CheckProProjection(void) {
         @"Focus only on tab controls and the existing parameter editor");
     for (NMSettingsItem *item in VisibleItems(bar)) if (item.feature)
         Check([@[NMTabGlassID,NMTabShadowID] containsObject:item.feature.identifier],@"Only tab switches belong here");
-    Check(CountAction(advanced,NMSettingsItemKindFeature)==2 &&
+    Check(CountAction(advanced,NMSettingsItemKindFeature)==0 &&
+          CountAction(advanced,NMSettingsItemKindDiagnostics)==1 &&
           CountAction(advanced,NMSettingsItemKindExportReport)==1 &&
           CountAction(advanced,NMSettingsItemKindResetConfiguration)==1,@"Diagnostic and reset actions remain reachable");
     Check(CountAction(playback,NMSettingsItemKindFeature)==1 &&
           [VisibleItems(playback).firstObject.feature.identifier isEqual:@"interface.strong.player"],
           @"full playback has its own focused, existing visual preference");
-    Check(CountAction(global,NMSettingsItemKindFeature)==7 &&
+    Check(CountAction(global,NMSettingsItemKindFeature)==5 &&
           CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"Search excludes retired settings and duplicates");
     NSMutableSet *debugIDs=[NSMutableSet set], *searchIDs=[NSMutableSet set];
     for (NMFeatureDescriptor *feature in NMSettingsFocusedFeatures()) [debugIDs addObject:feature.identifier];
