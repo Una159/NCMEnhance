@@ -398,6 +398,10 @@ int main(void) {
         CheckVisualTransitions();
         CheckOwnershipLoss();
         CheckVisualFeedback();
+        NSDictionary *independent=@{@"strongGlass":@{@"strategy":@NO,@"requested":@{@"tab":@YES},@"active":@{@"tab":@1}}};
+        Check([NMFeatureStatusWithVisualSnapshot(NMTabGlassID,YES,2,independent) containsString:@"挂载 1"],@"Home tab status must not depend on the strategy switch");
+        NSDictionary *waiting=@{@"strongGlass":@{@"strategy":@NO,@"requested":@{@"tab":@YES},@"active":@{}}};
+        Check([NMFeatureStatusWithVisualSnapshot(NMTabGlassID,YES,2,waiting) containsString:@"等待首页导航组件"],@"Independent request must distinguish waiting from mounted");
         NSLog(@"Feature status tests passed (64 visual combinations with approval and size gates)");
     }
     return 0;

@@ -95,7 +95,9 @@ static BOOL NMStrongSensitiveName(NSString *name) {
 static NSDictionary<NSString *,NSNumber *> *NMStrongRequested(void) {
     NSMutableDictionary *result=[NSMutableDictionary dictionary];
     BOOL strategy=NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO);
-    if (strategy && NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO)) result[@"tab"]=@YES;
+    // The home switch owns its adapter directly; the advanced strategy is
+    // not a second master switch for home navigation.
+    if (NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO)) result[@"tab"]=@YES;
     if (strategy && NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO)) result[@"playbar"]=@YES;
     if (strategy && NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)) result[@"player"]=@YES;
     for (NSArray<NSString *> *entry in NMStrongGlassDescriptors()) {

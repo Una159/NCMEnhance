@@ -108,7 +108,7 @@ NSArray<NMFeatureDescriptor *> *NMAllFeatures(void) {
         NMFeatureDescriptor *tabGlass=[[NMFeatureDescriptor alloc]
             initWithIdentifier:NMTabGlassID
             title:@"底栏玻璃"
-            featureDescription:@"底栏使用液态玻璃，不支持时使用模糊背景。"
+            featureDescription:@"独立开启首页悬浮液态玻璃，保留原生按键；不支持原生材质时使用模糊背景，无需开启高级强兼策略。"
             preferenceKey:NMPreferenceInterfaceTabGlass
             defaultEnabled:NO
             category:NMFeatureCategoryInterface

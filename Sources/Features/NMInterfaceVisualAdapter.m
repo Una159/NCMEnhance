@@ -222,20 +222,20 @@ static NMVisualEffects NMRequestedEffects(NSString *role) {
     if (!scope) return NMVisualNone;
     NMVisualEffects flags=NMVisualNone;
     if (NMPreferenceBool(NMPreferenceInterfaceVerifiedVisualAdapter,NO)) flags|=NMVisualCorners;
-    if ((scope & NMVisualTabGlass) && NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO)) flags|=NMVisualTabGlass;
     if ((scope & NMVisualPlaybarGlass) && NMPreferenceBool(NMPreferenceInterfacePlaybarGlass,NO)) flags|=NMVisualPlaybarGlass;
     if ((scope & NMVisualTabShadow) && NMPreferenceBool(NMPreferenceInterfaceTabShadow,NO)) flags|=NMVisualTabShadow;
     if ((scope & NMVisualPlaybarShadow) && NMPreferenceBool(NMPreferenceInterfacePlaybarShadow,NO)) flags|=NMVisualPlaybarShadow;
     if ((scope & NMVisualSoftening) && NMPreferenceBool(NMPreferenceInterfacePlayerSoftening,NO)) flags|=NMVisualSoftening;
-    // Strong compatibility owns saved bar glass only. Timed trials retain
-    // their existing independent, verified renderer and finish normally.
-    if (NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO)) flags &= ~(NMVisualGlassMask|NMVisualSoftening);
+    // The dedicated home adapter exclusively owns saved tab glass. Timed
+    // trials still supply their own temporary bits below; no double mount.
+    flags &= ~NMVisualTabGlass;
+    if (NMPreferenceBool(NMStrongGlassPreferenceKey(@"strategy"),NO)) flags &= ~(NMVisualPlaybarGlass|NMVisualSoftening);
     if (NMPreferenceBool(NMStrongGlassPreferenceKey(@"player"),NO)) flags &= ~NMVisualSoftening;
     return flags;
 }
 
 static BOOL NMHostEffectsEnabled(void) {
-    return NMRequestedEffects(@"tab") || NMRequestedEffects(@"playbar") || NMRequestedEffects(@"player");
+    return NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO) ||\n        NMRequestedEffects(@"tab") || NMRequestedEffects(@"playbar") || NMRequestedEffects(@"player");
 }
 
 // Run only after a page appears or a switch changes, never from layout.

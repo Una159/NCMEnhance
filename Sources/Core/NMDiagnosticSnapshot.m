@@ -399,20 +399,22 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     NSDictionary *strong=visual[@"strongGlass"];
     NSDictionary *strongHost=strong[@"lastHostPass"];
     BOOL strongStrategy=[strong[@"strategy"] boolValue];
+    BOOL independentHome=[strong[@"requested"][@"tab"] boolValue];
     BOOL previewActive=[preview[@"active"] boolValue];
     if (counts.count || [strong[@"requested"] count]) {
         [text appendString:@"\n视觉效果（采集时挂载不代表屏幕可见）\n"];
-        if (strongStrategy || [strong[@"requested"][@"player"] boolValue])
+        if (independentHome || strongStrategy || [strong[@"requested"][@"player"] boolValue])
             [text appendFormat:@"- 渲染归属：强兼与传统适配器独立统计；当前扫描场景=%@；最近宿主扫描=%@。宿主记录是历史证据，不代表当前屏幕。\n",
                 strong[@"lastPass"][@"scene"] ?: @"未采样",strongHost[@"uptime"] ?: @"未采样"];
     }
+    if (independentHome) [text appendString:@"- 首页底栏：独立适配已请求，不依赖高级强兼开关。\n"];
     for (NMFeatureDescriptor *feature in NMAllFeatures()) {
         NSNumber *count=counts[feature.identifier];
         NSDictionary *live=visual[@"liveByFeature"][feature.identifier];
         if (!count || !live) continue;
         BOOL enabled=[self.featureStates[feature.identifier] boolValue];
         NSString *role=nil;
-        if (strongStrategy && [feature.identifier isEqual:@"interface.tab_glass"]) role=@"tab";
+        if (independentHome && [feature.identifier isEqual:@"interface.tab_glass"]) role=@"tab";
         else if (strongStrategy && [feature.identifier isEqual:@"interface.playbar_glass"]) role=@"playbar";
         else if ([strong[@"requested"][@"player"] boolValue] &&
                  [feature.identifier isEqual:@"interface.player_softening"]) role=@"player";

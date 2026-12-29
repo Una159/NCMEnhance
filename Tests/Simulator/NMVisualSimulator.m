@@ -2474,6 +2474,13 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"The floating background must cover the nested caption");
         Check(!Material(bottom).userInteractionEnabled && tabTitles[1].superview.superview==bottom,
               @"Navigation controls must stay in their original hierarchy");
+        Set(NMStrongGlassID(@"strategy"),NO);
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(bottom) && [NMStrongGlassSnapshot()[@"requested"][@"tab"] boolValue] &&
+              ![NMStrongGlassSnapshot()[@"strategy"] boolValue],
+              @"The home switch must mount independently of the advanced strategy");
+        Set(NMStrongGlassID(@"strategy"),YES);
+        NMStrongGlassReconcileWindow(app.window);
         Check([Material(bottom).effect isKindOfClass:UIBlurEffect.class] && !Material(mini).userInteractionEnabled &&
               button.superview==mini,@"Strong compatibility must preserve host controls and use blur");
         NMHomeBarStyle native=compatible;
