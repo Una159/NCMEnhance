@@ -235,7 +235,8 @@ static NMVisualEffects NMRequestedEffects(NSString *role) {
 }
 
 static BOOL NMHostEffectsEnabled(void) {
-    return NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO) ||\n        NMRequestedEffects(@"tab") || NMRequestedEffects(@"playbar") || NMRequestedEffects(@"player");
+    return NMPreferenceBool(NMPreferenceInterfaceTabGlass,NO) ||
+        NMRequestedEffects(@"tab") || NMRequestedEffects(@"playbar") || NMRequestedEffects(@"player");
 }
 
 // Run only after a page appears or a switch changes, never from layout.
