@@ -134,6 +134,7 @@ int main(void) {
             NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfaceTabShadow,
             NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,
             NMPreferenceHostNavigationDiagnostics,NMPreferencePlaybackSurfaceDiagnostics];
+        NSSet<NSString *> *paused=[NSSet setWithArray:@[NMPreferenceInterfaceHierarchyObserver,NMPreferenceHostNavigationDiagnostics,NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,NMPreferencePlaybackSurfaceDiagnostics]];
         Check(keys.count==13,@"all thirteen original independent preferences");
         Check(NMStrongGlassDescriptors().count==11,@"eleven separate strong glass preferences");
         for (NSArray<NSString *> *entry in NMStrongGlassDescriptors()) {
@@ -206,7 +207,7 @@ int main(void) {
                 [defaults setObject:@{@"unexpected":@YES} forKey:key];
                 Check(!NMPreferenceBool(key,YES),@"malformed saved feature stays disabled");
                 NMSetPreferenceBool(key,YES);
-                Check(NMPreferenceBool(key,NO)==!([@[NMPreferenceInterfaceHierarchyObserver,NMPreferenceHostNavigationDiagnostics,NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,NMPreferencePlaybackSurfaceDiagnostics] containsObject:key]),@"focused opt-in preserved; paused feature stays off");
+                Check(NMPreferenceBool(key,NO)==![paused containsObject:key],@"focused opt-in preserved; paused feature stays off");
                 NMSetPreferenceBool(key,NO);
                 Check(!NMPreferenceBool(key,YES),@"explicit disabled feature preserved");
             } @finally {
@@ -228,7 +229,7 @@ int main(void) {
                     NMSetPreferenceBool(target,phase.boolValue);
                     for (NSString *peer in keys) {
                         BOOL stored=phase.boolValue && [peer isEqualToString:target];
-                        BOOL expected=stored && !([@[NMPreferenceAdaptiveSettingsAppearance,NMPreferenceInterfaceVerifiedVisualAdapter,NMPreferenceInterfacePlaybarGlass,NMPreferenceInterfacePlaybarShadow,NMPreferenceInterfacePlayerSoftening,NMPreferencePlaybackSurfaceDiagnostics] containsObject:peer]);
+                        BOOL expected=stored && ![paused containsObject:peer];
                         if (NMPreferenceBool(peer,!expected)!=expected ||
                             ![[defaults objectForKey:peer] isEqual:@(stored)]) {
                             failure=[NSString stringWithFormat:@"%@=%@ affected %@; expected %d",
