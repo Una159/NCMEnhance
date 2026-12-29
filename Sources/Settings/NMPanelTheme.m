@@ -37,7 +37,4 @@ NSDictionary *NMPanelThemeSaved(void) {
     [super viewDidAppear:animated];
     [self nm_refreshPanelTheme];
 }
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    // Native table cells retain their normal system backgrounds and selection.
-}
 @end

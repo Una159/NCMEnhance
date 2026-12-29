@@ -202,7 +202,6 @@ static NMSettingsHomeAction NMProPanelForItem(NMSettingsItem *item) {
         case NMSettingsItemKindHomeBarStyle:
         case NMSettingsItemKindVisualPreview: return NMSettingsHomeActionInterface;
         case NMSettingsItemKindExperienceStatistics: return NMSettingsHomeActionExperience;
-        case NMSettingsItemKindPanelTheme: return NMSettingsHomeActionPersonalization;
         case NMSettingsItemKindAbout: return NMSettingsHomeActionAbout;
         default: return NMSettingsHomeActionDiagnostics;
     }

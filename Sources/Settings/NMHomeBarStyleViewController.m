@@ -9,8 +9,6 @@
 @interface NMHomeBarSample : UIView
 @property(nonatomic) NMHomeBarStyle style;
 @property(nonatomic,strong) UIVisualEffectView *material;
-@property(nonatomic,strong) UIVisualEffectView *playbar;
-@property(nonatomic,strong) UIStackView *playback;
 @property(nonatomic,strong) UIStackView *icons;
 @property(nonatomic,strong) CAGradientLayer *gradient;
 @property(nonatomic,strong) CAShapeLayer *wave;
@@ -41,31 +39,6 @@
     _material.clipsToBounds=YES;
     _material.layer.cornerCurve=kCACornerCurveContinuous;
     [self addSubview:_material];
-    _playbar=[[UIVisualEffectView alloc] initWithEffect:nil];
-    _playbar.accessibilityIdentifier=@"NCMEnhance.style.playbar";
-    _playbar.userInteractionEnabled=NO;
-    _playbar.clipsToBounds=YES;
-    _playbar.layer.cornerCurve=kCACornerCurveContinuous;
-    _playbar.layer.cornerRadius=24;
-    [self addSubview:_playbar];
-    UIImageSymbolConfiguration *small=[UIImageSymbolConfiguration configurationWithPointSize:15
-                                                                                     weight:UIImageSymbolWeightSemibold];
-    UIImageView *art=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"waveform" withConfiguration:small]];
-    art.tintColor=UIColor.systemRedColor;
-    UILabel *track=[UILabel new];
-    track.text=@"迷你播放条";
-    track.font=[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    track.adjustsFontSizeToFitWidth=YES;
-    track.minimumScaleFactor=0.8;
-    [track setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [track setContentHuggingPriority:UILayoutPriorityDefaultLow-1 forAxis:UILayoutConstraintAxisHorizontal];
-    UIImageView *play=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"play.fill" withConfiguration:small]];
-    UIImageView *skip=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"forward.end.fill" withConfiguration:small]];
-    play.tintColor=skip.tintColor=UIColor.labelColor;
-    _playback=[[UIStackView alloc] initWithArrangedSubviews:@[art,track,play,skip]];
-    _playback.alignment=UIStackViewAlignmentCenter;
-    _playback.spacing=12;
-    [self addSubview:_playback];
     _icons=[UIStackView new];
     _icons.distribution=UIStackViewDistributionFillEqually;
     _icons.alignment=UIStackViewAlignmentCenter;
@@ -130,10 +103,7 @@
     self.material.frame=layout.frame;
     self.material.layer.cornerRadius=layout.radius;
     self.icons.frame=bar;
-    self.playbar.frame=CGRectMake(16,height-138,MAX(0,width-32),48);
-    self.playback.frame=CGRectInset(self.playbar.frame,16,0);
-    self.playback.hidden=YES;
-    self.playbar.hidden=YES;
+
 }
 @end
 
@@ -201,7 +171,6 @@
 @property(nonatomic) NMHomeBarStyle draft;
 @property(nonatomic,strong) NMHomeBarSample *sample;
 @property(nonatomic,strong) UITableViewCell *previewCell;
-@property(nonatomic,strong) UISegmentedControl *surface;
 @property(nonatomic,strong) UISegmentedControl *materials;
 @property(nonatomic,strong) UISegmentedControl *presets;
 @property(nonatomic,strong) UISegmentedControl *renderers;
@@ -229,12 +198,6 @@
     self.previewCell.isAccessibilityElement=NO;
     self.previewCell.backgroundColor=UIColor.clearColor;
     UIView *content=self.previewCell.contentView;
-    self.surface=[[UISegmentedControl alloc] initWithItems:@[@"首页底栏"]];
-    self.surface.selectedSegmentIndex=0;
-    self.surface.hidden=YES;
-    self.surface.accessibilityIdentifier=@"NCMEnhance.style.surface";
-    self.surface.accessibilityLabel=@"调整对象";
-    [self.surface addTarget:self action:@selector(surfaceChanged:) forControlEvents:UIControlEventValueChanged];
     self.presets=[[UISegmentedControl alloc] initWithItems:@[@"默认",@"轻透",@"通透",@"悬浮"]];
     self.presets.accessibilityIdentifier=@"NCMEnhance.style.preset";
     self.presets.accessibilityLabel=@"材质与布局预设（保存前仅预览）";
@@ -250,9 +213,9 @@
     rendererTitle.numberOfLines=0;
     self.renderers=[[UISegmentedControl alloc] initWithItems:@[@"自动",@"原生优先",@"兼容"]];
     self.renderers.accessibilityIdentifier=@"NCMEnhance.style.renderer";
-    self.renderers.accessibilityLabel=rendererTitle.text;
+    self.renderers.accessibilityLabel=@"底栏渲染方式";
     [self.renderers addTarget:self action:@selector(rendererChanged:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[self.sample,self.surface,self.presets,self.materials,
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[self.sample,self.presets,self.materials,
                                                                        rendererTitle,self.renderers]];
     stack.axis=UILayoutConstraintAxisVertical;
     stack.spacing=10;
@@ -282,19 +245,6 @@
     self.sample.material.effect=NMCreateBarMaterial(self.draft.mode,self.draft.renderer,NULL);
     [self updateMaterialTitle];
 }
-- (BOOL)editingPlaybar {
-    return self.surface.selectedSegmentIndex==1;
-}
-- (void)surfaceChanged:(UISegmentedControl *)sender {
-    if (sender!=self.surface || (sender.selectedSegmentIndex!=0 && sender.selectedSegmentIndex!=1)) return;
-    [self displayDraft];
-    [self updateMaterialTitle];
-    // Keep both live samples and the focused segmented control in place.
-    [UIView performWithoutAnimation:^{
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1,2)]
-                     withRowAnimation:UITableViewRowAnimationNone];
-    }];
-}
 - (void)updateMaterialTitle {
     UITableViewHeaderFooterView *header=[self.tableView headerViewForSection:0];
     if (header) header.textLabel.text=[self tableView:self.tableView titleForHeaderInSection:0];
@@ -303,8 +253,7 @@
     NSInteger mode=sender.selectedSegmentIndex;
     if (sender!=self.materials || mode<NMBarMaterialStandard || mode>NMBarMaterialBlur) return;
     NMHomeBarStyle style=self.draft;
-    if (self.editingPlaybar) style.playbarMode=(NMBarMaterialMode)mode;
-    else style.mode=(NMBarMaterialMode)mode;
+    style.mode=(NMBarMaterialMode)mode;
     self.draft=style;
     [self displayDraft];
 }
@@ -312,47 +261,37 @@
     NSInteger renderer=sender.selectedSegmentIndex;
     if (sender!=self.renderers || renderer<NMBarRendererAutomatic || renderer>NMBarRendererCompatible) return;
     NMHomeBarStyle style=self.draft;
-    if (self.editingPlaybar) style.playbarRenderer=(NMBarRenderer)renderer;
-    else style.renderer=(NMBarRenderer)renderer;
+    style.renderer=(NMBarRenderer)renderer;
     self.draft=style;
     [self displayDraft];
 }
-- (NMHomeBarStyle)styleForPreset:(NSInteger)preset from:(NMHomeBarStyle)draft playbar:(BOOL)mini {
-    NMHomeBarStyle style=NMResetBarSurfaceStyle(draft,mini);
+- (NMHomeBarStyle)styleForPreset:(NSInteger)preset from:(NMHomeBarStyle)draft {
+    NMHomeBarStyle style=NMResetBarSurfaceStyle(draft,NO);
     if (preset==0) return style;
     NMBarMaterialMode mode=preset==1 || preset==2 ? NMBarMaterialClear : NMBarMaterialStandard;
     NMBarRenderer renderer=preset==1 ? NMBarRendererCompatible : preset==2 ? NMBarRendererNative : NMBarRendererAutomatic;
-    if (mini) {
-        style.playbarMode=mode; style.playbarRenderer=renderer;
-    } else {
-        style.mode=mode; style.renderer=renderer;
-        if (preset==3) { style.sideInset=16; style.verticalInset=6; style.roundness=100; }
-    }
+    style.mode=mode; style.renderer=renderer;
+    if (preset==3) { style.sideInset=16; style.verticalInset=6; style.roundness=100; }
     return style;
 }
 - (void)presetChanged:(UISegmentedControl *)sender {
     NSInteger preset=sender.selectedSegmentIndex;
-    if (sender!=self.presets || preset<0 || preset>3 || (self.editingPlaybar && preset==3)) return;
-    self.draft=[self styleForPreset:preset from:self.draft playbar:self.editingPlaybar];
+    if (sender!=self.presets || preset<0 || preset>3) return;
+    self.draft=[self styleForPreset:preset from:self.draft];
     [self displayDraft];
 }
 - (void)displayDraft {
     NMHomeBarStyle style=self.draft;
-    BOOL mini=self.editingPlaybar;
-    [self.presets setEnabled:!mini forSegmentAtIndex:3];
     NSInteger selected=UISegmentedControlNoSegment;
-    for (NSInteger i=0;i<(mini?3:4);i++) {
-        if (NMBarSurfaceStyleEqual(style,[self styleForPreset:i from:style playbar:mini],mini)) {
+    for (NSInteger i=0;i<4;i++) {
+        if (NMBarSurfaceStyleEqual(style,[self styleForPreset:i from:style],NO)) {
             selected=i; break;
         }
     }
     self.presets.selectedSegmentIndex=selected;
-    self.materials.selectedSegmentIndex=mini ? style.playbarMode : style.mode;
-    self.renderers.selectedSegmentIndex=mini ? style.playbarRenderer : style.renderer;
-    self.materials.accessibilityLabel=mini ? @"播放条材质" : @"底栏材质";
-    self.renderers.accessibilityLabel=mini ? @"播放条渲染方式" : @"底栏渲染方式";
-    BOOL modeChanged=mini ? !NMBarSurfaceStyleEqual(self.sample.style,style,YES) :
-        self.sample.style.mode!=style.mode || self.sample.style.renderer!=style.renderer;
+    self.materials.selectedSegmentIndex=style.mode;
+    self.renderers.selectedSegmentIndex=style.renderer;
+    BOOL modeChanged=self.sample.style.mode!=style.mode || self.sample.style.renderer!=style.renderer;
     self.sample.style=style;
     if (modeChanged && self.tableView.window) [self updateMaterialTitle];
     [self.sliders[0] showNumber:style.sideInset percent:NO];
@@ -361,7 +300,6 @@
     self.navigationItem.rightBarButtonItem.enabled=!NMHomeBarStyleEqual(self.original,style);
 }
 - (void)sliderChanged:(UISlider *)sender {
-    if (self.editingPlaybar) return;
     NMHomeBarStyle style=self.draft;
     NSInteger value=lroundf(sender.value);
     if (sender==self.sliders[0].slider) style.sideInset=value;
@@ -379,9 +317,7 @@
     NSDictionary *preview=NMInterfaceVisualPreviewSnapshot();
     BOOL tabConflict=[preview[@"identifier"] isEqual:NMTabGlassID] &&
         !NMBarSurfaceStyleEqual(self.original,self.draft,NO);
-    BOOL miniConflict=[preview[@"identifier"] isEqual:NMPlaybarGlassID] &&
-        !NMBarSurfaceStyleEqual(self.original,self.draft,YES);
-    if ([preview[@"active"] boolValue] && (tabConflict || miniConflict)) {
+    if ([preview[@"active"] boolValue] && tabConflict) {
         self.navigationItem.prompt=@"请先结束正在进行的玻璃预览";
         return;
     }
@@ -395,24 +331,23 @@
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section==1) return self.editingPlaybar ? 0 : self.sliders.count;
+    if (section==1) return self.sliders.count;
     return 1;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section!=0) return nil;
-    BOOL mini=self.editingPlaybar;
-    UIVisualEffect *effect=mini ? self.sample.playbar.effect : self.sample.material.effect;
-    NMBarMaterialMode mode=mini ? self.draft.playbarMode : self.draft.mode;
+    UIVisualEffect *effect=self.sample.material.effect;
+    NMBarMaterialMode mode=self.draft.mode;
     NSString *name;
     if (NMIsLiquidGlass(effect)) name=mode==NMBarMaterialClear ? @"通透玻璃" : @"标准玻璃";
     else if (UIAccessibilityIsReduceTransparencyEnabled()) name=@"降低透明度";
     else if (mode==NMBarMaterialBlur) name=@"系统模糊";
     else name=mode==NMBarMaterialClear ? @"超薄模糊" : @"轻薄模糊";
-    return [NSString stringWithFormat:@"%@示例 · %@",mini ? @"播放条" : @"底栏",name];
+    return [NSString stringWithFormat:@"底栏示例 · %@",name];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section==0) return @"调整首页底栏材质与渲染方式。";
-    if (section==1 && !self.editingPlaybar) return @"边距和弧度只调整首页底栏。";
+    if (section==1) return @"边距和弧度只调整首页底栏。";
     if (section==2) return @"保存只应用底栏参数，不会打开功能。直接返回会放弃草稿。";
     return nil;
 }
@@ -421,7 +356,7 @@
     if (path.section==1) return self.sliders[path.row];
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.backgroundColor=UIColor.clearColor;
-    cell.textLabel.text=self.editingPlaybar ? @"还原播放条默认外观" : @"还原底栏默认外观";
+    cell.textLabel.text=@"还原底栏默认外观";
     cell.textLabel.textColor=self.view.tintColor;
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     cell.textLabel.adjustsFontForContentSizeCategory=YES;
@@ -436,7 +371,7 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
     if (path.section!=2) return;
-    self.draft=NMResetBarSurfaceStyle(self.draft,self.editingPlaybar);
+    self.draft=NMResetBarSurfaceStyle(self.draft,NO);
     [self displayDraft];
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"示例已还原，点保存后生效");
 }

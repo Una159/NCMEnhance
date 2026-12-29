@@ -104,8 +104,7 @@ static void CheckGlobalIndex(void) {
     Check([global updateQuery:@"导出" featureFilter:NMSettingsFeatureFilterAll],@"search export actions");
     Check(global.sections.count==2 && VisibleItems(global).count==2,@"one diagnostic export and one configuration export");
     Check(CountAction(global,NMSettingsItemKindExportReport)==1 &&
-          CountAction(global,NMSettingsItemKindExportJSON)==0 &&
-          CountAction(global,NMSettingsItemKindExportNativeVerification)==0,@"one primary diagnostic action");
+          CountAction(global,NMSettingsItemKindExportConfiguration)==1,@"one diagnostic and one configuration export");
     [global applySearchQuery:@"诊断 JSON"];
     Check(VisibleItems(global).count==1 && CountAction(global,NMSettingsItemKindExportReport)==1,
           @"old JSON search leads to unified export");
@@ -290,8 +289,7 @@ static void CheckProProjection(void) {
           [VisibleItems(playback).firstObject.feature.identifier isEqual:@"interface.strong.player"],
           @"full playback has its own focused, existing visual preference");
     Check(CountAction(global,NMSettingsItemKindFeature)==7 &&
-          CountAction(global,NMSettingsItemKindInterfaceVerification)==1 &&
-          CountAction(global,NMSettingsItemKindPanelTheme)==0,@"Search excludes retired settings and duplicates");
+          CountAction(global,NMSettingsItemKindInterfaceVerification)==1,@"Search excludes retired settings and duplicates");
     NSMutableSet *debugIDs=[NSMutableSet set], *searchIDs=[NSMutableSet set];
     for (NMFeatureDescriptor *feature in NMSettingsFocusedFeatures()) [debugIDs addObject:feature.identifier];
     for (NMSettingsItem *item in VisibleItems(global)) if (item.feature) [searchIDs addObject:item.feature.identifier];

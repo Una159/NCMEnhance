@@ -330,19 +330,6 @@ static UIView *NamedChild(UIView *view, NSString *key) {
     return nil;
 }
 
-static void SelectBarSurface(NMHomeBarStyleViewController *page, BOOL mini) {
-    UISegmentedControl *surface=(id)NamedChild(page.view,@"NCMEnhance.style.surface");
-    Check([surface isKindOfClass:UISegmentedControl.class] && surface.numberOfSegments==2 &&
-          surface.accessibilityLabel.length,@"Missing surface selector");
-    surface.selectedSegmentIndex=mini ? 1 : 0;
-    [surface sendActionsForControlEvents:UIControlEventValueChanged];
-    [page.tableView layoutIfNeeded];
-    Check([page.tableView numberOfRowsInSection:1]==(mini ? 0 : 3) &&
-          [[page tableView:page.tableView titleForHeaderInSection:0] containsString:mini ? @"播放条" : @"底栏"] &&
-          [NamedChild(page.view,@"NCMEnhance.style.mode").accessibilityLabel containsString:mini ? @"播放条" : @"底栏"],
-          @"Target switch did not scope the layout and accessibility labels");
-}
-
 static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style) {
     UISegmentedControl *renderers=(id)NamedChild(page.view,@"NCMEnhance.style.renderer");
     Check([renderers isKindOfClass:UISegmentedControl.class] && renderers.numberOfSegments==3 &&
@@ -350,12 +337,6 @@ static void ChangeStyle(NMHomeBarStyleViewController *page, NMHomeBarStyle style
           @"Renderer controls missing, unlabeled or not reset");
     renderers.selectedSegmentIndex=style.renderer;
     [renderers sendActionsForControlEvents:UIControlEventValueChanged];
-    SelectBarSurface(page,YES);
-    Check(renderers.selectedSegmentIndex==NMBarRendererAutomatic,@"Tab renderer leaked into the mini player");
-    renderers.selectedSegmentIndex=style.playbarRenderer;
-    [renderers sendActionsForControlEvents:UIControlEventValueChanged];
-    SelectBarSurface(page,NO);
-    Check(renderers.selectedSegmentIndex==style.renderer,@"Player renderer displaced the tab draft");
     NSArray *keys=@[@"NCMEnhance.style.side",@"NCMEnhance.style.vertical",@"NCMEnhance.style.roundness"];
     NSInteger values[]={style.sideInset,style.verticalInset,style.roundness};
     for (NSUInteger i=0;i<keys.count;i++) {
@@ -1012,9 +993,14 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(!home.tableView.tableHeaderView && !home.title.length,@"Duplicate plugin title header");
         Check(home.tableView.style==UITableViewStylePlain,@"Plugin must use an unrounded native list");
         NMPanelTableController *legacy=[[NMPanelTableController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-        legacy.nm_themeDraft=@{@"enabled":@YES,@"radius":@28,@"material":@0.4};
+        NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+        NSString *themeKey=@"NCMEnhance.panelTheme.v1";
+        id originalTheme=[defaults objectForKey:themeKey];
+        [defaults setObject:@{@"enabled":@YES,@"radius":@28,@"material":@0.4} forKey:themeKey];
         [legacy loadViewIfNeeded];
         [legacy nm_refreshPanelTheme];
+        if (originalTheme) [defaults setObject:originalTheme forKey:themeKey];
+        else [defaults removeObjectForKey:themeKey];
         Check(legacy.tableView.style==UITableViewStylePlain && !legacy.tableView.backgroundView &&
               legacy.tableView.separatorStyle==UITableViewCellSeparatorStyleSingleLine,
               @"Legacy theme preferences must not change native list appearance");
@@ -2726,25 +2712,10 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               (UIAccessibilityIsReduceTransparencyEnabled() ||
               [[page tableView:page.tableView titleForHeaderInSection:0] containsString:@"超薄"]),
               @"Switching renderer changed the mode or left the wrong effect on the sample");
-        UIVisualEffectView *mini=(id)NamedChild(sample,@"NCMEnhance.style.playbar");
-        Check(mini.effect && (!app.glassOnly || NMIsLiquidGlass(mini.effect)) &&
-              !CGRectIntersectsRect(mini.frame,material.frame) && !mini.userInteractionEnabled,
-              @"Mini sample missing, overlapping the tab or inheriting the tab renderer");
-        SelectBarSurface(page,YES);
-        Check(modes.selectedSegmentIndex==NMBarMaterialStandard && renderers.selectedSegmentIndex==NMBarRendererNative,
-              @"Mini player inherited the tab material");
-        modes.selectedSegmentIndex=NMBarMaterialBlur;
-        [modes sendActionsForControlEvents:UIControlEventValueChanged];
-        Check([mini.effect isKindOfClass:UIBlurEffect.class] &&
-              [[page tableView:page.tableView titleForHeaderInSection:0] containsString:@"模糊"],
-              @"Independent mini player sample did not update");
-        Select(page,2,0);
-        Check(renderers.selectedSegmentIndex==NMBarRendererAutomatic && modes.selectedSegmentIndex==NMBarMaterialStandard &&
-              page.navigationItem.rightBarButtonItem.enabled && NMIsLiquidGlass(mini.effect)==ExpectAutomaticGlass(),
-              @"Player reset also discarded the tab draft");
-        SelectBarSurface(page,NO);
-        Check(modes.selectedSegmentIndex==NMBarMaterialClear && renderers.selectedSegmentIndex==NMBarRendererCompatible,
-              @"Resetting the player lost the independent tab draft");
+        Check(!NamedChild(sample,@"NCMEnhance.style.playbar") &&
+              !NamedChild(page.view,@"NCMEnhance.style.surface") &&
+              [page.tableView numberOfRowsInSection:1]==3,
+              @"Retired mini-player controls must not be allocated");
         CheckStyleLayout(material,CGRectMake(0,sample.bounds.size.height-76,sample.bounds.size.width,58),0,FixtureStyle());
         Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle()) &&
               [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
@@ -2759,7 +2730,6 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Capture(app.window,@"bar-editor-light.png");
         NMHomeBarStyleViewController *page=(id)app.navigation.topViewController;
         ChangeStyle(page,FixtureStyle());
-        SelectBarSurface(page,YES);
         UISegmentedControl *mode=(id)NamedChild(page.view,@"NCMEnhance.style.mode");
         mode.selectedSegmentIndex=NMBarMaterialClear;
         [mode sendActionsForControlEvents:UIControlEventValueChanged];
@@ -2773,8 +2743,8 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         Check(page.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark &&
               page.navigationItem.rightBarButtonItem.enabled,@"Appearance change discarded the pending edit");
         UISegmentedControl *mode=(id)NamedChild(page.view,@"NCMEnhance.style.mode");
-        Check(mode.selectedSegmentIndex==NMBarMaterialClear && [page.tableView numberOfRowsInSection:1]==0,
-              @"Appearance change reset the mini player controls");
+        Check(mode.selectedSegmentIndex==NMBarMaterialClear && [page.tableView numberOfRowsInSection:1]==3,
+              @"Appearance change reset the home bar controls");
         Capture(app.window,@"bar-editor-dark.png");
         [app.navigation popViewControllerAnimated:NO];
         [app expectController:NMEnhanceSettingsController.class depth:2 search:NO];
@@ -2790,13 +2760,15 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               !page.navigationItem.rightBarButtonItem.enabled,@"Reopened editor contains a stale draft");
         ChangeStyle(page,FixtureStyle());
         PressItem(page.navigationItem.rightBarButtonItem);
-        Check(NMHomeBarStyleEqual(NMHomeBarSavedStyle(),FixtureStyle()) &&
+        Check(NMBarSurfaceStyleEqual(NMHomeBarSavedStyle(),FixtureStyle(),NO) &&
+              NMBarSurfaceStyleEqual(NMHomeBarSavedStyle(),NMHomeBarDefaultStyle(),YES) &&
               [app.trialSettings isEqual:Saved()] && [app.beforeReview isEqual:NMInterfaceVerificationSnapshot()],
               @"Saving the geometry also enabled an effect or changed a separate switch");
         [app expectController:NMEnhanceSettingsController.class depth:2 search:NO];
     }];
     [self add:@"prepare independent tab and playbar materials" delay:0.1 check:^(NMVisualTestApp *app) {
         Check(app.navigation.viewControllers.count==2,@"Successful save did not return to the interface");
+        Check(NMHomeBarSaveStyle(FixtureStyle(),NMHomeBarSavedStyle()),@"Set independent playback fixture");
         app.navigation=nil;
         app.window.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
         app.window.rootViewController=[UIViewController new];

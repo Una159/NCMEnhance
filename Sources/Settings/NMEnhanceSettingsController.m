@@ -129,7 +129,6 @@ typedef void (^NMSettingsRoute)(NMEnhanceSettingsController *owner);
 @property(nonatomic,assign) NMSettingsHomeAction panelAction;
 @property(nonatomic,copy) NSString *lastSearchQuery;
 @property(nonatomic,assign) NSUInteger searchGeneration;
-@property(nonatomic,assign) BOOL adaptiveAppearance;
 @property(nonatomic,strong) UILabel *emptyStateLabel;
 @property(nonatomic,assign) NSTimeInterval appearanceStart;
 @property(nonatomic,assign) BOOL hasAppeared;
@@ -245,7 +244,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     }
     self.navigationItem.hidesSearchBarWhenScrolling=NO;
     self.definesPresentationContext=YES;
-    [self applyAdaptiveAppearance];
+    [self applyNativeAppearance];
     [self updateEmptyState];
     NMEventRecord(NMEventLevelInfo,@"settings",@"settings controller opened",nil);
     [self recordMeasurement:NMSettingsMeasurementSetup since:start];
@@ -337,9 +336,7 @@ static void NMRemoveSharedFile(NSURL *url) {
 - (void)viewWillAppear:(BOOL)animated {
     self.appearanceStart=NSProcessInfo.processInfo.systemUptime;
     [super viewWillAppear:animated];
-    BOOL appearanceChanged=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,NO)!=self.adaptiveAppearance;
-    if (appearanceChanged) [self applyAdaptiveAppearance];
-    [self refreshSettingsAfterChange:nil forceReload:appearanceChanged];
+    [self refreshSettingsAfterChange:nil forceReload:NO];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -414,8 +411,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     if (changed) [self reloadSettingsTable];
     else [self refreshVisibleSettingsForIdentifier:nil];
 }
-- (void)applyAdaptiveAppearance {
-    self.adaptiveAppearance=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,NO);
+- (void)applyNativeAppearance {
     self.tableView.backgroundColor=UIColor.systemBackgroundColor;
     self.tableView.separatorStyle=UITableViewCellSeparatorStyleSingleLine;
     self.tableView.separatorColor=UIColor.separatorColor;
@@ -547,8 +543,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody
                              compatibleWithTraitCollection:self.traitCollection];
-    UIFontTextStyle secondary=self.adaptiveAppearance ? UIFontTextStyleSubheadline : UIFontTextStyleFootnote;
-    cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:secondary
+    cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote
                                    compatibleWithTraitCollection:self.traitCollection];
     cell.textLabel.textColor=UIColor.labelColor;
     cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
@@ -711,9 +706,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         }
     }
     NMSetFeatureEnabled(feature,enabled);
-    BOOL appearanceChanged=[feature.identifier isEqualToString:@"interface.adaptive_settings"];
-    if (appearanceChanged) [self applyAdaptiveAppearance];
-    [self refreshSettingsAfterChange:feature.identifier forceReload:appearanceChanged];
+    [self refreshSettingsAfterChange:feature.identifier forceReload:NO];
     NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(enabled)});
 }
 // UISearchController owns a presentation. Resolve the selected destination
@@ -773,7 +766,6 @@ static void NMRemoveSharedFile(NSURL *url) {
         case NMSettingsItemKindFeature: return;
         case NMSettingsItemKindVisualPreview: page=NMVisualPreviewViewController.class; break;
         case NMSettingsItemKindHomeBarStyle: page=NMHomeBarStyleViewController.class; break;
-        case NMSettingsItemKindPanelTheme: return;
         case NMSettingsItemKindExperienceStatistics: page=NMExperienceStatisticsViewController.class; break;
         case NMSettingsItemKindDiagnostics: page=NMDiagnosticsViewController.class; break;
         case NMSettingsItemKindRuntimeInspector: page=NMRuntimeInspectorViewController.class; break;
@@ -795,8 +787,6 @@ static void NMRemoveSharedFile(NSURL *url) {
             [self pushSettingsController:[[NMSettingsProbeViewController alloc] initWithProbeResult:probe]];
             return;
         }
-        case NMSettingsItemKindExportNativeVerification:
-        case NMSettingsItemKindExportJSON:
         case NMSettingsItemKindExportReport:
         case NMSettingsItemKindExportConfiguration: [self beginSettingsExport:kind]; return;
         case NMSettingsItemKindImportConfiguration: [self importConfiguration]; return;
@@ -959,9 +949,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     if (result==NMConfigurationWriteSuccess && plan.changedIdentifiers.count) {
         NMRecentConfigurationUndo=remember ? NMConfigurationReversePlan(plan) : nil;
     }
-    BOOL appearanceChanged=NMPreferenceBool(NMPreferenceAdaptiveSettingsAppearance,NO)!=self.adaptiveAppearance;
-    if (appearanceChanged) [self applyAdaptiveAppearance];
-    [self refreshSettingsAfterChange:nil forceReload:appearanceChanged];
+    [self refreshSettingsAfterChange:nil forceReload:NO];
     switch (result) {
         case NMConfigurationWriteSuccess: return YES;
         case NMConfigurationWriteConflict:
@@ -1322,12 +1310,6 @@ static void NMRemoveSharedFile(NSURL *url) {
             verification=NMDiagnosticDetachedJSON(NMNativeSettingsMinimalVerificationReport());
             break;
         }
-        case NMSettingsItemKindExportJSON:
-            values=NMDiagnosticDetachedJSON([[NMDiagnosticSnapshot capture] dictionaryRepresentation]);
-            break;
-        case NMSettingsItemKindExportNativeVerification:
-            values=NMDiagnosticDetachedJSON(NMNativeSettingsMinimalVerificationReport());
-            break;
         default:
             self.exportInProgress=NO;
             return;
@@ -1339,10 +1321,8 @@ static void NMRemoveSharedFile(NSURL *url) {
             if (kind==NMSettingsItemKindExportConfiguration) {
                 NSData *encoded=values ? NMConfigurationEncode(values,&error) : nil;
                 if (encoded) url=NMDiagnosticWriteConfigurationFile(encoded,&error);
-            } else if (kind==NMSettingsItemKindExportReport) {
-                url=NMDiagnosticWriteFullReport(summary,values,verification,&error);
             } else {
-                url=NMDiagnosticWriteJSONFile(values,kind==NMSettingsItemKindExportNativeVerification,&error);
+                url=NMDiagnosticWriteFullReport(summary,values,verification,&error);
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 typeof(self) strongSelf=weakSelf;
@@ -1351,11 +1331,5 @@ static void NMRemoveSharedFile(NSURL *url) {
             });
         }
     });
-}
-- (void)showAbout {
-    NSString *version=[NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] description]?:@"unknown";
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"NCMEnhance" message:[NSString stringWithFormat:@"网易云音乐 %@\n\n模块化 Runtime 适配与体验增强。",version] preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
 }
 @end

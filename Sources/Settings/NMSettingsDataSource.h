@@ -13,9 +13,7 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindBridgeEvidence,
     NMSettingsItemKindContractVerification,
     NMSettingsItemKindInterfaceVerification,
-    NMSettingsItemKindExportNativeVerification,
     NMSettingsItemKindEventLog,
-    NMSettingsItemKindExportJSON,
     NMSettingsItemKindExportReport,
     NMSettingsItemKindExportConfiguration,
     NMSettingsItemKindImportConfiguration,
@@ -24,7 +22,6 @@ typedef NS_ENUM(NSUInteger, NMSettingsItemKind) {
     NMSettingsItemKindAbout,
     NMSettingsItemKindVisualPreview,
     NMSettingsItemKindHomeBarStyle,
-    NMSettingsItemKindPanelTheme,
 };
 
 @interface NMSettingsItem : NSObject
