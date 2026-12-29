@@ -57,6 +57,13 @@ static NSUInteger CountAction(NMSettingsDataSource *source,NMSettingsItemKind ki
     return count;
 }
 
+static NSSet<NSNumber *> *DiagnosticActions(void) {
+    return [NSSet setWithArray:@[@(NMSettingsItemKindDiagnostics),
+        @(NMSettingsItemKindInterfaceVerification), @(NMSettingsItemKindExportReport),
+        @(NMSettingsItemKindExportConfiguration), @(NMSettingsItemKindImportConfiguration),
+        @(NMSettingsItemKindResetConfiguration), @(NMSettingsItemKindUndoConfiguration)]];
+}
+
 static void CheckGlobalIndex(void) {
     NSUInteger before=registryReads;
     NMSettingsDataSource *global=[NMSettingsDataSource globalSearchDataSource];
@@ -78,7 +85,10 @@ static void CheckGlobalIndex(void) {
             }
         }
     }
-    Check(features.count==4 && actions.count==17,@"full feature and action catalog");
+    NSMutableSet *expectedActions=[DiagnosticActions() mutableCopy];
+    [expectedActions addObjectsFromArray:@[@(NMSettingsItemKindExperienceStatistics),
+        @(NMSettingsItemKindVisualPreview), @(NMSettingsItemKindAbout)]];
+    Check(features.count==4 && [actions isEqualToSet:expectedActions],@"current feature and action catalog");
     Check([sections containsObject:@"interface"] && [sections containsObject:@"experience"],@"distinct category IDs");
     Check([actions containsObject:@(NMSettingsItemKindAbout)],@"global about retained");
     Check([global updateQuery:@"视觉预览" featureFilter:NMSettingsFeatureFilterAll],@"preview is searchable");
@@ -352,7 +362,12 @@ int main(void) {
         [source applyFeatureFilter:NMSettingsFeatureFilterAll];
         [source applyFeatureCategory:NMFeatureCategoryDiagnostics];
         [source applySearchQuery:@"工程诊断"];
-        Check(source.sections.count==4 && VisibleItems(source).count==14,@"original diagnostics category still searches every group");
+        NSSet<NSNumber *> *expected=DiagnosticActions();
+        Check(source.sections.count==4 && VisibleItems(source).count==expected.count,
+              @"diagnostics search covers all four current groups");
+        for (NSNumber *kind in expected)
+            Check(CountAction(source,(NMSettingsItemKind)kind.unsignedIntegerValue)==1,
+                  @"each retained diagnostic or configuration action must appear once");
         [source applySearchQuery:@"导出 插件 配置"];
         Check(source.sections.count==1 && [source itemAtIndexPath:Path(0,0)].kind==NMSettingsItemKindExportConfiguration,@"configuration export discoverable");
         [source applySearchQuery:@"撤销 配置"];
