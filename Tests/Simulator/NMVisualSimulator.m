@@ -101,14 +101,6 @@ static NSUInteger Generation(void) {
 @implementation NMFixturePlayBar @end
 @interface NMFixturePlayer : NMFixtureSurface @end
 @implementation NMFixturePlayer @end
-@interface NMTestCommentInputView : UIView @end
-@implementation NMTestCommentInputView @end
-@interface NMTestCardView : UIView @end
-@implementation NMTestCardView @end
-@interface NMTestSemanticButton : UIView @end
-@implementation NMTestSemanticButton @end
-@interface NMLoadingCell : UITableViewCell @end
-@implementation NMLoadingCell @end
 @interface NMOtherTabBar : NMFixtureSurface @end
 @implementation NMOtherTabBar @end
 @interface NMReviewTabBar : NMFixtureSurface @end
@@ -2423,6 +2415,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
 - (void)planStrongGlass {
     [self add:@"strong glass independent compatibility and visible recovery" delay:0.4 check:^(NMVisualTestApp *app) {
         NSDictionary *saved=Saved();
+        Set(NMStrongGlassID(@"player"),NO);
         for (NSString *idn in NMVisualFeatureBits()) Set(idn,NO);
         UIViewController *previous=app.window.rootViewController;
         UIViewController *host=[UIViewController new];
@@ -2463,12 +2456,12 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         compatible.playbarRenderer=NMBarRendererCompatible;
         Check(NMHomeBarSaveStyle(compatible,previousStyle),@"Select compatible material");
         Set(NMStrongGlassID(@"strategy"),YES);
-        Set(NMTabGlassID,YES); Set(NMPlaybarGlassID,YES);
+        Set(NMTabGlassID,YES);
         NMStrongGlassReconcileWindow(app.window);
         Check(!Material(bottom),@"Strong mode must respect prior rejection");
         NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",YES,@"strong compatibility fixture");
         NMStrongGlassReconcileWindow(app.window);
-        Check(Material(bottom) && Material(mini) && !Material(top) && !Material(emptyDock),
+        Check(Material(bottom) && !Material(mini) && !Material(top) && !Material(emptyDock),
               @"Strong compatibility must select the real navigation row, not an empty same-sized dock");
         Check(CGRectContainsRect(Material(bottom).frame,[tabTitles[1] convertRect:tabTitles[1].bounds toView:bottom]),
               @"The floating background must cover the nested caption");
@@ -2481,7 +2474,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
               @"The home switch must mount independently of the advanced strategy");
         Set(NMStrongGlassID(@"strategy"),YES);
         NMStrongGlassReconcileWindow(app.window);
-        Check([Material(bottom).effect isKindOfClass:UIBlurEffect.class] && !Material(mini).userInteractionEnabled &&
+        Check([Material(bottom).effect isKindOfClass:UIBlurEffect.class] && !Material(mini) &&
               button.superview==mini,@"Strong compatibility must preserve host controls and use blur");
         NMHomeBarStyle native=compatible;
         native.renderer=NMBarRendererNative;
@@ -2489,142 +2482,66 @@ typedef void (^NMStage)(NMVisualTestApp *app);
         NMStrongGlassReconcileWindow(app.window);
         UIVisualEffect *expected=NMCreateBarMaterial(native.mode,native.renderer,NULL);
         Check(Material(bottom) && NMIsLiquidGlass(Material(bottom).effect)==NMIsLiquidGlass(expected) &&
-              [Material(mini).effect isKindOfClass:UIBlurEffect.class] && button.superview==mini,
+              !Material(mini) && button.superview==mini,
               @"Strong matching ignored per-surface material selection");
         Check(NMHomeBarSaveStyle(compatible,native),@"Restore compatible renderer");
         NMStrongGlassReconcileWindow(app.window);
-        mini.hidden=YES;
+        // The hidden legacy mini-player and retired generic roles cannot
+        // acquire material even if a previous configuration left YES saved.
+        NSMutableArray<NSString *> *retired=[NSMutableArray arrayWithObject:NMPlaybarGlassID];
+        for (NSString *role in @[@"navigation",@"search",@"lyrics",@"comments",@"menus",@"cards",@"lists",@"buttons",@"settings"])
+            [retired addObject:NMStrongGlassID(role)];
+        NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+        NSMutableDictionary *priorValues=[NSMutableDictionary dictionary];
+        for (NSString *identifier in retired) {
+            NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
+            Check(feature!=nil,@"Retired preference must remain known for configuration compatibility");
+            priorValues[feature.preferenceKey]=[defaults objectForKey:feature.preferenceKey] ?: NSNull.null;
+            NMSetFeatureEnabled(feature,YES);
+            Check(!NMFeatureIsEnabled(feature),@"Retired preference became active");
+        }
         NMStrongGlassReconcileWindow(app.window);
-        Check(!Material(mini) && [mini.backgroundColor isEqual:fill],@"Hidden mini player must restore");
-        mini.hidden=NO;
+        NSDictionary *requested=NMStrongGlassSnapshot()[@"requested"];
+        Check(requested.count==1 && [requested[@"tab"] boolValue] && !Material(mini),
+              @"Retired roles must not reach the renderer");
+        for (NSString *key in priorValues) {
+            id value=priorValues[key];
+            if (value==NSNull.null) [defaults removeObjectForKey:key];
+            else [defaults setObject:value forKey:key];
+        }
+        // Exercise the still-active home lifecycle, not deleted generic mounts.
+        bottom.hidden=YES;
         NMStrongGlassReconcileWindow(app.window);
-        Check(Material(mini)!=nil,@"Returning mini player did not remount");
-        // The media fixture deliberately has no attachment hook; invoke the
-        // production callback directly to isolate its synchronous behaviour.
+        Check(!Material(bottom) && [bottom.backgroundColor isEqual:fill],@"Hidden home must restore");
+        bottom.hidden=NO;
+        NMStrongGlassReconcileWindow(app.window);
+        Check(Material(bottom)!=nil,@"Returning home must remount");
         NSUInteger detachBefore=[NMStrongGlassSnapshot()[@"restoreReasons"][@"detached"] unsignedIntegerValue];
-        [mini removeFromSuperview];
-        NMStrongGlassViewMoved(mini);
-        Check(!Material(mini) && [mini.backgroundColor isEqual:fill] && button.superview==mini,
-              @"A detached mini player retained material or lost native controls before the next timer");
+        [bottom removeFromSuperview];
+        NMStrongGlassViewMoved(bottom);
+        Check(!Material(bottom) && [bottom.backgroundColor isEqual:fill] &&
+              [NMStrongGlassSnapshot()[@"restoreReasons"][@"detached"] unsignedIntegerValue]==detachBefore+1,
+              @"Detached home must restore exactly once");
+        NMStrongGlassViewMoved(bottom);
         Check([NMStrongGlassSnapshot()[@"restoreReasons"][@"detached"] unsignedIntegerValue]==detachBefore+1,
-              @"Detached mount was not attributed exactly once");
-        NMStrongGlassViewMoved(mini);
-        Check([NMStrongGlassSnapshot()[@"restoreReasons"][@"detached"] unsignedIntegerValue]==detachBefore+1,
-              @"Repeated detach callback restored the same mount twice");
-        [root addSubview:mini];
+              @"Repeated detach restored the same mount twice");
+        [root addSubview:bottom];
         NMStrongGlassReconcileWindow(app.window);
-        Check(Material(mini) && button.superview==mini,@"Reattached mini player failed to acquire a fresh material");
-        NMTestCommentInputView *comment=[[NMTestCommentInputView alloc] initWithFrame:CGRectMake(10,155,size.width-20,48)];
-        UITextField *input=[[UITextField alloc] initWithFrame:comment.bounds];
-        [comment addSubview:input]; [root addSubview:comment];
-        NMTestCardView *card=[[NMTestCardView alloc] initWithFrame:CGRectMake(10,230,size.width-20,100)];
-        card.backgroundColor=fill; [root addSubview:card];
-        Set(NMStrongGlassID(@"comments"),YES);
-        NMStrongGlassReconcileWindow(app.window);
-        Check(Material(comment) && !Material(card) && input.superview==comment,@"Comment switch must not enable cards");
-        Set(NMStrongGlassID(@"cards"),YES);
-        NMStrongGlassReconcileWindow(app.window);
-        Check(Material(card) && Material(comment),@"Independent card switch does not mount");
-        NSDictionary *observed=NMStrongGlassSnapshot()[@"lastRoleEvidence"];
-        Check([observed[@"comments"][@"classes"][@"NMTestCommentInputView"][@"eligible"] unsignedIntegerValue]>0 &&
-              [observed[@"cards"][@"classes"][@"NMTestCardView"][@"eligible"] unsignedIntegerValue]>0,
-              @"Role discovery must distinguish eligible real surfaces and preserve per-role evidence");
-        Set(NMStrongGlassID(@"comments"),NO);
-        NMStrongGlassReconcileWindow(app.window);
-        Check(!Material(comment) && Material(card),@"Disabling comments touched another scope");
-        // Simulate a host recycling a card: it removes our material and
-        // changes geometry so the instance no longer qualifies this pass.
-        CGRect originalCardFrame=card.frame;
-        [Material(card) removeFromSuperview];
-        card.frame=CGRectMake(originalCardFrame.origin.x,originalCardFrame.origin.y,100,originalCardFrame.size.height);
-        NSUInteger lostBefore=[NMStrongGlassSnapshot()[@"restoreReasons"][@"ownership-lost"] unsignedIntegerValue];
-        NMStrongGlassReconcileWindow(app.window);
-        Check([NMStrongGlassSnapshot()[@"restoreReasons"][@"ownership-lost"] unsignedIntegerValue]==lostBefore+1,
-              @"Unselected card silently escaped the ownership check");
-        card.frame=originalCardFrame;
-        NMStrongGlassReconcileWindow(app.window);
-        Check(!Material(card) && [card.backgroundColor isEqual:fill],
-              @"Host-rejected material was reinserted after the card became eligible again");
-        Set(NMStrongGlassID(@"cards"),NO); Set(NMStrongGlassID(@"strategy"),NO);
-        Set(NMTabGlassID,NO); Set(NMPlaybarGlassID,NO);
+        Check(Material(bottom) && tabTitles[1].superview.superview==bottom,@"Reattached home did not preserve its controls");
+        Set(NMStrongGlassID(@"strategy"),NO); Set(NMTabGlassID,NO);
         NMStrongGlassReconcileWindow(app.window);
         NSDictionary *state=NMStrongGlassSnapshot();
-        Check(![state[@"active"] count] && [state[@"applied"][@"playbar"] unsignedIntegerValue]>=2 &&
-              [card.backgroundColor isEqual:fill] && [bottom.backgroundColor isEqual:fill],
-              @"Strong disable must restore colors and retain cumulative evidence");
-        NSDictionary *lastHost=state[@"lastHostPass"];
-        Check([lastHost[@"mounted"][@"tab"] unsignedIntegerValue]>0,@"Host mount evidence lost after shutdown");
-        UISearchBar *searchBar=[[UISearchBar alloc] initWithFrame:CGRectMake(10,470,size.width-20,56)];
-        [root addSubview:searchBar];
-        [searchBar layoutIfNeeded];
-        UIView *clipped=[[UIView alloc] initWithFrame:CGRectMake(0,size.height+100,200,60)];
-        clipped.clipsToBounds=YES;
-        [root addSubview:clipped];
-        UISearchTextField *offscreen=[[UISearchTextField alloc] initWithFrame:CGRectMake(0,0,180,44)];
-        [clipped addSubview:offscreen];
-        Set(NMStrongGlassID(@"search"),YES);
-        NMStrongGlassReconcileWindow(app.window);
-        Check(Material(searchBar.searchTextField) && !Material(offscreen) &&
-              searchBar.searchTextField.userInteractionEnabled,@"Visible search input must render without touching clipped subtree");
-        NSDictionary *searchEvidence=NMStrongGlassSnapshot();
-        Check([searchEvidence[@"clippedBranches"] unsignedIntegerValue]>0 &&
-              [searchEvidence[@"lastRoleEvidence"][@"search"][@"classes"] count]>0,
-              @"Search role and clipping diagnostics missing");
-        Set(NMStrongGlassID(@"search"),NO);
-        NMStrongGlassReconcileWindow(app.window);
-        Check(!Material(searchBar.searchTextField),@"Search switch off did not restore");
-        [searchBar removeFromSuperview]; [clipped removeFromSuperview];
-        UIButton *action=[UIButton buttonWithType:UIButtonTypeSystem];
-        action.frame=CGRectMake(20,100,84,44);
-        [action setTitle:@"播放" forState:UIControlStateNormal];
-        [action addTarget:app action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
-        UIButton *sensitive=[UIButton buttonWithType:UIButtonTypeSystem];
-        sensitive.frame=CGRectMake(120,100,80,44);
-        [sensitive setTitle:@"开通会员" forState:UIControlStateNormal];
-        [sensitive addTarget:app action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
-        UIButton *passive=[UIButton buttonWithType:UIButtonTypeSystem];
-        passive.frame=CGRectMake(220,100,66,44);
-        [root addSubview:action]; [root addSubview:sensitive]; [root addSubview:passive];
-        UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(220,340,100,44)];
-        [root addSubview:slider];
-        NMTestSemanticButton *semantic=[[NMTestSemanticButton alloc] initWithFrame:CGRectMake(20,340,106,44)];
-        semantic.isAccessibilityElement=YES; semantic.accessibilityTraits=UIAccessibilityTraitButton;
-        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:app action:@selector(tapped)];
-        [semantic addGestureRecognizer:tap]; [root addSubview:semantic];
-        NMLoadingCell *loading=[[NMLoadingCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        loading.frame=CGRectMake(10,400,200,48); [root addSubview:loading];
-        Check(!NMFeatureIsEnabled(NMFeatureWithIdentifier(NMStrongGlassID(@"buttons"))),@"New control effect must default off");
-        Set(NMStrongGlassID(@"buttons"),YES); Set(NMStrongGlassID(@"lists"),YES);
-        NMStrongGlassReconcileWindow(app.window);
-        UIVisualEffectView *glass=Material(action);
-        Check(glass && Material(semantic) && !Material(sensitive) && !Material(passive) && !Material(loading) && !Material(slider),
-              @"Automatic recognition styled a nonaction, protected button or loading row, or missed safe controls");
-        Check(!glass.userInteractionEnabled && glass.accessibilityElementsHidden &&
-              [action hitTest:CGPointMake(4,4) withEvent:nil]==action && tap.view==semantic,
-              @"Automatic material swallowed a native hit target or changed RN gesture ownership");
-        NSUInteger taps=app.taps;
-        [action sendActionsForControlEvents:UIControlEventTouchDown];
-        [action sendActionsForControlEvents:UIControlEventTouchUpInside];
-        Check(app.taps==taps+1,@"Host primary action changed by press feedback");
-        NMStrongGlassReconcileWindow(app.window);
-        Check(Material(action)==glass,@"Repeated reconciliation replaced button material");
-        NSDictionary *stable=NMStrongGlassSnapshot();
-        Check([stable[@"unchangedGeometry"] unsignedIntegerValue]>0 && [stable[@"unchangedRims"] unsignedIntegerValue]>0,
-              @"Stable geometry or edge color was written again instead of being reused");
-        NSDictionary *buttons=NMStrongGlassSnapshot()[@"lastHostPass"][@"buttons"];
-        Check([buttons[@"eligible"] unsignedIntegerValue]>=2 &&
-              [buttons[@"notApplied"] unsignedIntegerValue]>=3 && [buttons[@"otherControl"] unsignedIntegerValue]>=1,@"Button evidence missing");
-        Set(NMStrongGlassID(@"buttons"),NO); Set(NMStrongGlassID(@"lists"),NO);
-        NMStrongGlassReconcileWindow(app.window);
-        Check(!Material(action) && !Material(semantic) && tap.view==semantic &&
-              action.allTargets.count==1,@"Disabling glass did not restore native targets or RN gesture");
-        [action sendActionsForControlEvents:UIControlEventTouchUpInside];
-        Check(app.taps==taps+2,@"Original host action lost during restoration");
+        Check(![state[@"active"] count] && [state[@"applied"][@"tab"] unsignedIntegerValue]>=2 &&
+              [bottom.backgroundColor isEqual:fill] && !Material(mini),
+              @"Disabling home must restore colors and retain cumulative evidence");
+        Check([state[@"lastHostPass"][@"mounted"][@"tab"] unsignedIntegerValue]>0,
+              @"Historical home mount evidence was lost");
         Check(NMHomeBarSaveStyle(previousStyle,compatible),@"Restore renderer settings");
         NMInterfaceVerificationRecord(@"NMHomeTabbarView",@"tab",NO,@"restore fixture refusal");
         app.window.rootViewController=previous;
         [app.window makeKeyAndVisible];
         for (NSString *idn in NMVisualFeatureBits()) Set(idn,[saved[idn] boolValue]);
+        Set(NMStrongGlassID(@"player"),[saved[NMStrongGlassID(@"player")] boolValue]);
     }];
 }
 
