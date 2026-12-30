@@ -19,7 +19,7 @@ jobs:
     # Both macOS 15 arm64 jobs were cancelled before runner allocation.
     # Use the existing Intel packaging path for push/PR; dispatch with
     # intel_package=false can still explicitly select Apple Silicon.
-    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.intel_package) && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.intel_package) && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -208,7 +208,7 @@ jobs:
     # Simulator testing is opt-in only; normal development and packaging
     # do not allocate a simulator runner.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_uikit }}
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
