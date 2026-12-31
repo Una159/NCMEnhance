@@ -6,8 +6,6 @@
 #import "Sources/Core/NMHostEnvironment.h"
 #import "Sources/Core/NMCompatibility.h"
 #import "Sources/Core/NMCompatibilityMatrix.h"
-#import "Sources/Core/NMHostLifecycleMonitor.h"
-#import "Sources/Core/NMSettingsRuntimeInventory.h"
 #import "Sources/Features/NMLaunchAd.h"
 #import "Sources/Features/NMInternalAdFilter.h"
 #import "Sources/Features/NMSettingsEntry.h"
@@ -16,10 +14,6 @@
 #import "Sources/Features/NMNativeSettingsBridge.h"
 #import "Sources/Features/NMPopupSuppression.h"
 #import "Sources/Features/NMExperienceFastPath.h"
-#import "Sources/Features/NMInterfaceHierarchyObserver.h"
-#import "Sources/Features/NMInterfaceVisualAdapter.h"
-#import "Sources/Features/NMStrongGlassAdapter.h"
-#import "Sources/Features/NMHostSurfaceDiagnostics.h"
 #include <stdlib.h>
 
 
@@ -28,39 +22,20 @@
 - (void)didMoveToWindow {
     %orig;
     NMExperienceFastHandleView(self);
-    NMInterfaceHierarchyObserveView(self);
-    NMStrongGlassViewMoved(self);
-    NMInterfaceVisualAdapterApply(self);
-    NMHostSurfaceDiagnosticsObserveView(self);
 }
 - (void)layoutSubviews {
     %orig;
     NMExperienceFastReassertView(self);
-    NMInterfaceVisualAdapterRefresh(self);
 }
 %end
 %end
 
 %group NMNativeSettingsEntry
 %hook BNUser_SettingViewController
-- (void)viewWillAppear:(BOOL)animated {
-    %orig;
-    NMHostLifecycleRecord((UIViewController *)self,@"viewWillAppear");
-}
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     UIViewController *host=(UIViewController *)self;
-    NMHostLifecycleRecord(host,@"viewDidAppear");
-    NMRecordSettingsRuntimeInventory(host,@"settings-view-did-appear");
     NMSettingsEntryAttach(host);
-}
-- (void)viewWillDisappear:(BOOL)animated {
-    NMHostLifecycleRecord((UIViewController *)self,@"viewWillDisappear");
-    %orig;
-}
-- (void)viewDidDisappear:(BOOL)animated {
-    NMHostLifecycleRecord((UIViewController *)self,@"viewDidDisappear");
-    %orig;
 }
 %end
 %end
@@ -101,10 +76,7 @@
     %orig;
     UIViewController *host=(UIViewController *)self;
     NMUniversalSettingsGestureInstall(host);
-    NMInterfaceVisualAdapterHostAppeared(host);
     if(NMSettingsIsTabHost(host) || NMSettingsHostLooksLikeSettings(host)) {
-        NMHostLifecycleRecord(host,@"discovered-viewDidAppear");
-        NMRecordSettingsRuntimeInventory(host,@"settings-discovery");
         NMSettingsEntryAttach(host);
     }
 }
@@ -154,18 +126,5 @@
         } else {
             NMDiagnosticLog(@"launch skip unavailable; diagnostic fallback");
         }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            @autoreleasepool {
-                // Class enumeration can be expensive on launch. Keep the
-                // compatibility snapshot on the main queue, but scan separately.
-                dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                    @autoreleasepool { NMScanAdClasses(@"delayed"); }
-                });
-                NSDictionary *trend=NMCompatibilityGateTrendSnapshot();
-                NSString *trendState=trend[@"state"]?:@"unknown";
-                BOOL persisted=NMCompatibilityGatePersistCurrentSnapshotIfHealthy();
-                NMDiagnosticLog(@"compatibility gate trend=%@ baseline=%@ available=%@ verified=%@",trendState,persisted?@"updated":@"preserved",trend[@"current"][@"available"]?:@0,trend[@"current"][@"verified"]?:@0);
-            }
-        });
     }
 }
