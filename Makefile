@@ -86,4 +86,13 @@ NeteaseCloudMusicTweak_FILES = \
 NeteaseCloudMusicTweak_CFLAGS = -fobjc-arc -Wall
 NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit CoreGraphics QuartzCore UniformTypeIdentifiers Metal PhotosUI ImageIO
 
+NM_FLEX_DIR := $(THEOS_PROJECT_DIR)/.theos/ncm-flex
+NeteaseCloudMusicTweak_CFLAGS += -DNM_LINK_FLEX=1
+NeteaseCloudMusicTweak_FRAMEWORKS += WebKit Security SceneKit
+NeteaseCloudMusicTweak_LIBRARIES += sqlite3 z c++
+NeteaseCloudMusicTweak_LDFLAGS += -Wl,-force_load,$(NM_FLEX_DIR)/libFLEX.a
+
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+before-all::
+	@bash "$(THEOS_PROJECT_DIR)/Scripts/build-flex-cn.sh" "$(NM_FLEX_DIR)"

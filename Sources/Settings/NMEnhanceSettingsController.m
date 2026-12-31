@@ -63,6 +63,20 @@ static void NMPanelClearSession(void) {
     NMPanelPeakMS=0;
 }
 
+// Keep simulator-only UI tests independent of the device archive.
+@protocol NMFlexExplorer <NSObject>
++ (instancetype)sharedManager;
+- (BOOL)isHidden;
+- (void)showExplorerFromScene:(UIWindowScene *)scene;
+- (void)hideExplorer;
+@end
+#if NM_LINK_FLEX
+// A missing FLEX class must fail the device link instead of shipping a dead switch.
+@interface FLEXManager : NSObject <NMFlexExplorer>
+@end
+#endif
+static __weak id<NMFlexExplorer> NMActiveExplorer;
+
 @interface NMPluginSessionController : UITableViewController
 @property(nonatomic,copy) NSArray<NSString *> *states;
 @property(nonatomic,copy) NSArray<NSString *> *events;
@@ -93,6 +107,34 @@ static void NMPanelClearSession(void) {
     self.events=NMPanelDebugEvents.copy;
     [self.tableView reloadData];
 }
+- (void)toggleExplorer:(UISwitch *)sender {
+    if (!sender.on) {
+        [NMActiveExplorer hideExplorer];
+        NMActiveExplorer=nil;
+        return;
+    }
+#if NM_LINK_FLEX
+    Class<NMFlexExplorer> cls=[FLEXManager class];
+#else
+    Class<NMFlexExplorer> cls=(Class<NMFlexExplorer>)NSClassFromString(@"FLEXManager");
+#endif
+    UIWindowScene *scene=self.view.window.windowScene;
+    id<NMFlexExplorer> manager=[(id)cls respondsToSelector:@selector(sharedManager)] ? [cls sharedManager] : nil;
+    if (scene && [manager respondsToSelector:@selector(showExplorerFromScene:)] &&
+        [manager respondsToSelector:@selector(hideExplorer)] && [manager respondsToSelector:@selector(isHidden)]) {
+        [manager showExplorerFromScene:scene];
+        if (![manager isHidden]) {
+            NMActiveExplorer=manager;
+            return;
+        }
+    }
+    sender.on=NO;
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"无法打开 FLEX"
+        message:@"请确认安装了包含 FLEX-CN 的版本，并在当前窗口重试。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
 - (void)toggleSession:(UISwitch *)sender {
     NMPanelClearSession();
     NMPanelDebugEvents=sender.on ? [NSMutableArray array] : nil;
@@ -108,7 +150,7 @@ static void NMPanelClearSession(void) {
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return NMPanelDebugEvents ? 2 : 1;
+        case 0: return NMPanelDebugEvents ? 3 : 2;
         case 1: return 2;
         case 2: return 3;
         case 3: return self.states.count;
@@ -119,7 +161,7 @@ static void NMPanelClearSession(void) {
     return @[@"本次运行",@"界面测试",@"会话操作",@"功能配置",@"最近记录（最多 150 条）"][section];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==0) return @"关闭会清空设置操作记录。处理计数仅在内存中累计，重启应用后归零。";
+    if (section==0) return @"打开 FLEX 后返回目标页面，使用浮动工具栏点选控件。关闭会话记录只清空设置操作。处理计数仅在内存中累计，重启应用后归零。";
     if (section==3) return @"按控件首次处理计数，重复布局不累加。内部广告包含分项，按类别归属，不代表由该开关触发。";
     return nil;
 }
@@ -137,6 +179,13 @@ static void NMPanelClearSession(void) {
         control.on=NMPanelDebugEvents!=nil;
         [control addTarget:self action:@selector(toggleSession:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView=control;
+    } else if (path.section==0 && path.row==1) {
+        cell.textLabel.text=@"FLEX 调试器";
+        UISwitch *toggle=[UISwitch new];
+        id<NMFlexExplorer> manager=NMActiveExplorer;
+        toggle.on=manager && ![manager isHidden];
+        [toggle addTarget:self action:@selector(toggleExplorer:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=toggle;
     } else if (path.section==0) cell.textLabel.text=[self summary];
     else if (path.section==1) {
         cell.textLabel.text=@[@"底栏样式与预览",@"清理统计"][path.row];
