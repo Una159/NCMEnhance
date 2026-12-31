@@ -1,3 +1,4 @@
+#import "Sources/Core/NMOptionalUpdate.h"
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
@@ -70,11 +71,49 @@
 %end
 %end
 
+// Scope auto-dismissal to optional prompts over the home screen.
+static BOOL NMIsOptionalHomeUpdate(UIAlertController *alert) {
+    if (!NMOptionalUpdateEnabled() || alert.preferredStyle!=UIAlertControllerStyleAlert ||
+        alert.textFields.count || alert.actions.count!=2 || !alert.title.length) return NO;
+    NSString *body=[NSString stringWithFormat:@"%@ %@",alert.title,alert.message ?: @""];
+    for (NSString *word in @[@"强制",@"必须",@"安全更新",@"停止服务",@"无法继续",@"固件",@"耳机",@"插件",@"资源包"])
+        if ([body containsString:word]) return NO;
+    if (![body containsString:@"网易云音乐"] &&
+        ![@[@"发现新版本",@"有新版本",@"版本更新",@"新版本提示"] containsObject:alert.title]) return NO;
+    BOOL later=NO, update=NO;
+    for (UIAlertAction *action in alert.actions) {
+        if (!action.enabled || !action.title.length || action.style==UIAlertActionStyleDestructive) return NO;
+        if ([@[@"稍后再说",@"以后再说",@"暂不更新",@"暂不升级",@"下次再说",@"以后再提醒",@"稍后提醒"] containsObject:action.title]) later=YES;
+        if ([@[@"立即更新",@"立即升级",@"去更新",@"去升级",@"马上更新",@"前往更新"] containsObject:action.title]) update=YES;
+    }
+    if (!later || !update) return NO;
+    UIViewController *host=alert.presentingViewController;
+    for (NSUInteger i=0;host && i<8;i++) {
+        UIViewController *next=nil;
+        if ([host isKindOfClass:UINavigationController.class])
+            next=((UINavigationController *)host).topViewController;
+        else if ([host isKindOfClass:UITabBarController.class])
+            next=((UITabBarController *)host).selectedViewController;
+        if (!next || next==host) break;
+        host=next;
+    }
+    if (!host || NMSettingsIsTabHost(host) || NMSettingsHostLooksLikeSettings(host)) return NO;
+    return [@[@"NMMainViewController",@"NMRcmdHomeViewController",@"NMCombineHomeViewController"]
+        containsObject:NSStringFromClass(host.class)];
+}
+
 %group NMSettingsDiscovery
 %hook UIViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     UIViewController *host=(UIViewController *)self;
+    if ([host isKindOfClass:UIAlertController.class]) {
+        UIAlertController *alert=(UIAlertController *)host;
+        if (NMIsOptionalHomeUpdate(alert) && !alert.isBeingDismissed && !alert.presentedViewController) {
+            [alert dismissViewControllerAnimated:NO completion:nil];
+            return;
+        }
+    }
     NMUniversalSettingsGestureInstall(host);
     if(NMSettingsIsTabHost(host) || NMSettingsHostLooksLikeSettings(host)) {
         NMSettingsEntryAttach(host);

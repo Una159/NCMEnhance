@@ -1,3 +1,4 @@
+#import "../Core/NMOptionalUpdate.h"
 #import "../Core/NMExperienceSuppressionStats.h"
 #import "../Features/NMInternalAdFilter.h"
 #import "NMEnhanceSettingsController.h"
@@ -265,12 +266,26 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==2 ? 1 : self.adGroups[section].count;
+    return section==2 ? 1 : self.adGroups[section].count + (section==1 ? 1 : 0);
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[@"去广告",@"分场景清理",@"调试"][section];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    if (path.section==1 && (NSUInteger)path.row==self.adGroups[1].count) {
+        UITableViewCell *row=[tableView dequeueReusableCellWithIdentifier:@"optional-update"];
+        if (!row) {
+            row=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"optional-update"];
+            row.selectionStyle=UITableViewCellSelectionStyleNone;
+            row.textLabel.text=@"屏蔽更新提示";
+            UISwitch *control=[UISwitch new];
+            control.accessibilityLabel=row.textLabel.text;
+            [control addTarget:self action:@selector(optionalUpdateChanged:) forControlEvents:UIControlEventValueChanged];
+            row.accessoryView=control;
+        }
+        [(UISwitch *)row.accessoryView setOn:NMOptionalUpdateEnabled()];
+        return row;
+    }
     BOOL debug=path.section==2;
     NSString *reuse=debug ? @"debug" : @"ad";
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:reuse];
@@ -299,6 +314,10 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
         toggle.enabled=toggle.on || item.availability!=NMFeatureAvailabilityUnavailable;
     }
     return cell;
+}
+- (void)optionalUpdateChanged:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:NMOptionalUpdateKey];
+    sender.on=NMOptionalUpdateEnabled();
 }
 - (void)adChanged:(UISwitch *)sender {
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
