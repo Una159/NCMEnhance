@@ -2,7 +2,6 @@
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMPreferences.h"
 #import "../Core/NMExperienceSurfacePolicy.h"
-#import "../Core/NMExperienceSuppressionStats.h"
 #import "../Core/NMExperienceSuppressionEngine.h"
 
 static NSSet<NSString *> *NMSuppressedPopupClasses(void) {

@@ -44,6 +44,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     NSString *name=NSStringFromClass(view.class);
     if(![allowlist containsObject:name])return NO;
     NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
+    BOOL firstApplication=(state==nil);
     if(!state){
         state=[NMExperienceSuppressionState new]; state.hidden=view.hidden; state.userInteractionEnabled=view.userInteractionEnabled; state.alpha=view.alpha; state.module=module?:@"unknown";
         objc_setAssociatedObject(view,NMSuppressionStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -53,6 +54,11 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     if (!view.hidden) view.hidden=YES;
     if (view.userInteractionEnabled) view.userInteractionEnabled=NO;
     if (view.alpha!=0.0) view.alpha=0.0;
+    if (firstApplication) {
+        BOOL confirmed=view.hidden && view.alpha==0.0 && !view.userInteractionEnabled;
+        NMCountAdOutcome(module,name,!confirmed ? @"failed" :
+            (state.hidden || state.alpha==0.0) ? @"already" : @"hidden");
+    }
     NSString *key=[NSString stringWithFormat:@"%@:zero:%lu",module?:@"unknown",(unsigned long)phase];
     dispatch_async(self.queue,^{self.phaseCounts[key]=@([self.phaseCounts[key] unsignedIntegerValue]+1);});
     return YES;

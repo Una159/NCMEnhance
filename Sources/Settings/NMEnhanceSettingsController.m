@@ -1,3 +1,5 @@
+#import "../Core/NMExperienceSuppressionStats.h"
+#import "../Features/NMInternalAdFilter.h"
 #import "NMEnhanceSettingsController.h"
 #import "NMExperienceStatisticsViewController.h"
 #import "NMHomeBarStyleViewController.h"
@@ -14,6 +16,29 @@ static NSArray<NMFeatureDescriptor *> *NMAdPanelFeatures(void) {
             [key hasPrefix:@"experience.ad_surface."]) [items addObject:feature];
     }
     return items;
+}
+
+static NSString *NMAdOutcomeText(NMFeatureDescriptor *item, NSDictionary *snapshot) {
+    NSString *key=item.identifier;
+    if ([key isEqual:@"experience.ad_surface.master"]) return @"控制分项，单独统计各场景";
+    BOOL launch=[key isEqual:@"experience.launch_ad"];
+    BOOL surface=[key hasPrefix:@"experience.ad_surface."];
+    NSDictionary *classes=snapshot[launch ? @"launch_ad" :
+        [key isEqual:@"experience.popup_suppression"] ? @"popup_suppression" : @"internal_ads"];
+    NSUInteger hidden=0, failed=0, already=0, skip=0;
+    for (NSString *name in classes) {
+        if (surface && ![NMAdSurfacePreferenceForClass(name) isEqual:item.preferenceKey]) continue;
+        NSDictionary *row=classes[name];
+        hidden+=[row[@"hidden"] unsignedIntegerValue];
+        failed+=[row[@"failed"] unsignedIntegerValue];
+        already+=[row[@"already"] unsignedIntegerValue];
+        skip+=[row[@"skip"] unsignedIntegerValue];
+    }
+    if (!(hidden+failed+already+skip)) return @"暂无处理记录";
+    if (launch) return [NSString stringWithFormat:@"隐藏回读 %@ · 回读异常 %@ · 调用跳过 %@",@(hidden),@(failed),@(skip)];
+    return [NSString stringWithFormat:@"%@处理 %@ · 隐藏 %@ · 原已隐藏 %@ · 回读异常 %@",
+        surface ? @"" : [key isEqual:@"experience.internal_ads"] ? @"含分项共" : @"",
+        @(hidden+already+failed),@(hidden),@(already),@(failed)];
 }
 
 // Session-only measurements for the plugin's own settings UI. Main thread only.
@@ -58,9 +83,10 @@ static void NMPanelClearSession(void) {
 - (void)refreshSession {
     NSMutableArray *rows=[NSMutableArray array];
     if (NMPanelDebugEvents) {
+        NSDictionary *snapshot=NMAdOutcomeSnapshot();
         for (NMFeatureDescriptor *item in NMAdPanelFeatures()) {
             [rows addObject:[NSString stringWithFormat:@"%@ · %@ · %@",item.title,
-                NMFeatureIsEnabled(item) ? @"开" : @"关",NMFeatureAvailabilityTitle(item.availability)]];
+                NMFeatureIsEnabled(item) ? @"开" : @"关",NMAdOutcomeText(item,snapshot)]];
         }
     }
     self.states=rows;
@@ -73,7 +99,7 @@ static void NMPanelClearSession(void) {
     [self refreshSession];
 }
 - (NSString *)summary {
-    return [NSString stringWithFormat:@"设置模块已加载 · %lu 项已注册\n采样 %lu 次 · 超过 16 ms 共 %lu 次 · 最长 %.2f ms",
+    return [NSString stringWithFormat:@"设置模块已加载 · %lu 项已注册（处理按本次运行累计，内部广告含分项）\n采样 %lu 次 · 超过 16 ms 共 %lu 次 · 最长 %.2f ms",
         (unsigned long)self.states.count,(unsigned long)NMPanelDebugCount,
         (unsigned long)NMPanelSlowCount,NMPanelPeakMS];
 }
@@ -93,8 +119,8 @@ static void NMPanelClearSession(void) {
     return @[@"本次运行",@"界面测试",@"会话操作",@"功能配置",@"最近记录（最多 150 条）"][section];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==0) return @"仅记录插件设置操作，关闭即清空。耗时是设置页操作用时，不代表实际掉帧。";
-    if (section==3) return @"开关回读只反映配置状态，实际效果需另行验证。";
+    if (section==0) return @"关闭会清空设置操作记录。处理计数仅在内存中累计，重启应用后归零。";
+    if (section==3) return @"按控件首次处理计数，重复布局不累加。内部广告包含分项，按类别归属，不代表由该开关触发。";
     return nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
@@ -137,6 +163,7 @@ static void NMPanelClearSession(void) {
     }
     if (path.section!=2) return;
     if (path.row==2) { NMPanelClearSession(); [self refreshSession]; return; }
+    [self refreshSession];
     NSString *report=[NSString stringWithFormat:@"%@\n%@\n%@",[self summary],
         [self.states componentsJoinedByString:@"\n"],[self.events componentsJoinedByString:@"\n"]];
     if (path.row==0) {

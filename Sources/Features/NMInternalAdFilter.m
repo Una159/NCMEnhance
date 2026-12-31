@@ -2,7 +2,6 @@
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMPreferences.h"
 #import "../Core/NMExperienceSurfacePolicy.h"
-#import "../Core/NMExperienceSuppressionStats.h"
 #import "../Core/NMExperienceSuppressionEngine.h"
 #import <objc/runtime.h>
 
@@ -94,6 +93,9 @@ static NSDictionary<NSString *,NSString *> *NMAdSurfaceKeys(void) {
         };
     });
     return map;
+}
+NSString *NMAdSurfacePreferenceForClass(NSString *name) {
+    return name.length ? NMAdSurfaceKeys()[name] : nil;
 }
 static NSSet<NSString *> *NMAdSurfaceAllClasses(void) {
     static NSSet *classes;

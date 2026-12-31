@@ -1,3 +1,4 @@
+#import "../Core/NMExperienceSuppressionStats.h"
 #import "NMLaunchAd.h"
 #import "../Core/NMDiagnostics.h"
 #import "../Core/NMPreferences.h"
@@ -32,6 +33,8 @@ static void SuppressVisualImmediately(UIView *v){
     v.alpha=0.0;
     v.userInteractionEnabled=NO;
     SetState(v,NMLaunchAdStateVisuallySuppressed);
+    NMCountAdOutcome(@"launch_ad",@"launch",v.hidden && v.alpha==0.0 && !v.userInteractionEnabled ?
+        @"hidden" : @"failed");
     NMDiagnosticLog(@"launch ad hidden immediately %@",NSStringFromClass(object_getClass(v)));
 }
 
@@ -63,6 +66,7 @@ static void TryCompleteSkip(UIView *v,NSUInteger retry){
     if(Match(c,skipSelector,"v",2)&&[button isKindOfClass:UIControl.class]&&delegate){
         SetState(v,NMLaunchAdStateCompleted);
         ((void(*)(id,SEL))objc_msgSend)(v,skipSelector);
+        NMCountAdOutcome(@"launch_ad",@"launch",@"skip");
         NMDiagnosticLog(@"launch skip invoked %@ retry=%lu",NSStringFromClass(c),(unsigned long)retry);
         return;
     }
