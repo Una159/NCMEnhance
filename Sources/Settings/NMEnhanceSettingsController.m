@@ -21,6 +21,142 @@
 #import "../Core/NMPreferences.h"
 #import "../Features/NMInterfaceVisualAdapter.h"
 
+// Session-only measurements for the plugin's own settings UI. Main thread only.
+static NSMutableArray<NSString *> *NMPanelDebugEvents;
+static NSUInteger NMPanelDebugCount, NMPanelSlowCount;
+static double NMPanelPeakMS;
+static void NMPanelAppendEvent(NSString *event) {
+    if (!NMPanelDebugEvents) return;
+    if (NMPanelDebugEvents.count >= 150) [NMPanelDebugEvents removeObjectAtIndex:0];
+    [NMPanelDebugEvents addObject:event];
+}
+static void NMPanelTrackSwitch(NMFeatureDescriptor *feature, BOOL requested) {
+    if (!NMPanelDebugEvents || !feature) return;
+    BOOL saved=NMFeatureIsEnabled(feature);
+    NMPanelAppendEvent([NSString stringWithFormat:@"%@ · 请求%@ · %@",
+        feature.title, requested ? @"开启" : @"关闭",
+        saved==requested ? @"回读一致" : @"回读不一致"]);
+}
+static void NMPanelClearSession(void) {
+    [NMPanelDebugEvents removeAllObjects];
+    NMPanelDebugCount=NMPanelSlowCount=0;
+    NMPanelPeakMS=0;
+}
+
+@interface NMPluginSessionController : UITableViewController
+@property(nonatomic,copy) NSArray<NSString *> *states;
+@property(nonatomic,copy) NSArray<NSString *> *events;
+@end
+@implementation NMPluginSessionController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"插件调试";
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight=52;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshSession)];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refreshSession];
+}
+- (void)refreshSession {
+    NSMutableArray *rows=[NSMutableArray array];
+    if (NMPanelDebugEvents) {
+        for (NMFeatureDescriptor *item in NMAllFeatures()) {
+            [rows addObject:[NSString stringWithFormat:@"%@ · %@ · %@",item.title,
+                NMFeatureIsEnabled(item) ? @"开" : @"关",NMFeatureAvailabilityTitle(item.availability)]];
+        }
+    }
+    self.states=rows;
+    self.events=NMPanelDebugEvents.copy;
+    [self.tableView reloadData];
+}
+- (void)toggleSession:(UISwitch *)sender {
+    NMPanelClearSession();
+    NMPanelDebugEvents=sender.on ? [NSMutableArray array] : nil;
+    [self refreshSession];
+}
+- (NSString *)summary {
+    return [NSString stringWithFormat:@"设置模块已加载 · %lu 项已注册\n采样 %lu 次 · 超过 16 ms 共 %lu 次 · 最长 %.2f ms",
+        (unsigned long)self.states.count,(unsigned long)NMPanelDebugCount,
+        (unsigned long)NMPanelSlowCount,NMPanelPeakMS];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return NMPanelDebugEvents ? 5 : 1;
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    switch (section) {
+        case 0: return NMPanelDebugEvents ? 2 : 1;
+        case 1: return 2;
+        case 2: return 3;
+        case 3: return self.states.count;
+        default: return self.events.count;
+    }
+}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return @[@"本次运行",@"界面测试",@"会话操作",@"功能配置",@"最近记录（最多 150 条）"][section];
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section==0) return @"仅记录插件设置操作，关闭即清空。耗时是设置页操作用时，不代表实际掉帧。";
+    if (section==3) return @"开关回读只反映配置状态，实际效果需另行验证。";
+    return nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"session"];
+    if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"session"];
+    cell.accessoryView=nil;
+    cell.accessoryType=UITableViewCellAccessoryNone;
+    cell.textLabel.numberOfLines=0;
+    cell.textLabel.textColor=UIColor.labelColor;
+    cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    if (path.section==0 && path.row==0) {
+        cell.textLabel.text=@"记录调试会话";
+        UISwitch *control=[UISwitch new];
+        control.on=NMPanelDebugEvents!=nil;
+        [control addTarget:self action:@selector(toggleSession:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=control;
+    } else if (path.section==0) cell.textLabel.text=[self summary];
+    else if (path.section==1) {
+        cell.textLabel.text=@[@"底栏样式与预览",@"体验统计"][path.row];
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+    } else if (path.section==2) {
+        cell.textLabel.text=@[@"复制报告",@"分享报告",@"清空记录"][path.row];
+        cell.textLabel.textColor=path.row==2 ? UIColor.systemRedColor : self.view.tintColor;
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+    } else if (path.section==3) cell.textLabel.text=self.states[path.row];
+    else if ((NSUInteger)path.row<self.events.count)
+        cell.textLabel.text=self.events[self.events.count-1-path.row];
+    else cell.textLabel.text=@"";
+    return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    if (!NMPanelDebugEvents) return;
+    if (path.section==1) {
+        Class target=path.row==0 ? NMHomeBarStyleViewController.class : NMExperienceStatisticsViewController.class;
+        UITableViewController *page=[(UITableViewController *)[target alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        [self.navigationController pushViewController:page animated:YES];
+        return;
+    }
+    if (path.section!=2) return;
+    if (path.row==2) { NMPanelClearSession(); [self refreshSession]; return; }
+    NSString *report=[NSString stringWithFormat:@"%@\n%@\n%@",[self summary],
+        [self.states componentsJoinedByString:@"\n"],[self.events componentsJoinedByString:@"\n"]];
+    if (path.row==0) {
+        [UIPasteboard.generalPasteboard setItems:@[@{@"public.utf8-plain-text":report}]
+            options:@{UIPasteboardOptionLocalOnly:@YES,UIPasteboardOptionExpirationDate:[NSDate dateWithTimeIntervalSinceNow:120]}];
+        [tableView cellForRowAtIndexPath:path].textLabel.text=@"已复制（2 分钟后过期）";
+        return;
+    }
+    UIActivityViewController *sheet=[[UIActivityViewController alloc] initWithActivityItems:@[report] applicationActivities:nil];
+    sheet.popoverPresentationController.sourceView=tableView;
+    sheet.popoverPresentationController.sourceRect=[tableView rectForRowAtIndexPath:path];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+@end
+
 // Strong-compat modules have their own page, one switch and explicit
 // restoration. No unrelated switches or approval prompts on this page.
 @interface NMStrongGlassFeatureController : NMPanelTableController
@@ -94,6 +230,7 @@
 }
 - (void)change:(UISwitch *)sender {
     NMSetFeatureEnabled(self.feature,sender.on);
+    NMPanelTrackSwitch(self.feature,sender.on);
     // Rebuild only status after the coalesced adapter pass; the switch under
     // the user's finger remains the same control.
     [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:1]]
@@ -103,6 +240,7 @@
     [tableView deselectRowAtIndexPath:path animated:YES];
     if (path.section!=2) return;
     NMSetFeatureEnabled(self.feature,self.feature.defaultEnabled);
+    NMPanelTrackSwitch(self.feature,self.feature.defaultEnabled);
     [tableView reloadData];
 }
 @end
@@ -167,8 +305,22 @@ static void NMRemoveSharedFile(NSURL *url) {
 }
 
 - (void)recordMeasurement:(NMSettingsMeasurement)kind since:(NSTimeInterval)start {
-    [[NMSettingsPageMetrics shared] record:kind page:[self metricsPage]
-        seconds:NSProcessInfo.processInfo.systemUptime-start];
+    NSTimeInterval elapsed=NSProcessInfo.processInfo.systemUptime-start;
+    [[NMSettingsPageMetrics shared] record:kind page:[self metricsPage] seconds:elapsed];
+    if (!NMPanelDebugEvents) return;
+    double ms=elapsed*1000.0;
+    NMPanelDebugCount++;
+    if (ms>16.0) NMPanelSlowCount++;
+    NMPanelPeakMS=MAX(NMPanelPeakMS,ms);
+    NSString *label=@"设置操作";
+    switch (kind) {
+        case NMSettingsMeasurementReload: label=@"刷新"; break;
+        case NMSettingsMeasurementSetup: label=@"初始化"; break;
+        case NMSettingsMeasurementAppearance: label=@"显示"; break;
+        case NMSettingsMeasurementFilter: label=@"筛选"; break;
+        default: break;
+    }
+    NMPanelAppendEvent([NSString stringWithFormat:@"%@ · %.2f ms",label,ms]);
 }
 
 
@@ -246,13 +398,18 @@ static void NMRemoveSharedFile(NSURL *url) {
     self.navigationItem.rightBarButtonItem=nil;
 }
 
-// No normal debug toolbar. Only expose a migration action if a previous
-// version created a test backup, so an upgrade cannot strand that backup.
+- (void)openPluginDebugSession {
+    [self routeAfterSearch:^(NMEnhanceSettingsController *owner) {
+        [owner pushSettingsController:[[NMPluginSessionController alloc] initWithStyle:UITableViewStyleInsetGrouped]];
+    }];
+}
 - (void)setupDiagnosticMenu {
+    UIBarButtonItem *debugItem=[[UIBarButtonItem alloc] initWithTitle:@"调试"
+        style:UIBarButtonItemStylePlain target:self action:@selector(openPluginDebugSession)];
     NMTestConfigurationBackup *backup=[[NMTestConfigurationBackup alloc]
         initWithDefaults:NSUserDefaults.standardUserDefaults];
     if (!backup.exists) {
-        self.navigationItem.rightBarButtonItem=nil;
+        self.navigationItem.rightBarButtonItems=@[debugItem];
         return;
     }
     __weak typeof(self) weakSelf=self;
@@ -272,7 +429,7 @@ static void NMRemoveSharedFile(NSURL *url) {
     UIBarButtonItem *button=[[UIBarButtonItem alloc] initWithTitle:@"旧备份"
         style:UIBarButtonItemStylePlain target:nil action:nil];
     button.menu=[UIMenu menuWithTitle:@"旧测试备份" children:@[restore,discard]];
-    self.navigationItem.rightBarButtonItem=button;
+    self.navigationItem.rightBarButtonItems=@[debugItem,button];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -625,6 +782,7 @@ static void NMRemoveSharedFile(NSURL *url) {
                     [page showConfigurationStatus:@"底栏或设置已变化，请重新核对"];
                 } else {
                     NMSetFeatureEnabled(feature,YES);
+                    NMPanelTrackSwitch(feature,YES);
                     [page showConfigurationStatus:@"已确认首页底栏，返回首页查看效果"];
                 }
                 [page refreshSettingsAfterChange:nil forceReload:NO];
@@ -648,6 +806,7 @@ static void NMRemoveSharedFile(NSURL *url) {
         }
     }
     NMSetFeatureEnabled(feature,enabled);
+    NMPanelTrackSwitch(feature,enabled);
     [self refreshSettingsAfterChange:feature.identifier forceReload:NO];
     NMEventRecord(NMEventLevelInfo,@"feature",@"preference changed",@{@"identifier":feature.identifier,@"enabled":@(enabled)});
 }
