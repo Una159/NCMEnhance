@@ -25,7 +25,10 @@ for formula in xz make ldid; do
   if brew list --versions "$formula"; then
     continue
   fi
-  python3 Scripts/retry-command.py 90 3 brew install "$formula"
+  limit=120
+  if [ "$formula" = ldid ]; then limit=360; fi
+  echo "Installing $formula (up to 2 attempts, ${limit}s each)"
+  python3 Scripts/retry-command.py "$limit" 2 brew install --verbose "$formula"
 done
 GNU_MAKE="$(brew --prefix make)/libexec/gnubin"
 LDID_BIN="$(brew --prefix ldid)/bin"

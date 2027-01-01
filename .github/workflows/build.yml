@@ -1,11 +1,14 @@
 name: Build NCMEnhance
 on:
+  push:
+    branches: [main]
+    paths: ['Scripts/install-package-tools.sh']
   workflow_dispatch:
     inputs:
       intel_package:
-        description: Use Intel runner for packaging (disable to choose Apple Silicon)
+        description: Use Intel runner instead of Apple Silicon
         type: boolean
-        default: true
+        default: false
       validate_uikit:
         description: Manually run optional UIKit and Liquid Glass simulator validation
         type: boolean
@@ -16,10 +19,7 @@ permissions:
 jobs:
   package:
     name: Package (arm64 / arm64e)
-    # Both macOS 15 arm64 jobs were cancelled before runner allocation.
-    # Use the existing Intel packaging path for push/PR; dispatch with
-    # intel_package=false can still explicitly select Apple Silicon.
-    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.intel_package) && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ inputs.intel_package && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -113,7 +113,7 @@ jobs:
           path: ~/Library/Caches/Homebrew/downloads
           key: ${{ steps.bottles.outputs.key }}
       - name: Install build dependencies
-        timeout-minutes: 17
+        timeout-minutes: 24
         run: bash Scripts/install-package-tools.sh
       - name: Cache verified Homebrew downloads
         if: steps.restore_brew.outputs.cache-hit != 'true'
