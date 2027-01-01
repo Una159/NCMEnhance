@@ -64,29 +64,54 @@ private struct NMHomeRoot: View {
         let dock = shared
         dock.enabled = UserDefaults.standard.bool(forKey: "NCMEnhance.NativeHomeDock.v1")
         if !dock.enabled {
+            dock.cancelRetries()
             dock.previous = ""
             dock.rejected = nil
             dock.detach()
             return
         }
         dock.schedule()
-        if dock.host == nil && dock.material == nil && !dock.retryPending {
-            dock.retryPending = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
-                dock.retryPending = false
-                if dock.enabled && dock.host == nil && dock.material == nil { dock.schedule() }
+    }
+
+    private var retryGeneration = 0
+    private var retryPending = false
+
+    // Coalesce appearance callbacks without postponing a ready row.
+    private func schedule() {
+        guard enabled, !pending else { return }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pending = false
+            guard self.enabled else { return }
+            self.reconcile()
+            if self.host != nil || self.material != nil {
+                self.cancelRetries()
+            } else if !self.retryPending {
+                self.retryMissingRow()
             }
         }
     }
 
-    private var retryPending = false
-    private func schedule() {
-        guard enabled, !pending else { return }
-        pending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            guard let self else { return }
-            self.pending = false
-            if self.enabled { self.reconcile() }
+    private func cancelRetries() {
+        retryGeneration &+= 1
+        retryPending = false
+    }
+
+    private func retryMissingRow() {
+        retryPending = true
+        let generation = retryGeneration
+        let delays = [60, 180, 450, 900, 1350]
+        for delay in delays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
+                guard let self, self.enabled, self.retryGeneration == generation else { return }
+                if self.host == nil && self.material == nil && !self.pending {
+                    self.reconcile()
+                }
+                if self.host != nil || self.material != nil || delay == delays.last {
+                    self.cancelRetries()
+                }
+            }
         }
     }
 
@@ -493,39 +518,44 @@ private struct NMHomeRoot: View {
         child.view.clipsToBounds = true
         v.addSubview(child.view)
         child.didMove(toParent: parent)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak child, weak v] in
-            guard let self, let child, let v, self.host === child else { return }
-            var stack: [UIView] = [child.view]
-            var found = false
-            while let node = stack.popLast() {
-                if node.isHidden || (node !== child.view && node.alpha < 0.01) { continue }
-                if let tab = node as? UITabBar, tab.items?.count == 3, tab.bounds.width >= v.bounds.width * 0.7, tab.bounds.height >= 40,
-                   tab.convert(tab.bounds, to: child.view).intersection(child.view.bounds).height >= 40 { found = true; break }
-                stack += node.subviews
-            }
-            guard found, v.window != nil, targets.allSatisfy({ $0.isDescendant(of: v) }) else {
-                self.rejected = v
-                self.detach()
-                self.schedule()
-                return
-            }
-            let hidden = targets + captions.filter { $0.isDescendant(of: v) }
-            self.originals = hidden.map { ($0, $0.alpha, $0.accessibilityElementsHidden) }
-            for item in hidden { item.alpha = 0; item.accessibilityElementsHidden = true }
-            child.view.alpha = 1
-            child.view.isUserInteractionEnabled = true
-            self.ready = true
-            self.note = "系统 TabView 已挂载 · " + String(describing: type(of: v))
-            if self.controls.count == 3 {
-                self.observations = self.controls.map { button in
-                    button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in
-                        DispatchQueue.main.async { self?.schedule() }
-                    }
+        // Check on the next main turn, allowing late SwiftUI layout without delaying a ready bar.
+        for delay in [0, 32, 96, 250] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self, weak child, weak v] in
+                guard let self, let child, let v, self.host === child, !self.ready else { return }
+                child.view.layoutIfNeeded()
+                var stack: [UIView] = [child.view]
+                var found = false
+                while let node = stack.popLast() {
+                    if node.isHidden || (node !== child.view && node.alpha < 0.01) { continue }
+                    if let tab = node as? UITabBar, tab.items?.count == 3, tab.bounds.width >= v.bounds.width * 0.7, tab.bounds.height >= 40,
+                       tab.convert(tab.bounds, to: child.view).intersection(child.view.bounds).height >= 40 { found = true; break }
+                    stack += node.subviews
                 }
-            } else if let vc = self.controller {
-                self.observations = [vc.observe(\.selectedIndex, options: [.new]) { [weak self] _, _ in
-                    DispatchQueue.main.async { self?.schedule() }
-                }]
+                guard found, v.window != nil, targets.allSatisfy({ $0.isDescendant(of: v) }) else {
+                    if delay < 250 { return }
+                    self.rejected = v
+                    self.detach()
+                    self.schedule()
+                    return
+                }
+                let hidden = targets + captions.filter { $0.isDescendant(of: v) }
+                self.originals = hidden.map { ($0, $0.alpha, $0.accessibilityElementsHidden) }
+                for item in hidden { item.alpha = 0; item.accessibilityElementsHidden = true }
+                child.view.alpha = 1
+                child.view.isUserInteractionEnabled = true
+                self.ready = true
+                self.note = "系统 TabView 已挂载 · " + String(describing: type(of: v))
+                if self.controls.count == 3 {
+                    self.observations = self.controls.map { button in
+                        button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in
+                            DispatchQueue.main.async { self?.schedule() }
+                        }
+                    }
+                } else if let vc = self.controller {
+                    self.observations = [vc.observe(\.selectedIndex, options: [.new]) { [weak self] _, _ in
+                        DispatchQueue.main.async { self?.schedule() }
+                    }]
+                }
             }
         }
         return true

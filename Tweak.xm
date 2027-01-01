@@ -105,6 +105,15 @@ static BOOL NMIsOptionalHomeUpdate(UIAlertController *alert) {
 
 %group NMSettingsDiscovery
 %hook UIViewController
+- (void)viewIsAppearing:(BOOL)animated {
+    %orig;
+    UIViewController *host=(UIViewController *)self;
+    if (([host isKindOfClass:UITabBarController.class] ||
+         host == host.viewIfLoaded.window.rootViewController ||
+         [NSStringFromClass(host.class) isEqualToString:@"NMMainViewController"] ||
+         [NSStringFromClass(host.class) isEqualToString:@"NMTabBarController"]) &&
+        NMNativeDockEnabled()) NMRefreshNativeDock();
+}
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     UIViewController *host=(UIViewController *)self;
