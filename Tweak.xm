@@ -12,7 +12,6 @@
 #import "Sources/Features/NMInternalAdFilter.h"
 #import "Sources/Features/NMSettingsEntry.h"
 #import "Sources/Features/NMSettingsHostAdapter.h"
-#import "Sources/Features/NMUniversalSettingsGesture.h"
 #import "Sources/Features/NMNativeSettingsBridge.h"
 #import "Sources/Features/NMPopupSuppression.h"
 #import "Sources/Features/NMExperienceFastPath.h"
@@ -49,7 +48,6 @@
     %orig;
     // This also handles a host which omits the superclass callback.
     UIViewController *host=(UIViewController *)self;
-    NMUniversalSettingsGestureInstall(host);
     NMSettingsEntryAttach(host);
 }
 - (void)viewDidLayoutSubviews {
@@ -125,7 +123,6 @@ static BOOL NMIsOptionalHomeUpdate(UIAlertController *alert) {
         }
     }
     if (NMNativeDockEnabled()) NMRefreshNativeDock();
-    NMUniversalSettingsGestureInstall(host);
     if(NMSettingsIsTabHost(host) || NMSettingsHostLooksLikeSettings(host)) {
         NMSettingsEntryAttach(host);
     }

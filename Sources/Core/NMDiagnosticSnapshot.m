@@ -47,7 +47,6 @@
 #import "../Features/NMSettingsHostAdapter.h"
 #import "../Features/NMSettingsEntry.h"
 #import "../Settings/NMPanelTheme.h"
-#import "../Features/NMUniversalSettingsGesture.h"
 #import "NMSettingsModelResolver.h"
 #import "NMSettingsSectionContract.h"
 #import <UIKit/UIKit.h>
@@ -276,7 +275,6 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
     NSDictionary *fast=NMExperienceFastPathSnapshot();
     NSDictionary *discovery=NMSettingsHostDiscoverySnapshot();
     NSDictionary *visual=self.visualSnapshot;
-    NSDictionary *gesture=NMUniversalSettingsGestureSnapshot();
     NSUInteger classified=[fast[@"classified"] unsignedIntegerValue], cached=[fast[@"cached"] unsignedIntegerValue];
     double cacheRatio=(classified+cached)?((double)cached/(double)(classified+cached)):0.0;
     double bypassRatio=classified?((double)[fast[@"bypass"] unsignedIntegerValue]/(double)classified):0.0;
@@ -370,7 +368,6 @@ static NSDictionary *NMFeatureTestScope(NSDictionary<NSString *,NSNumber *> *sta
         for (NSString *detail in visual[@"barMaterialDetails"])
             [text appendFormat:@"- %@\n",detail];
     } else [text appendString:@"- visual: 未采集当前界面状态\n"];
-    [text appendFormat:@"- gesture scope=%@ installed=%@ opened=%@\n",gesture[@"scope"]?:@"unknown",gesture[@"installed"]?:@0,gesture[@"opened"]?:@0];
 
     if (self.settingsPageMetrics.count) {
         [text appendString:@"\n插件设置页（本次运行，最近 / 最长耗时；显示含转场，不是掉帧统计）\n"];
