@@ -1,8 +1,5 @@
 name: Build NCMEnhance
 on:
-  push:
-    branches: [main]
-    paths: ['Scripts/install-package-tools.sh']
   workflow_dispatch:
     inputs:
       intel_package:
