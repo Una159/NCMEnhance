@@ -90,7 +90,7 @@ NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit CoreGraphics QuartzCore Uni
 NM_FLEX_DIR := $(THEOS_PROJECT_DIR)/.theos/ncm-flex
 NeteaseCloudMusicTweak_CFLAGS += -DNM_LINK_FLEX=1
 NeteaseCloudMusicTweak_FRAMEWORKS += WebKit Security SceneKit SwiftUI Combine
-NeteaseCloudMusicTweak_SWIFTFLAGS += -swift-version 5
+NeteaseCloudMusicTweak_SWIFTFLAGS += -swift-version 5 -import-objc-header "$(THEOS_PROJECT_DIR)/Sources/Core/NMPanelBridge.h"
 NeteaseCloudMusicTweak_LIBRARIES += sqlite3 z c++
 NeteaseCloudMusicTweak_LDFLAGS += -Wl,-force_load,$(NM_FLEX_DIR)/libFLEX.a
 

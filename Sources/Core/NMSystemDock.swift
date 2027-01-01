@@ -2,16 +2,64 @@ import SwiftUI
 import UIKit
 import Combine
 
+// Only the plugin's own settings controller is presented here. Index 3 is
+// a local sheet selection, never an index forwarded to the three host tabs.
+@available(iOS 26.0, *)
+private struct NMCloudSettingsSheet: UIViewControllerRepresentable {
+    let close: () -> Void
+
+    final class Coordinator: NSObject {
+        let close: () -> Void
+        init(close: @escaping () -> Void) { self.close = close }
+        @objc func dismissPanel() { close() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(close: close) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let settings = NMEnhanceSettingsController(style: .insetGrouped)
+        settings.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close,
+            target: context.coordinator,
+            action: #selector(Coordinator.dismissPanel)
+        )
+        return UINavigationController(rootViewController: settings)
+    }
+
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
+}
+
 @available(iOS 26.0, *)
 private struct NMHomeTabs: View {
     @Binding var selection: Int
+    @State private var showingCloud = false
+
+    private var localSelection: Binding<Int> {
+        Binding(
+            get: { showingCloud ? 3 : selection },
+            set: { index in
+                if index == 3 {
+                    showingCloud = true
+                } else if (0..<3).contains(index) {
+                    showingCloud = false
+                    selection = index
+                }
+            }
+        )
+    }
+
     var body: some View {
-        TabView(selection: $selection) {
+        TabView(selection: localSelection) {
             Tab("首页", systemImage: "house", value: 0) { Color.clear }
             Tab("关注", systemImage: "heart", value: 1) { Color.clear }
             Tab("我的", systemImage: "person.crop.circle", value: 2) { Color.clear }
+            Tab("简易云", systemImage: "slider.horizontal.3", value: 3) { Color.clear }
         }
         .tabViewStyle(.tabBarOnly)
+        .sheet(isPresented: $showingCloud) {
+            NMCloudSettingsSheet(close: { showingCloud = false })
+                .presentationDragIndicator(.visible)
+        }
     }
 }
 
