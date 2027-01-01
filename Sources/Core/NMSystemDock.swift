@@ -49,15 +49,22 @@ private struct NMHomeRoot: View {
     private var measured = false
     private var materialItems = [UIView]()
     private var material: UIVisualEffectView?
+    private var previous = ""
+    private var dragOffset: CGFloat = 0
     private var note = "尚未检测"
     @objc static func dockStatus() -> String {
-        shared.enabled ? shared.note : "关闭或尚未启动"
+        guard shared.enabled else { return "关闭或尚未启动" }
+        if shared.material == nil && !shared.ready && !shared.previous.isEmpty {
+            return shared.note + " · 上次：" + shared.previous
+        }
+        return shared.note
     }
 
     @objc static func refresh() {
         let dock = shared
         dock.enabled = UserDefaults.standard.bool(forKey: "NCMEnhance.NativeHomeDock.v1")
         if !dock.enabled {
+            dock.previous = ""
             dock.rejected = nil
             dock.detach()
             return
@@ -84,6 +91,7 @@ private struct NMHomeRoot: View {
     }
 
     private func detach() {
+        if enabled && (ready || material != nil) { previous = note }
         if let slide { slide.view?.removeGestureRecognizer(slide) }
         slide = nil
         lens = nil
@@ -217,12 +225,24 @@ private struct NMHomeRoot: View {
     @objc private func dragDock(_ pan: UIPanGestureRecognizer) {
         guard let effect = material, controls.count == 3, pan === slide else { return }
         let point = pan.location(in: effect)
+        if pan.state == .began { dragOffset = 0 }
         guard effect.bounds.insetBy(dx: -10, dy: -8).contains(point) else { updateLens(); return }
         let centers = controls.map { $0.convert($0.bounds, to: effect).midX }
-        guard let index = centers.indices.min(by: { abs(centers[$0] - point.x) < abs(centers[$1] - point.x) }) else { return }
         switch pan.state {
-        case .began, .changed: updateLens(index)
+        case .began, .changed:
+            guard let lens else { return }
+            if pan.state == .began {
+                let start = point.x - pan.translation(in: effect).x
+                dragOffset = lens.frame.contains(CGPoint(x: start, y: lens.center.y)) ? lens.center.x - start : 0
+                if let visible = lens.layer.presentation() { lens.center.x = visible.position.x }
+                lens.layer.removeAllAnimations()
+            }
+            // Keep the original grab point between detents, even on a very slow drag.
+            lens.center.x = min(centers[2], max(centers[0], point.x + dragOffset))
         case .ended:
+            let release = point.x + dragOffset
+            guard let index = centers.indices.min(by: { abs(centers[$0] - release) < abs(centers[$1] - release) }) else { return }
+            updateLens(index)
             let item = controls[index]
             if let current = selected(), current != index, item.isEnabled, item.window != nil,
                item.allControlEvents.contains(.touchUpInside) {
@@ -270,6 +290,39 @@ private struct NMHomeRoot: View {
                     foreground.append(caption)
                 }
             }
+        }
+        // The measured row has already passed the title/geometry checks.
+        // Reserve only space below its top edge, never the mini-player above.
+        var fallback = "原生布局不可用"
+        if preserve, container !== rejected, buttons.count == 3, let parent = owner(container),
+           buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) {
+            controls = buttons
+            let bounds = container.bounds
+            let top = max(bounds.minY, row.minY - 2)
+            let slot = CGRect(x: bounds.minX, y: top, width: bounds.width, height: min(72, bounds.maxY - top))
+            // A small visible decoration near Follow may be the native unread badge.
+            var nodes = container.subviews
+            var badge = false
+            let follow = buttons[1].convert(buttons[1].bounds, to: container)
+            for i in 0..<160 {
+                guard i < nodes.count else { break }
+                let node = nodes[i]
+                if node.isHidden || node.alpha < 0.01 { continue }
+                let r = node.convert(node.bounds, to: container)
+                if (3...16).contains(r.width), (3...16).contains(r.height),
+                   follow.contains(CGPoint(x: r.midX, y: r.midY)), r.midX > follow.midX {
+                    badge = true
+                    break
+                }
+                nodes += node.subviews.prefix(max(0, 160 - nodes.count))
+            }
+            if badge { fallback = "保留关注角标" }
+            if !badge, slot.height >= 48, selected() != nil,
+               mount(container, parent, nested: buttons, region: slot, captions: Array(foreground.dropFirst(3))) {
+                note = "正在检查系统 TabView"
+                return true
+            }
+            controls.removeAll()
         }
         for item in foreground {
             var branch = item
@@ -322,7 +375,7 @@ private struct NMHomeRoot: View {
                     DispatchQueue.main.async { self?.updateLens() }
                 }
             }
-            note += " · 滑动已挂载"
+            note += " · 连续跟手回退 · " + fallback
             return true
         }
         note = "NETabbarItemView × 3 · 原按钮保留 · 背景已插入 · " + String(describing: type(of: container))
@@ -407,7 +460,7 @@ private struct NMHomeRoot: View {
         note = "未接管 · UIButton × \(buttons.count) · 标签 \(captions.count) · NETabbarItemView × \(items.count) · 候选底栏 \(candidates.count) · 扫描 \(queue.count)"
     }
 
-    private func mount(_ v: UIView, _ parent: UIViewController, nested: [UIControl]? = nil, region: CGRect? = nil) -> Bool {
+    private func mount(_ v: UIView, _ parent: UIViewController, nested: [UIControl]? = nil, region: CGRect? = nil, captions: [UIView] = []) -> Bool {
         var targets = [UIView]()
         let vc = (parent as? UITabBarController) ?? parent.tabBarController
         if let nested {
@@ -431,11 +484,13 @@ private struct NMHomeRoot: View {
         bar = v
         host = child
         parent.addChild(child)
+        child.safeAreaRegions = []
         child.view.backgroundColor = .clear
         child.view.frame = region ?? v.bounds
         child.view.autoresizingMask = region == nil ? [.flexibleWidth, .flexibleHeight] : [.flexibleWidth, .flexibleTopMargin]
         child.view.isUserInteractionEnabled = false
         child.view.alpha = 0
+        child.view.clipsToBounds = true
         v.addSubview(child.view)
         child.didMove(toParent: parent)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak child, weak v] in
@@ -445,7 +500,7 @@ private struct NMHomeRoot: View {
             while let node = stack.popLast() {
                 if node.isHidden || (node !== child.view && node.alpha < 0.01) { continue }
                 if let tab = node as? UITabBar, tab.items?.count == 3, tab.bounds.width >= v.bounds.width * 0.7, tab.bounds.height >= 40,
-                   tab.convert(tab.bounds, to: v).intersection(v.bounds).height >= 40 { found = true; break }
+                   tab.convert(tab.bounds, to: child.view).intersection(child.view.bounds).height >= 40 { found = true; break }
                 stack += node.subviews
             }
             guard found, v.window != nil, targets.allSatisfy({ $0.isDescendant(of: v) }) else {
@@ -454,13 +509,20 @@ private struct NMHomeRoot: View {
                 self.schedule()
                 return
             }
-            self.originals = targets.map { ($0, $0.alpha, $0.accessibilityElementsHidden) }
-            for item in targets { item.alpha = 0; item.accessibilityElementsHidden = true }
+            let hidden = targets + captions.filter { $0.isDescendant(of: v) }
+            self.originals = hidden.map { ($0, $0.alpha, $0.accessibilityElementsHidden) }
+            for item in hidden { item.alpha = 0; item.accessibilityElementsHidden = true }
             child.view.alpha = 1
             child.view.isUserInteractionEnabled = true
             self.ready = true
             self.note = "系统 TabView 已挂载 · " + String(describing: type(of: v))
-            if let vc = self.controller {
+            if self.controls.count == 3 {
+                self.observations = self.controls.map { button in
+                    button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in
+                        DispatchQueue.main.async { self?.schedule() }
+                    }
+                }
+            } else if let vc = self.controller {
                 self.observations = [vc.observe(\.selectedIndex, options: [.new]) { [weak self] _, _ in
                     DispatchQueue.main.async { self?.schedule() }
                 }]
