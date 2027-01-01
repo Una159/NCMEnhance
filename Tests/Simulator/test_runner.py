@@ -622,6 +622,17 @@ class NativeDockSourceContractTest(unittest.TestCase):
         self.assertIn('self.accessibilityLabel=@"简易云";', inline)
         self.assertIn('self.accessibilityIdentifier=@"NCMEnhance.inlineEntry";', inline)
 
+    def test_fallback_cloud_entry_precedes_background_only_return(self):
+        swift = self.source("Sources/Core/NMSystemDock.swift")
+        fallback = swift.split("materialItems = sorted", 1)[1].split("private func reconcile", 1)[0]
+        self.assertLess(fallback.index("installCloudButton(in:"), fallback.index("仅背景"))
+        self.assertIn("button.addTarget(self, action: #selector(openCloud)", swift)
+        self.assertIn("cloudButton?.removeFromSuperview()", swift)
+        self.assertIn("view.transform = original", swift)
+        panel = swift.split("private func openCloud()", 1)[1].split("private func installCloudButton", 1)[0]
+        self.assertIn("NMEnhanceSettingsController(style:", panel)
+        self.assertNotIn("selectedIndex =", panel)
+
     def test_retired_gesture_has_no_remaining_compiled_source(self):
         for name in ("NMUniversalSettingsGesture.h", "NMUniversalSettingsGesture.m"):
             self.assertFalse((self.root / "Sources/Features" / name).exists(), name)

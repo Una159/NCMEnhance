@@ -96,6 +96,10 @@ private struct NMHomeRoot: View {
     private var lens: UIView?
     private var slide: UIPanGestureRecognizer?
     private var measured = false
+    private var cloudButton: UIButton?
+    private weak var cloudPanel: UINavigationController?
+    private var rowTransforms = [(UIView, CGAffineTransform, CGAffineTransform)]()
+    private var rowWidth: CGFloat = 0
     private var materialItems = [UIView]()
     private var material: UIVisualEffectView?
     private var previous = ""
@@ -170,6 +174,12 @@ private struct NMHomeRoot: View {
         slide = nil
         lens = nil
         measured = false
+        cloudButton?.removeFromSuperview()
+        cloudButton = nil
+        for (view, original, applied) in rowTransforms where view.transform == applied {
+            view.transform = original
+        }
+        rowTransforms.removeAll()
         material?.removeFromSuperview()
         materialItems.removeAll()
         material = nil
@@ -328,6 +338,72 @@ private struct NMHomeRoot: View {
     }
 
     // Find the nearest common container, even when each item has its own wrapper.
+    @objc private func closeCloud() {
+        cloudPanel?.dismiss(animated: true)
+    }
+
+    @objc private func openCloud() {
+        guard let bar, bar.window != nil, let parent = owner(bar),
+              parent.presentedViewController == nil, cloudPanel == nil else { return }
+        let settings = NMEnhanceSettingsController(style: .insetGrouped)
+        settings.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close, target: self, action: #selector(closeCloud))
+        let panel = UINavigationController(rootViewController: settings)
+        cloudPanel = panel
+        parent.present(panel, animated: true)
+    }
+
+    // Keep the original three targets and their actions. The fourth slot belongs
+    // only to our panel and must never be sent to the host as selectedIndex 3.
+    private func installCloudButton(in container: UIView, frame: CGRect, items: [UIView], foreground: [UIView]) -> Bool {
+        let width = frame.width / CGFloat(NMHomeTabs.expectedTabCount)
+        guard width >= 52, frame.height >= 40, owner(container) != nil else { return false }
+        let boxes = items.map { $0.convert($0.bounds, to: container) }
+        var roots = [UIView]()
+        for item in foreground {
+            var root = item
+            while let parent = root.superview, parent !== container {
+                let box = parent.convert(parent.bounds, to: container)
+                if box.width > frame.width * 0.4 || box.height > frame.height + 12 { break }
+                root = parent
+            }
+            if !roots.contains(root) { roots.append(root) }
+        }
+        // Some builds put the follow badge and icons beside the transparent buttons.
+        for view in container.subviews where !roots.contains(view) {
+            let r = view.frame
+            guard frame.contains(CGPoint(x: r.midX, y: r.midY)), r.height <= 32,
+                  r.width <= 32, !view.isUserInteractionEnabled else { continue }
+            if view is UIImageView || (r.width <= 16 && boxes[1].contains(view.center)) {
+                roots.append(view)
+            }
+        }
+        var plans = [(UIView, CGAffineTransform, CGAffineTransform)]()
+        for view in roots {
+            guard let parent = view.superview, view.transform.isIdentity else { return false }
+            let r = view.convert(view.bounds, to: container)
+            guard let i = boxes.indices.min(by: { abs(boxes[$0].midX - r.midX) < abs(boxes[$1].midX - r.midX) }) else { return false }
+            let center = frame.minX + (CGFloat(i) + 0.5) * width
+            let point = CGPoint(x: center + r.midX - boxes[i].midX, y: r.midY)
+            let dx = container.convert(point, to: parent).x - view.center.x
+            let scale = view is UILabel ? 1 : min(1, width / max(1, r.width))
+            plans.append((view, view.transform, CGAffineTransform(translationX: dx, y: 0).scaledBy(x: scale, y: 1)))
+        }
+        let button = UIButton(type: .system)
+        button.setTitle("简易云", for: .normal)
+        button.setTitleColor(.label, for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+        button.accessibilityIdentifier = "NCMEnhance.cloudTab"
+        button.frame = CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height)
+        button.addTarget(self, action: #selector(openCloud), for: .touchUpInside)
+        rowTransforms = plans
+        rowWidth = container.bounds.width
+        for (view, _, transform) in plans { view.transform = transform }
+        container.addSubview(button)
+        cloudButton = button
+        return true
+    }
+
     private func installItems(_ items: [UIView], in window: UIWindow, preserve: Bool = false, captions: [UILabel] = []) -> Bool {
         guard items.count == 3 else { return false }
         let sorted = items.sorted { $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX }
@@ -419,10 +495,12 @@ private struct NMHomeRoot: View {
         materialItems = sorted
         material = effect
         bar = container
+        let hasCloud = installCloudButton(in: container, frame: frame, items: sorted, foreground: foreground)
+        let cloudState = hasCloud ? " · 简易云已添加" : " · 简易云布局不兼容"
         if preserve {
             measured = true
             controls = buttons
-            note = "UIButton × 3 · 同行文字 \(foreground.count - sorted.count) · " + String(describing: type(of: container))
+            note = "UIButton × 3 · 同行文字 \(foreground.count - sorted.count) · " + String(describing: type(of: container)) + cloudState
             guard selected() != nil, buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) else {
                 note += " · 仅背景（选中状态或点击事件未确认）"
                 return true
@@ -452,12 +530,13 @@ private struct NMHomeRoot: View {
             note += " · 连续跟手回退 · " + fallback
             return true
         }
-        note = "NETabbarItemView × 3 · 原按钮保留 · 背景已插入 · " + String(describing: type(of: container))
+        note = "NETabbarItemView × 3 · 原按钮保留 · 背景已插入 · " + String(describing: type(of: container)) + cloudState
         return true
     }
 
     private func reconcile() {
         if let material, let bar, material.superview === bar, bar.window != nil,
+           (cloudButton == nil || (cloudButton?.superview === bar && rowWidth == bar.bounds.width && rowTransforms.allSatisfy({ $0.0.transform == $0.2 }))),
            materialItems.count == 3, materialItems.allSatisfy({ $0.isDescendant(of: bar) && !$0.isHidden }) {
             if measured { updateLens() }
             return
