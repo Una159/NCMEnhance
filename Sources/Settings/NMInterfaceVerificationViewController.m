@@ -133,7 +133,7 @@ static NSString *const NMObservationID=@"interface.runtime_observer";
     if ([self.review[@"homeCandidate"] count]) {
         [lines addObject:@"下方可直接核对首页底栏，无需开启观察。"];
     } else if (self.sections.count==1 && [self.effectIdentifier isEqual:NMTabGlassID]) {
-        [lines addObject:@"返回网易云首页，待底栏出现后双指长按打开插件，再试「底栏玻璃」。"];
+        [lines addObject:@"返回网易云首页观察底栏，再从设置页打开「简易云」，核对底栏玻璃状态。"];
     }
     [lines addObject:self.observerEnabled
         ? @"返回目标页面，待组件出现后回到这里刷新。"
