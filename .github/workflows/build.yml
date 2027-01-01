@@ -20,7 +20,7 @@ jobs:
     # Use the existing Intel packaging path for push/PR; dispatch with
     # intel_package=false can still explicitly select Apple Silicon.
     runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.intel_package) && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Validate project metadata
@@ -101,55 +101,37 @@ jobs:
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMConfigurationPlan.m \
             Tests/NMConfigurationPlanTests.m -o "$RUNNER_TEMP/configuration-plan-tests"
           "$RUNNER_TEMP/configuration-plan-tests"
+      - name: Select weekly Homebrew cache
+        id: bottles
+        run: echo "key=brew-macos26-${{ runner.arch }}-$(date -u +%G-%V)-${{ hashFiles('Scripts/install-package-tools.sh') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore Homebrew downloads
+        id: restore_brew
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: ${{ steps.bottles.outputs.key }}
       - name: Install build dependencies
-        timeout-minutes: 20
-        env:
-          HOMEBREW_NO_INSTALL_UPGRADE: '1'
-        run: |
-          set -euo pipefail
-          # Intel image can have OpenSSL 1.1 linked in /usr/local/bin.
-          # ldid requires OpenSSL 3; remove the conflicting links only,
-          # leaving both formulae installed on this disposable runner.
-          if [ "$RUNNER_ARCH" = "X64" ]; then
-            if brew list --versions openssl@1.1 >/dev/null 2>&1; then
-              brew unlink openssl@1.1
-            fi
-            stale="$(brew --prefix)/bin/openssl"
-            if [ -L "$stale" ]; then
-              case "$(readlink "$stale")" in
-                */openssl@1.1/*) rm "$stale" ;;
-              esac
-            fi
-          fi
-          # Do not reinstall existing formulae; Homebrew can return 1
-          # for an already installed package with upgrades disabled.
-          for formula in xz make ldid; do
-            if ! brew list --versions "$formula" >/dev/null 2>&1; then
-              brew install "$formula"
-            fi
-          done
-          GNU_MAKE="$(brew --prefix make)/libexec/gnubin"
-          LDID_BIN="$(brew --prefix ldid)/bin"
-          XZ_BIN="$(brew --prefix xz)/bin"
-          # Validate the actual binaries and use keg paths, not ambiguous
-          # global brew symlinks or the system's older GNU Make.
-          test -x "$GNU_MAKE/make"
-          test -x "$LDID_BIN/ldid"
-          test -x "$XZ_BIN/xz"
-          "$GNU_MAKE/make" --version
-          "$XZ_BIN/xz" --version
-          otool -L "$LDID_BIN/ldid"
-          # Exercise the signer on a disposable Mach-O before packaging.
-          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/ldid-smoke.c"
-          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 \
-            "$RUNNER_TEMP/ldid-smoke.c" -o "$RUNNER_TEMP/ldid-smoke"
-          "$LDID_BIN/ldid" -S "$RUNNER_TEMP/ldid-smoke"
-          "$LDID_BIN/ldid" -e "$RUNNER_TEMP/ldid-smoke" >/dev/null
-          printf '%s\n' "$GNU_MAKE" "$LDID_BIN" "$XZ_BIN" >> "$GITHUB_PATH"
+        timeout-minutes: 17
+        run: bash Scripts/install-package-tools.sh
+      - name: Cache verified Homebrew downloads
+        if: steps.restore_brew.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: ${{ steps.bottles.outputs.key }}
       - name: Prepare Theos toolchain
+        timeout-minutes: 6
         run: |
           set -euo pipefail
-          git clone --recursive --depth 1 https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+          python3 Scripts/retry-command.py 150 2 bash -c '
+            checkout=$(mktemp -d "$RUNNER_TEMP/theos-src.XXXXXX")
+            git clone --recursive --depth 1 https://github.com/theos/theos.git "$checkout" &&
+              mv "$checkout" "$RUNNER_TEMP/theos"
+          '
           test -f "$RUNNER_TEMP/theos/makefiles/common.mk"
           echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
           xcodebuild -version
@@ -160,6 +142,7 @@ jobs:
       - name: Build rootless package
         run: make package FINALPACKAGE=1
       - name: Export injectable bundle
+        id: exported
         run: |
           set -euo pipefail
           mkdir -p artifacts/inject
@@ -181,15 +164,83 @@ jobs:
           xcrun lipo artifacts/inject/NCMEnhance.dylib -verify_arch arm64 arm64e
           strings artifacts/inject/NCMEnhance.dylib | grep -F "$(git rev-parse HEAD)" >/dev/null
           ldid -e artifacts/inject/NCMEnhance.dylib >/dev/null
-      - name: Upload install packages
+      - name: Upload install packages (1/3)
+        id: install_1
+        if: "!cancelled() && steps.exported.outcome == 'success'"
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: NCMEnhance-rootless
           path: packages/*.deb
           if-no-files-found: error
-      - name: Upload injectable dylib
+      - name: Back off before install packages retry 1
+        if: "!cancelled() && steps.install_1.outcome == 'failure'"
+        run: sleep 10
+      - name: Upload install packages (2/3)
+        id: install_2
+        if: "!cancelled() && steps.install_1.outcome == 'failure'"
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/upload-artifact@v4
         with:
+          overwrite: true
+          name: NCMEnhance-rootless
+          path: packages/*.deb
+          if-no-files-found: error
+      - name: Back off before install packages retry 2
+        if: "!cancelled() && steps.install_2.outcome == 'failure'"
+        run: sleep 20
+      - name: Upload install packages (3/3)
+        id: install_3
+        if: "!cancelled() && steps.install_2.outcome == 'failure'"
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: NCMEnhance-rootless
+          path: packages/*.deb
+          if-no-files-found: error
+      - name: Upload injectable dylib (1/3)
+        id: injectable_1
+        if: "!cancelled() && steps.exported.outcome == 'success'"
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: NCMEnhance-injectable
+          path: |
+            artifacts/inject/NCMEnhance.dylib
+            artifacts/inject/NCMEnhance.plist
+          if-no-files-found: error
+      - name: Back off before injectable dylib retry 1
+        if: "!cancelled() && steps.injectable_1.outcome == 'failure'"
+        run: sleep 10
+      - name: Upload injectable dylib (2/3)
+        id: injectable_2
+        if: "!cancelled() && steps.injectable_1.outcome == 'failure'"
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: NCMEnhance-injectable
+          path: |
+            artifacts/inject/NCMEnhance.dylib
+            artifacts/inject/NCMEnhance.plist
+          if-no-files-found: error
+      - name: Back off before injectable dylib retry 2
+        if: "!cancelled() && steps.injectable_2.outcome == 'failure'"
+        run: sleep 20
+      - name: Upload injectable dylib (3/3)
+        id: injectable_3
+        if: "!cancelled() && steps.injectable_2.outcome == 'failure'"
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
           name: NCMEnhance-injectable
           path: |
             artifacts/inject/NCMEnhance.dylib
@@ -197,9 +248,40 @@ jobs:
           if-no-files-found: error
       - name: Build isolated NaiWa prototype
         run: make -C experimental/NaiWa package FINALPACKAGE=1
-      - name: Upload isolated prototype
+      - name: Upload isolated prototype (1/3)
+        id: isolated_1
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/upload-artifact@v4
         with:
+          overwrite: true
+          name: NaiWa-experimental-rootless
+          path: experimental/NaiWa/packages/*.deb
+          if-no-files-found: error
+      - name: Back off before isolated prototype retry 1
+        if: "!cancelled() && steps.isolated_1.outcome == 'failure'"
+        run: sleep 10
+      - name: Upload isolated prototype (2/3)
+        id: isolated_2
+        if: "!cancelled() && steps.isolated_1.outcome == 'failure'"
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: NaiWa-experimental-rootless
+          path: experimental/NaiWa/packages/*.deb
+          if-no-files-found: error
+      - name: Back off before isolated prototype retry 2
+        if: "!cancelled() && steps.isolated_2.outcome == 'failure'"
+        run: sleep 20
+      - name: Upload isolated prototype (3/3)
+        id: isolated_3
+        if: "!cancelled() && steps.isolated_2.outcome == 'failure'"
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
           name: NaiWa-experimental-rootless
           path: experimental/NaiWa/packages/*.deb
           if-no-files-found: error
