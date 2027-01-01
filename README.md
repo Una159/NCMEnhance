@@ -1,6 +1,8 @@
-# NCMEnhance
+# 简易云
 
 **网易云音乐 · iOS 体验增强**
+
+原项目名 NCMEnhance；仓库与包标识保持不变。
 
 简体中文 | [English](README.en.md)
 

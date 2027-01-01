@@ -146,7 +146,7 @@ static NMSettingsSection *NMStatisticsSection(void) {
         NMSettingsItem *stats=[NMSettingsItem actionItem:NMSettingsItemKindExperienceStatistics
             title:@"广告与弹窗清理统计" detail:@"查看各 Runtime Class 的实际命中次数"];
         section=[[NMSettingsSection alloc] initWithIdentifier:@"statistics" title:@"运行统计"
-            footer:@"仅统计当前网易云进程中 NCMEnhance 实际处理的界面，不上传数据。" items:@[stats]];
+            footer:@"仅统计当前网易云进程中 简易云 实际处理的界面，不上传数据。" items:@[stats]];
     });
     return section;
 }

@@ -1,6 +1,8 @@
-# NCMEnhance
+# 简易云 (Jianyi Cloud)
 
 **NetEase Cloud Music · iOS Enhancements**
+
+Previously NCMEnhance; the repository and package identifier remain unchanged.
 
 [简体中文](README.md) | English
 

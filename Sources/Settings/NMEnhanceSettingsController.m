@@ -254,7 +254,7 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
-    self.title=@"NCMEnhance";
+    self.title=@"简易云";
     NSMutableArray *main=[NSMutableArray array], *details=[NSMutableArray array];
     for (NMFeatureDescriptor *item in NMAdPanelFeatures()) {
         if ([item.identifier hasPrefix:@"experience.ad_surface."]) [details addObject:item];

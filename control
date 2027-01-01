@@ -1,8 +1,8 @@
 Package: com.una159.neteasecloudmusic-tweak
-Name: NCMEnhance
+Name: 简易云
 Version: 0.1.2
 Architecture: iphoneos-arm64
 Maintainer: Una159
 Section: Tweaks
 Depends: firmware (>= 15.0)
-Description: NCMEnhance for NetEase Cloud Music iOS — launch experience enhancements and runtime compatibility diagnostics.
+Description: 简易云 (Jianyi Cloud) for NetEase Cloud Music iOS — launch experience enhancements and runtime compatibility diagnostics.
