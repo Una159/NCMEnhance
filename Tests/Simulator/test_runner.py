@@ -641,6 +641,19 @@ class NativeDockSourceContractTest(unittest.TestCase):
         self.assertIn("intersection(child.view.bounds).height >= 62", swift)
         self.assertIn("tab.items?.count != NMHomeTabs.expectedTabCount", swift)
 
+    def test_backdrop_is_reversible_and_only_applied_to_verified_native_tabs(self):
+        swift = self.source("Sources/Core/NMSystemDock.swift")
+        cleanup = swift.split("private func clearBackdrop", 1)[1].split("private func detach()", 1)[0]
+        for guard in ("systemTab?.items?.count == NMHomeTabs.expectedTabCount",
+                      "view.layer.mask == nil", "player.isDescendant(of: view)",
+                      "overlay.isDescendant(of: view)", "HintContainer",
+                      "rect.intersection(row)", "NMClipThemeBackgroundView"):
+            self.assertIn(guard, cleanup)
+        self.assertNotIn(".isHidden = true", cleanup)
+        self.assertIn("view.layer.mask === mask", swift)
+        self.assertIn("private func detach() {\n        restoreBackdrop()", swift)
+        self.assertLess(swift.index("self.systemTab = found"), swift.index("self.clearBackdrop(in: v,"))
+
     def test_retired_gesture_has_no_remaining_compiled_source(self):
         for name in ("NMUniversalSettingsGesture.h", "NMUniversalSettingsGesture.m"):
             self.assertFalse((self.root / "Sources/Features" / name).exists(), name)

@@ -186,7 +186,91 @@ private struct NMHomeRoot: View {
         }
     }
 
+    private var clearedColors = [(UIView, UIColor, Bool)]()
+    private var clippedBackdrops = [(UIView, CALayer)]()
+
+    private func restoreBackdrop() {
+        for (view, mask) in clippedBackdrops where view.layer.mask === mask {
+            view.layer.mask = nil
+        }
+        clippedBackdrops.removeAll()
+        for (view, color, opaque) in clearedColors {
+            if view.backgroundColor?.isEqual(UIColor.clear) == true { view.backgroundColor = color }
+            if !view.isOpaque { view.isOpaque = opaque }
+        }
+        clearedColors.removeAll()
+    }
+
+    // Only operate below a verified host row. Do not hide the host itself:
+    // it owns both the relay controls and the replacement TabView.
+    @discardableResult
+    private func clearBackdrop(in container: UIView, overlay: UIView) -> Int {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        restoreBackdrop()
+        guard ready, systemTab?.items?.count == NMHomeTabs.expectedTabCount,
+              overlay.superview === container, let window = container.window,
+              originals.count >= 3 else { return 0 }
+        let row = originals.prefix(3).map { $0.0.convert($0.0.bounds, to: window) }
+            .reduce(CGRect.null) { $0.union($1) }
+        guard row.width > window.bounds.width * 0.65, row.height >= 36, row.height <= 100,
+              window.bounds.maxY - row.midY < 105, window.bounds.intersects(row) else { return 0 }
+        var cut = row.minY
+        if let player = miniPlayer, player.window === window, !player.isHidden {
+            cut = max(cut, player.convert(player.bounds, to: window).maxY)
+        }
+        guard cut < row.midY else { return 0 }
+        var level: UIView? = container
+        for _ in 0..<3 {
+            guard let root = level, !(root is UIWindow), !(root is UIScrollView),
+                  root.bounds.height <= 180, root.bounds.width >= row.width,
+                  !String(describing: type(of: root)).contains("HintContainer") else { break }
+            let box = root.convert(root.bounds, to: window)
+            let name = String(describing: type(of: root))
+            if (root === container || name == "NMHomeTabbarView" || name == "NMTabBar"),
+               box.minY >= cut - 4, box.maxY >= row.maxY - 1,
+               !(root is UITabBar), let color = root.backgroundColor, color.cgColor.alpha > 0 {
+                clearedColors.append((root, color, root.isOpaque))
+                root.isOpaque = false
+                root.backgroundColor = .clear
+            }
+            for view in root.subviews {
+                guard view !== overlay, view !== container, !overlay.isDescendant(of: view),
+                      !view.isHidden, view.alpha > 0, view.layer.mask == nil,
+                      !(view is UIControl), !(view is UIScrollView),
+                      !originals.contains(where: { $0.0.isDescendant(of: view) }) else { continue }
+                if let player = miniPlayer, player === view || player.isDescendant(of: view) { continue }
+                let rect = view.convert(view.bounds, to: window)
+                guard rect.width >= row.width * 0.95, rect.height <= 180,
+                      rect.intersection(row).height >= row.height * 0.7 else { continue }
+                let kind = String(describing: type(of: view))
+                let themed = kind == "NMClipThemeBackgroundView"
+                let plain = type(of: view) == UIView.self && view.subviews.isEmpty &&
+                    !view.isUserInteractionEnabled && (view.backgroundColor?.cgColor.alpha ?? 0) > 0
+                let blur = view as? UIVisualEffectView
+                let emptyBlur = blur?.contentView.subviews.isEmpty == true && !view.isUserInteractionEnabled
+                guard themed || (root === container && (plain || emptyBlur)) else { continue }
+                if rect.minY < cut - 8 && !themed { continue }
+                if view.isAccessibilityElement || view.gestureRecognizers?.isEmpty == false { continue }
+                // Shared theme backgrounds can extend behind the mini-player.
+                // Keep all pixels above the row and never replace an existing mask.
+                let edge = view.convert(CGPoint(x: rect.midX, y: cut), from: window).y
+                let keep = max(0, min(view.bounds.height, edge - view.bounds.minY))
+                guard keep < view.bounds.height else { continue }
+                let mask = CALayer()
+                mask.backgroundColor = UIColor.black.cgColor
+                mask.frame = CGRect(x: view.bounds.minX, y: view.bounds.minY, width: view.bounds.width, height: keep)
+                view.layer.mask = mask
+                clippedBackdrops.append((view, mask))
+            }
+            level = root.superview
+        }
+        return clearedColors.count + clippedBackdrops.count
+    }
+
     private func detach() {
+        restoreBackdrop()
         if enabled && (ready || material != nil) { previous = note }
         if let slide { slide.view?.removeGestureRecognizer(slide) }
         slide = nil
@@ -571,6 +655,7 @@ private struct NMHomeRoot: View {
                 }
                 if host.view.frame != region { host.view.frame = region }
             }
+            if ready { clearBackdrop(in: bar, overlay: host.view) }
             if state.index != index { state.index = index }
             return
         }
@@ -709,7 +794,8 @@ private struct NMHomeRoot: View {
                 child.view.isUserInteractionEnabled = true
                 self.ready = true
                 self.systemTab = found
-                self.note = "系统 TabView · 四项（含简易云） · 容器 \(Int(child.view.bounds.height)) pt · 系统栏 \(Int(found.bounds.height)) pt"
+                let count = self.clearBackdrop(in: v, overlay: child.view)
+                self.note = "系统 TabView · 官方背景 \(count) 层 · 四项（含简易云） · 容器 \(Int(child.view.bounds.height)) pt · 系统栏 \(Int(found.bounds.height)) pt"
                 if self.controls.count == 3 {
                     self.observations = self.controls.map { button in
                         button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in
