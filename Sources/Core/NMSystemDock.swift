@@ -234,7 +234,7 @@ private struct NMHomeRoot: View {
     }
 
     // Find the nearest common container, even when each item has its own wrapper.
-    private func installItems(_ items: [UIView], in window: UIWindow, preserve: Bool = false) -> Bool {
+    private func installItems(_ items: [UIView], in window: UIWindow, preserve: Bool = false, captions: [UILabel] = []) -> Bool {
         guard items.count == 3 else { return false }
         let sorted = items.sorted { $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX }
         let rects = sorted.map { $0.convert($0.bounds, to: window) }
@@ -258,7 +258,20 @@ private struct NMHomeRoot: View {
         }
         // Preserve the original responder chain for gesture-driven items.
         var branches = [UIView]()
-        for item in sorted {
+        // FLEX shows label and button frames in nearly identical coordinates.
+        // Place glass behind both branches even if the tap targets are transparent.
+        var foreground = sorted
+        if preserve {
+            for caption in captions where caption.isDescendant(of: container) {
+                guard let text = caption.text, let index = labels.firstIndex(of: text) else { continue }
+                let box = caption.convert(caption.bounds, to: container)
+                let target = sorted[index].convert(sorted[index].bounds, to: container)
+                if abs(box.midX - target.midX) < 8 && abs(box.midY - target.midY) < 12 {
+                    foreground.append(caption)
+                }
+            }
+        }
+        for item in foreground {
             var branch = item
             while let p = branch.superview, p !== container { branch = p }
             branches.append(branch)
@@ -282,7 +295,7 @@ private struct NMHomeRoot: View {
         if preserve {
             measured = true
             controls = buttons
-            note = "UIButton × 3 · 保留原控件 · " + String(describing: type(of: container))
+            note = "UIButton × 3 · 同行文字 \(foreground.count - sorted.count) · " + String(describing: type(of: container))
             guard selected() != nil, buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) else {
                 note += " · 仅背景（选中状态或点击事件未确认）"
                 return true
@@ -331,9 +344,14 @@ private struct NMHomeRoot: View {
         if rejected == nil { note = "等待首页窗口" }
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState == .foregroundActive }.flatMap { $0.windows }
-        guard let window = windows.first(where: { $0.isKeyWindow && $0.windowLevel == .normal }),
-              let root = window.rootViewController?.viewIfLoaded else { return }
-        var queue = [root]
+        let appWindows = windows.filter {
+            !$0.isHidden && $0.alpha > 0.01 && $0.windowLevel == .normal &&
+            $0.rootViewController?.viewIfLoaded?.window === $0 &&
+            !NSStringFromClass(type(of: $0)).lowercased().contains("flex")
+        }
+        guard let window = appWindows.first(where: { $0.isKeyWindow }) ?? appWindows.first else { return }
+        // Include siblings of the root controller and inspect bottom branches first.
+        var queue: [UIView] = [window]
         var buttons = [UIButton]()
         var captions = [UILabel]()
         var candidates = [UIView]()
@@ -357,7 +375,13 @@ private struct NMHomeRoot: View {
                rect.width >= window.bounds.width * 0.75, (40...108).contains(rect.height),
                abs(rect.maxY - window.bounds.maxY) <= 44 { candidates.append(v) }
             if v is UIScrollView && rect.maxY < window.bounds.maxY - 100 { continue }
-            if queue.count < 1400 { queue += v.subviews.reversed().prefix(1400 - queue.count) }
+            if queue.count < 1400 {
+                let children = v.subviews.reversed().prefix(1400 - queue.count)
+                for child in children {
+                    if child.clipsToBounds && child.convert(child.bounds, to: window).maxY < window.bounds.maxY - 110 { continue }
+                    queue.append(child)
+                }
+            }
         }
         // Deep feed trees can exhaust the traversal budget before reaching the dock.
         for x: CGFloat in [0.207, 0.498, 0.789] {
@@ -375,7 +399,7 @@ private struct NMHomeRoot: View {
             }
         }
         if let row = measuredRow(buttons, captions, window),
-           installItems(row, in: window, preserve: true) { return }
+           installItems(row, in: window, preserve: true, captions: captions) { return }
         if installItems(items, in: window) { return }
         for v in candidates {
             if let parent = owner(v), mount(v, parent) { return }
