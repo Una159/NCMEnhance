@@ -186,6 +186,15 @@ private struct NMHomeRoot: View {
         }
     }
 
+    private var backdropDetail = ""
+
+    private func refreshBackdrop(in container: UIView, overlay: UIView) {
+        guard let tab = systemTab else { return }
+        backdropDetail = "未通过底栏范围校验"
+        let count = clearBackdrop(in: container, overlay: overlay)
+        note = "系统 TabView · 官方背景 \(count) 层 · 四项（含简易云） · 容器 \(Int(overlay.bounds.height)) pt · 系统栏 \(Int(tab.bounds.height)) pt · " + backdropDetail
+    }
+
     private var clearedColors = [(UIView, UIColor, Bool)]()
     private var clippedBackdrops = [(UIView, CALayer)]()
 
@@ -221,36 +230,54 @@ private struct NMHomeRoot: View {
             cut = max(cut, player.convert(player.bounds, to: window).maxY)
         }
         guard cut < row.midY else { return 0 }
+        var inspected = Set<ObjectIdentifier>()
+        var evidence = [String]()
         var level: UIView? = container
-        for _ in 0..<3 {
+        for _ in 0..<5 {
             guard let root = level, !(root is UIWindow), !(root is UIScrollView),
-                  root.bounds.height <= 180, root.bounds.width >= row.width,
+                  root.bounds.width + 1 >= row.width,
                   !String(describing: type(of: root)).contains("HintContainer") else { break }
             let box = root.convert(root.bounds, to: window)
             let name = String(describing: type(of: root))
-            if (root === container || name == "NMHomeTabbarView" || name == "NMTabBar"),
+            let compact = box.height <= 180
+            if compact, (root === container || name == "NMHomeTabbarView" || name == "NMTabBar"),
                box.minY >= cut - 4, box.maxY >= row.maxY - 1,
                !(root is UITabBar), let color = root.backgroundColor, color.cgColor.alpha > 0 {
                 clearedColors.append((root, color, root.isOpaque))
                 root.isOpaque = false
                 root.backgroundColor = .clear
             }
-            for view in root.subviews {
+            // The bottom theme can be a sibling of the controls behind several wrappers.
+            // At the first screen-sized parent only inspect compact bottom siblings.
+            var queue = root.subviews.prefix(48).map { ($0, 0) }
+            for i in 0..<96 {
+                guard i < queue.count else { break }
+                let (view, depth) = queue[i]
                 guard view !== overlay, view !== container, !overlay.isDescendant(of: view),
-                      !view.isHidden, view.alpha > 0, view.layer.mask == nil,
-                      !(view is UIControl), !(view is UIScrollView),
-                      !originals.contains(where: { $0.0.isDescendant(of: view) }) else { continue }
-                if let player = miniPlayer, player === view || player.isDescendant(of: view) { continue }
+                      !view.isHidden, view.alpha > 0, !(view is UIControl), !(view is UIScrollView),
+                      !(view is UITabBar), inspected.insert(ObjectIdentifier(view)).inserted else { continue }
+                let kind = String(describing: type(of: view))
+                if kind.contains("HintContainer") || kind.contains("TabBarMedia") || kind.contains("HostingView") { continue }
+                if let player = miniPlayer, player === view || view.isDescendant(of: player) { continue }
                 let rect = view.convert(view.bounds, to: window)
                 guard rect.width >= row.width * 0.95, rect.height <= 180,
                       rect.intersection(row).height >= row.height * 0.7 else { continue }
-                let kind = String(describing: type(of: view))
                 let themed = kind == "NMClipThemeBackgroundView"
+                if evidence.count < 6 {
+                    evidence.append("\(kind)[\(Int(rect.height))pt\(view.layer.mask == nil ? "" : "/已有遮罩")]")
+                }
+                if !themed && depth < 5 && queue.count < 96 && !(view is UIVisualEffectView) {
+                    let children = view.subviews.prefix(96 - queue.count).map { ($0, depth + 1) }
+                    queue.append(contentsOf: children)
+                }
+                guard view.layer.mask == nil,
+                      !originals.contains(where: { $0.0.isDescendant(of: view) }) else { continue }
+                if let player = miniPlayer, player.isDescendant(of: view) { continue }
                 let plain = type(of: view) == UIView.self && view.subviews.isEmpty &&
                     !view.isUserInteractionEnabled && (view.backgroundColor?.cgColor.alpha ?? 0) > 0
                 let blur = view as? UIVisualEffectView
                 let emptyBlur = blur?.contentView.subviews.isEmpty == true && !view.isUserInteractionEnabled
-                guard themed || (root === container && (plain || emptyBlur)) else { continue }
+                guard themed || (root === container && depth == 0 && (plain || emptyBlur)) else { continue }
                 if rect.minY < cut - 8 && !themed { continue }
                 if view.isAccessibilityElement || view.gestureRecognizers?.isEmpty == false { continue }
                 // Shared theme backgrounds can extend behind the mini-player.
@@ -264,8 +291,10 @@ private struct NMHomeRoot: View {
                 view.layer.mask = mask
                 clippedBackdrops.append((view, mask))
             }
+            if !compact { break }
             level = root.superview
         }
+        backdropDetail = evidence.isEmpty ? "未发现同行背景" : "候选 " + evidence.joined(separator: " / ")
         return clearedColors.count + clippedBackdrops.count
     }
 
@@ -655,7 +684,7 @@ private struct NMHomeRoot: View {
                 }
                 if host.view.frame != region { host.view.frame = region }
             }
-            if ready { clearBackdrop(in: bar, overlay: host.view) }
+            if ready { refreshBackdrop(in: bar, overlay: host.view) }
             if state.index != index { state.index = index }
             return
         }
@@ -794,8 +823,12 @@ private struct NMHomeRoot: View {
                 child.view.isUserInteractionEnabled = true
                 self.ready = true
                 self.systemTab = found
-                let count = self.clearBackdrop(in: v, overlay: child.view)
-                self.note = "系统 TabView · 官方背景 \(count) 层 · 四项（含简易云） · 容器 \(Int(child.view.bounds.height)) pt · 系统栏 \(Int(found.bounds.height)) pt"
+                self.refreshBackdrop(in: v, overlay: child.view)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak child, weak v] in
+                    guard let self, let child, let v, self.ready, self.host === child,
+                          child.view.superview === v, v.window != nil else { return }
+                    self.refreshBackdrop(in: v, overlay: child.view)
+                }
                 if self.controls.count == 3 {
                     self.observations = self.controls.map { button in
                         button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in

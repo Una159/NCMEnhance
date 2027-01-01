@@ -652,7 +652,14 @@ class NativeDockSourceContractTest(unittest.TestCase):
         self.assertNotIn(".isHidden = true", cleanup)
         self.assertIn("view.layer.mask === mask", swift)
         self.assertIn("private func detach() {\n        restoreBackdrop()", swift)
-        self.assertLess(swift.index("self.systemTab = found"), swift.index("self.clearBackdrop(in: v,"))
+        self.assertLess(swift.index("self.systemTab = found"), swift.index("self.refreshBackdrop(in: v,"))
+
+    def test_nested_background_scan_is_bounded_and_status_is_refreshed(self):
+        swift = self.source("Sources/Core/NMSystemDock.swift")
+        for rule in ("depth < 5", "queue.count < 96", "if !compact { break }",
+                     "inspected.insert(ObjectIdentifier(view))", "kind.contains(\"TabBarMedia\")",
+                     "refreshBackdrop(in: bar, overlay: host.view)", "backdropDetail = evidence.isEmpty"):
+            self.assertIn(rule, swift)
 
     def test_retired_gesture_has_no_remaining_compiled_source(self):
         for name in ("NMUniversalSettingsGesture.h", "NMUniversalSettingsGesture.m"):
