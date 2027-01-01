@@ -86,6 +86,24 @@ private struct NMHomeRoot: View {
     private weak var bar: UIView?
     private weak var controller: UITabBarController?
     private weak var rejected: UIView?
+    private weak var miniPlayer: UIView?
+    private weak var systemTab: UITabBar?
+
+    // FLEX on 440 x 956: the 83 pt system bar contains a 62 pt platter.
+    // Keep the player in its original view hierarchy and reserve its lower edge.
+    private func dockRegion(in container: UIView, row: CGRect, preferred: CGFloat = 83) -> CGRect {
+        let bounds = container.bounds
+        var limit = max(bounds.minY, row.minY - 4)
+        if let player = miniPlayer, player.window === container.window, !player.isHidden, player.alpha > 0.01 {
+            let media = player.convert(player.bounds, to: container)
+            if media.maxY <= row.midY && media.maxY >= row.minY - 50 {
+                limit = max(limit, media.maxY + 4)
+            }
+        }
+        let bottom = min(bounds.maxY, row.maxY + 38)
+        let height = max(0, min(preferred, bottom - limit))
+        return CGRect(x: bounds.minX, y: bottom - height, width: bounds.width, height: height)
+    }
     private var controls = [UIControl]()
     private var originals = [(UIView, CGFloat, Bool)]()
     private var host: UIHostingController<NMHomeRoot>?
@@ -189,6 +207,7 @@ private struct NMHomeRoot: View {
         host?.view.removeFromSuperview()
         host?.removeFromParent()
         host = nil
+        systemTab = nil
         for (view, alpha, accessibility) in originals {
             view.alpha = alpha
             view.accessibilityElementsHidden = accessibility
@@ -418,12 +437,13 @@ private struct NMHomeRoot: View {
         let height = min(62, max(46, row.height), container.bounds.height)
         let frame = CGRect(x: 12, y: max(0, min(row.midY - height / 2, container.bounds.height - height)),
                            width: container.bounds.width - 24, height: height)
+        let slot = dockRegion(in: container, row: row)
         let buttons = sorted.compactMap { $0 as? UIControl }
-        if !preserve, container !== rejected, buttons.count == 3, let parent = owner(container),
+        if !preserve, slot.height >= 62, container !== rejected, buttons.count == 3, let parent = owner(container),
            buttons.map({ title($0) ?? "" }) == labels,
            buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) {
             controls = buttons
-            if selected() != nil && mount(container, parent, nested: buttons, region: frame) { return true }
+            if selected() != nil && mount(container, parent, nested: buttons, region: slot) { return true }
             controls.removeAll()
         }
         // Preserve the original responder chain for gesture-driven items.
@@ -447,9 +467,6 @@ private struct NMHomeRoot: View {
         if preserve, container !== rejected, buttons.count == 3, let parent = owner(container),
            buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) {
             controls = buttons
-            let bounds = container.bounds
-            let top = max(bounds.minY, row.minY - 2)
-            let slot = CGRect(x: bounds.minX, y: top, width: bounds.width, height: min(72, bounds.maxY - top))
             // A small visible decoration near Follow may be the native unread badge.
             var nodes = container.subviews
             var badge = false
@@ -467,7 +484,7 @@ private struct NMHomeRoot: View {
                 nodes += node.subviews.prefix(max(0, 160 - nodes.count))
             }
             if badge { fallback = "保留关注角标" }
-            if !badge, slot.height >= 48, selected() != nil,
+            if !badge, slot.height >= 62, selected() != nil,
                mount(container, parent, nested: buttons, region: slot, captions: Array(foreground.dropFirst(3))) {
                 note = "正在检查系统 TabView"
                 return true
@@ -543,6 +560,17 @@ private struct NMHomeRoot: View {
         }
         if let bar, let host, bar.window != nil, host.view.superview === bar,
            controls.allSatisfy({ $0.isDescendant(of: bar) }), let index = selected() {
+            if ready, controls.count == 3, let tab = systemTab {
+                let row = controls.map { $0.convert($0.bounds, to: bar) }.reduce(CGRect.null) { $0.union($1) }
+                let region = dockRegion(in: bar, row: row, preferred: max(83, tab.bounds.height))
+                if tab.items?.count != NMHomeTabs.expectedTabCount || region.height < 62 {
+                    rejected = bar
+                    detach()
+                    schedule()
+                    return
+                }
+                if host.view.frame != region { host.view.frame = region }
+            }
             if state.index != index { state.index = index }
             return
         }
@@ -557,6 +585,7 @@ private struct NMHomeRoot: View {
         }
         guard let window = appWindows.first(where: { $0.isKeyWindow }) ?? appWindows.first else { return }
         // Include siblings of the root controller and inspect bottom branches first.
+        miniPlayer = nil
         var queue: [UIView] = [window]
         var buttons = [UIButton]()
         var captions = [UILabel]()
@@ -569,6 +598,10 @@ private struct NMHomeRoot: View {
             let name = String(describing: type(of: v))
             let rect = v.convert(v.bounds, to: window)
             let bottom = window.bounds.maxY - rect.midY
+            if name == "NMTabBarMediaBaseFloatingView", (32...64).contains(rect.height),
+               (60...170).contains(bottom), rect.intersects(window.bounds) {
+                miniPlayer = v
+            }
             if (12...94).contains(bottom), rect.intersects(window.bounds) {
                 if let b = v as? UIButton, (39...61).contains(rect.height),
                    (0.22...0.36).contains(rect.width / window.bounds.width) { buttons.append(b) }
@@ -632,6 +665,9 @@ private struct NMHomeRoot: View {
             targets = items
         }
         guard targets.count == 3, let index = selected() else { detach(); return false }
+        let row = targets.map { $0.convert($0.bounds, to: v) }.reduce(CGRect.null) { $0.union($1) }
+        let initial = region ?? dockRegion(in: v, row: row)
+        guard initial.height >= 62 else { detach(); return false }
         state.index = index
         let child = UIHostingController(rootView: NMHomeRoot(state: state, select: { [weak self] in self?.select($0) }))
         bar = v
@@ -639,7 +675,7 @@ private struct NMHomeRoot: View {
         parent.addChild(child)
         child.safeAreaRegions = []
         child.view.backgroundColor = .clear
-        child.view.frame = region ?? v.bounds
+        child.view.frame = initial
         child.view.autoresizingMask = region == nil ? [.flexibleWidth, .flexibleHeight] : [.flexibleWidth, .flexibleTopMargin]
         child.view.isUserInteractionEnabled = false
         child.view.alpha = 0
@@ -652,14 +688,14 @@ private struct NMHomeRoot: View {
                 guard let self, let child, let v, self.host === child, !self.ready else { return }
                 child.view.layoutIfNeeded()
                 var stack: [UIView] = [child.view]
-                var found = false
+                var found: UITabBar?
                 while let node = stack.popLast() {
                     if node.isHidden || (node !== child.view && node.alpha < 0.01) { continue }
-                    if let tab = node as? UITabBar, tab.items?.count == NMHomeTabs.expectedTabCount, tab.bounds.width >= v.bounds.width * 0.7, tab.bounds.height >= 40,
-                       tab.convert(tab.bounds, to: child.view).intersection(child.view.bounds).height >= 40 { found = true; break }
+                    if let tab = node as? UITabBar, tab.items?.count == NMHomeTabs.expectedTabCount, tab.bounds.width >= v.bounds.width * 0.7, tab.bounds.height >= 62,
+                       tab.convert(tab.bounds, to: child.view).intersection(child.view.bounds).height >= 62 { found = tab; break }
                     stack += node.subviews
                 }
-                guard found, v.window != nil, targets.allSatisfy({ $0.isDescendant(of: v) }) else {
+                guard let found, v.window != nil, targets.allSatisfy({ $0.isDescendant(of: v) }) else {
                     if delay < 250 { return }
                     self.rejected = v
                     self.detach()
@@ -672,7 +708,8 @@ private struct NMHomeRoot: View {
                 child.view.alpha = 1
                 child.view.isUserInteractionEnabled = true
                 self.ready = true
-                self.note = "系统 TabView 已挂载 · " + String(describing: type(of: v))
+                self.systemTab = found
+                self.note = "系统 TabView · 四项（含简易云） · 容器 \(Int(child.view.bounds.height)) pt · 系统栏 \(Int(found.bounds.height)) pt"
                 if self.controls.count == 3 {
                     self.observations = self.controls.map { button in
                         button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in

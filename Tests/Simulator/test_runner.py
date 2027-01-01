@@ -633,6 +633,14 @@ class NativeDockSourceContractTest(unittest.TestCase):
         self.assertIn("NMEnhanceSettingsController(style:", panel)
         self.assertNotIn("selectedIndex =", panel)
 
+    def test_native_row_reserves_player_and_checks_visible_platter(self):
+        swift = self.source("Sources/Core/NMSystemDock.swift")
+        self.assertIn("media.maxY + 4", swift)
+        self.assertIn("preferred: CGFloat = 83", swift)
+        self.assertNotIn("min(72, bounds.maxY", swift)
+        self.assertIn("intersection(child.view.bounds).height >= 62", swift)
+        self.assertIn("tab.items?.count != NMHomeTabs.expectedTabCount", swift)
+
     def test_retired_gesture_has_no_remaining_compiled_source(self):
         for name in ("NMUniversalSettingsGesture.h", "NMUniversalSettingsGesture.m"):
             self.assertFalse((self.root / "Sources/Features" / name).exists(), name)
