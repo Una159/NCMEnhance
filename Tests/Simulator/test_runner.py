@@ -592,5 +592,43 @@ class RunnerTest(unittest.TestCase):
             self.assertEqual(json.loads((self.tmp / "build.json").read_text())["nativeVerification"], "unavailable")
 
 
+class NativeDockSourceContractTest(unittest.TestCase):
+    """Static UI consistency checks, executed even with simulator validation off."""
+
+    root = Path(__file__).resolve().parents[2]
+
+    def source(self, path):
+        return (self.root / path).read_text(encoding="utf-8")
+
+    def test_four_visible_tabs_match_component_readiness_count(self):
+        swift = self.source("Sources/Core/NMSystemDock.swift")
+        tabs = re.findall(r'Tab\("([^"]+)",\s*systemImage:\s*"[^"]+",\s*value:\s*(\d+)\)', swift)
+        self.assertEqual(tabs, [("首页", "0"), ("关注", "1"), ("我的", "2"), ("简易云", "3")])
+        declared = re.search(r"static let expectedTabCount = (\d+)", swift)
+        self.assertIsNotNone(declared)
+        self.assertEqual(int(declared.group(1)), len(tabs))
+        self.assertIn("tab.items?.count == NMHomeTabs.expectedTabCount", swift)
+        self.assertIn("NMCloudSettingsSheet(close:", swift)
+        self.assertIn("NMEnhanceSettingsController(style:", swift)
+
+    def test_display_name_keeps_existing_storage_and_package_identity(self):
+        self.assertIn("Name: 简易云\n", self.source("control"))
+        self.assertIn("Package: com.una159.neteasecloudmusic-tweak\n", self.source("control"))
+        self.assertIn('self.title=@"简易云";',
+                      self.source("Sources/Settings/NMEnhanceSettingsController.m"))
+        self.assertIn('initWithTitle:@"简易云"',
+                      self.source("Sources/Features/NMSettingsEntry.m"))
+        inline = self.source("Sources/Features/NMSettingsInlineEntry.m")
+        self.assertIn('self.accessibilityLabel=@"简易云";', inline)
+        self.assertIn('self.accessibilityIdentifier=@"NCMEnhance.inlineEntry";', inline)
+
+    def test_retired_gesture_has_no_remaining_compiled_source(self):
+        for name in ("NMUniversalSettingsGesture.h", "NMUniversalSettingsGesture.m"):
+            self.assertFalse((self.root / "Sources/Features" / name).exists(), name)
+        for path in ("Tweak.xm", "Makefile", "Sources/Core/NMDiagnosticSnapshot.m"):
+            self.assertNotIn("NMUniversalSettingsGesture", self.source(path), path)
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -106,7 +106,7 @@ static void NMSettingsEntryInstallFallback(UIViewController *host) {
     }
     NMSettingsFallbackTarget *target=[NMSettingsFallbackTarget new];
     target.host=host;
-    UIBarButtonItem *item=[[UIBarButtonItem alloc] initWithTitle:@"NCMEnhance"
+    UIBarButtonItem *item=[[UIBarButtonItem alloc] initWithTitle:@"简易云"
                                                            style:UIBarButtonItemStylePlain
                                                           target:target
                                                           action:@selector(open:)];

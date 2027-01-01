@@ -237,7 +237,7 @@ static NMInlineRowStyle *NMInlineSampleStyle(UIScrollView *list) {
     self.accessibilityIdentifier=@"NCMEnhance.inlineEntry";
     self.isAccessibilityElement=YES;
     self.accessibilityTraits=UIAccessibilityTraitButton;
-    self.accessibilityLabel=@"NCMEnhance";
+    self.accessibilityLabel=@"简易云";
     self.accessibilityHint=@"打开插件设置";
     self.titleLabel=[UILabel new];
     self.titleLabel.text=self.accessibilityLabel;
