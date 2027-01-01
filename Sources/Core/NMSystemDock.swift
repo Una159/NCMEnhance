@@ -30,7 +30,7 @@ private struct NMHomeRoot: View {
 }
 
 @available(iOS 26.0, *)
-@MainActor @objc(NMSystemDock) final class NMSystemDock: NSObject {
+@MainActor @objc(NMSystemDock) final class NMSystemDock: NSObject, UIGestureRecognizerDelegate {
     private static let shared = NMSystemDock()
     private let labels = ["首页", "关注", "我的"]
     private let state = NMHomeSelection()
@@ -44,6 +44,9 @@ private struct NMHomeRoot: View {
     private var ready = false
     private var observations = [NSKeyValueObservation]()
     private var enabled = false
+    private var lens: UIView?
+    private var slide: UIPanGestureRecognizer?
+    private var measured = false
     private var materialItems = [UIView]()
     private var material: UIVisualEffectView?
     private var note = "尚未检测"
@@ -81,6 +84,10 @@ private struct NMHomeRoot: View {
     }
 
     private func detach() {
+        if let slide { slide.view?.removeGestureRecognizer(slide) }
+        slide = nil
+        lens = nil
+        measured = false
         material?.removeFromSuperview()
         materialItems.removeAll()
         material = nil
@@ -110,6 +117,7 @@ private struct NMHomeRoot: View {
     }
 
     private func title(_ item: UIView) -> String? {
+        if let button = item as? UIButton, let text = button.currentTitle, labels.contains(text) { return text }
         if let label = item.accessibilityLabel, labels.contains(label) { return label }
         var queue = item.subviews
         for i in 0..<24 {
@@ -152,8 +160,81 @@ private struct NMHomeRoot: View {
         }
     }
 
+    // FLEX: three contiguous 127.893 x 49 pt buttons on a 440 pt screen.
+    // Match proportions and the visible labels, never a full-screen overlay.
+    private func measuredRow(_ buttons: [UIButton], _ captions: [UILabel], _ window: UIWindow) -> [UIView]? {
+        let centers: [CGFloat] = [0.207, 0.498, 0.789]
+        var row = [UIView]()
+        for (index, name) in labels.enumerated() {
+            let matches = buttons.filter { button in
+                let r = button.convert(button.bounds, to: window)
+                guard abs(r.midX / window.bounds.width - centers[index]) < 0.055 else { return false }
+                if let text = title(button) { return text == name }
+                return captions.contains { label in
+                    let box = label.convert(label.bounds, to: window)
+                    return label.text == name && r.contains(CGPoint(x: box.midX, y: box.midY))
+                }
+            }
+            guard matches.count == 1 else { return nil }
+            row.append(matches[0])
+        }
+        return row
+    }
+
+    private func updateLens(_ preview: Int? = nil, animated: Bool = true) {
+        guard let effect = material, let lens else { return }
+        guard let index = preview ?? selected(), controls.indices.contains(index) else {
+            lens.isHidden = true
+            return
+        }
+        let r = controls[index].convert(controls[index].bounds, to: effect)
+        let frame = CGRect(x: r.minX + 2, y: 3, width: max(1, r.width - 4), height: max(1, effect.bounds.height - 6))
+        let animate = animated && !lens.isHidden && !UIAccessibility.isReduceMotionEnabled
+        lens.isHidden = false
+        lens.layer.cornerRadius = frame.height / 2
+        if animate {
+            UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: { lens.frame = frame })
+        } else { lens.frame = frame }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === slide, let effect = material else { return false }
+        return effect.bounds.contains(touch.location(in: effect)) && controls.contains {
+            $0.bounds.contains(touch.location(in: $0))
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan === slide,
+              let effect = material, selected() != nil else { return false }
+        let speed = pan.velocity(in: effect)
+        let point = pan.location(in: effect)
+        let delta = pan.translation(in: effect)
+        return abs(speed.x) > 2 * abs(speed.y) &&
+            effect.bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
+    }
+
+    @objc private func dragDock(_ pan: UIPanGestureRecognizer) {
+        guard let effect = material, controls.count == 3, pan === slide else { return }
+        let point = pan.location(in: effect)
+        guard effect.bounds.insetBy(dx: -10, dy: -8).contains(point) else { updateLens(); return }
+        let centers = controls.map { $0.convert($0.bounds, to: effect).midX }
+        guard let index = centers.indices.min(by: { abs(centers[$0] - point.x) < abs(centers[$1] - point.x) }) else { return }
+        switch pan.state {
+        case .began, .changed: updateLens(index)
+        case .ended:
+            let item = controls[index]
+            if let current = selected(), current != index, item.isEnabled, item.window != nil,
+               item.allControlEvents.contains(.touchUpInside) {
+                item.sendActions(for: .touchUpInside)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.updateLens() }
+        default: updateLens()
+        }
+    }
+
     // Find the nearest common container, even when each item has its own wrapper.
-    private func installItems(_ items: [UIView], in window: UIWindow) -> Bool {
+    private func installItems(_ items: [UIView], in window: UIWindow, preserve: Bool = false) -> Bool {
         guard items.count == 3 else { return false }
         let sorted = items.sorted { $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX }
         let rects = sorted.map { $0.convert($0.bounds, to: window) }
@@ -168,7 +249,7 @@ private struct NMHomeRoot: View {
         let frame = CGRect(x: 12, y: max(0, min(row.midY - height / 2, container.bounds.height - height)),
                            width: container.bounds.width - 24, height: height)
         let buttons = sorted.compactMap { $0 as? UIControl }
-        if container !== rejected, buttons.count == 3, let parent = owner(container),
+        if !preserve, container !== rejected, buttons.count == 3, let parent = owner(container),
            buttons.map({ title($0) ?? "" }) == labels,
            buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) {
             controls = buttons
@@ -198,13 +279,49 @@ private struct NMHomeRoot: View {
         materialItems = sorted
         material = effect
         bar = container
+        if preserve {
+            measured = true
+            controls = buttons
+            note = "UIButton × 3 · 保留原控件 · " + String(describing: type(of: container))
+            guard selected() != nil, buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) else {
+                note += " · 仅背景（选中状态或点击事件未确认）"
+                return true
+            }
+            #if compiler(>=6.2)
+            let glass = UIGlassEffect(style: .regular)
+            glass.isInteractive = true
+            let indicator = UIVisualEffectView(effect: glass)
+            #else
+            let indicator = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            #endif
+            indicator.clipsToBounds = true
+            indicator.isUserInteractionEnabled = false
+            effect.contentView.addSubview(indicator)
+            lens = indicator
+            updateLens(animated: false)
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(dragDock(_:)))
+            pan.delegate = self
+            pan.maximumNumberOfTouches = 1
+            container.addGestureRecognizer(pan)
+            slide = pan
+            observations = buttons.map { button in
+                button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.updateLens() }
+                }
+            }
+            note += " · 滑动已挂载"
+            return true
+        }
         note = "NETabbarItemView × 3 · 原按钮保留 · 背景已插入 · " + String(describing: type(of: container))
         return true
     }
 
     private func reconcile() {
         if let material, let bar, material.superview === bar, bar.window != nil,
-           materialItems.count == 3, materialItems.allSatisfy({ $0.isDescendant(of: bar) }) { return }
+           materialItems.count == 3, materialItems.allSatisfy({ $0.isDescendant(of: bar) && !$0.isHidden }) {
+            if measured { updateLens() }
+            return
+        }
         if let bar, let host, bar.window != nil, host.view.superview === bar,
            controls.allSatisfy({ $0.isDescendant(of: bar) }), let index = selected() {
             if state.index != index { state.index = index }
@@ -217,6 +334,8 @@ private struct NMHomeRoot: View {
         guard let window = windows.first(where: { $0.isKeyWindow && $0.windowLevel == .normal }),
               let root = window.rootViewController?.viewIfLoaded else { return }
         var queue = [root]
+        var buttons = [UIButton]()
+        var captions = [UILabel]()
         var candidates = [UIView]()
         var items = [UIView]()
         for i in 0..<1400 {
@@ -226,6 +345,11 @@ private struct NMHomeRoot: View {
             let name = String(describing: type(of: v))
             let rect = v.convert(v.bounds, to: window)
             let bottom = window.bounds.maxY - rect.midY
+            if (12...94).contains(bottom), rect.intersects(window.bounds) {
+                if let b = v as? UIButton, (39...61).contains(rect.height),
+                   (0.22...0.36).contains(rect.width / window.bounds.width) { buttons.append(b) }
+                if let label = v as? UILabel, labels.contains(label.text ?? "") { captions.append(label) }
+            }
             if name == "NETabbarItemView", (8...100).contains(bottom), rect.intersects(window.bounds) {
                 items.append(v)
             }
@@ -235,11 +359,28 @@ private struct NMHomeRoot: View {
             if v is UIScrollView && rect.maxY < window.bounds.maxY - 100 { continue }
             if queue.count < 1400 { queue += v.subviews.reversed().prefix(1400 - queue.count) }
         }
+        // Deep feed trees can exhaust the traversal budget before reaching the dock.
+        for x: CGFloat in [0.207, 0.498, 0.789] {
+            for offset: CGFloat in [28, 48, 68, 88] {
+                let point = CGPoint(x: window.bounds.width * x, y: window.bounds.maxY - offset)
+                var current = window.hitTest(point, with: nil)
+                while let view = current {
+                    if let button = view as? UIButton, !buttons.contains(button),
+                       (39...61).contains(button.bounds.height),
+                       (0.22...0.36).contains(button.bounds.width / window.bounds.width) {
+                        buttons.append(button)
+                    }
+                    current = view.superview
+                }
+            }
+        }
+        if let row = measuredRow(buttons, captions, window),
+           installItems(row, in: window, preserve: true) { return }
         if installItems(items, in: window) { return }
         for v in candidates {
             if let parent = owner(v), mount(v, parent) { return }
         }
-        note = "未接管 · NETabbarItemView × \(items.count) · 候选底栏 \(candidates.count) · 扫描 \(queue.count)"
+        note = "未接管 · UIButton × \(buttons.count) · 标签 \(captions.count) · NETabbarItemView × \(items.count) · 候选底栏 \(candidates.count) · 扫描 \(queue.count)"
     }
 
     private func mount(_ v: UIView, _ parent: UIViewController, nested: [UIControl]? = nil, region: CGRect? = nil) -> Bool {
