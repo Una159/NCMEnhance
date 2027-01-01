@@ -143,9 +143,15 @@ static __weak id<NMFlexExplorer> NMActiveExplorer;
     [self refreshSession];
 }
 - (NSString *)summary {
-    return [NSString stringWithFormat:@"设置模块已加载 · %lu 项已注册（处理按本次运行累计，内部广告含分项）\n采样 %lu 次 · 超过 16 ms 共 %lu 次 · 最长 %.2f ms",
+    NSString *dock=@"关闭";
+    if (NMNativeDockEnabled()) {
+        Class cls=NSClassFromString(@"NMSystemDock");
+        SEL status=NSSelectorFromString(@"dockStatus");
+        dock=[cls respondsToSelector:status] ? ((NSString *(*)(id,SEL))objc_msgSend)((id)cls,status) : @"模块未加载";
+    }
+    return [NSString stringWithFormat:@"设置模块已加载 · %lu 项已注册（处理按本次运行累计，内部广告含分项）\n采样 %lu 次 · 超过 16 ms 共 %lu 次 · 最长 %.2f ms\n首页底栏 · %@",
         (unsigned long)self.states.count,(unsigned long)NMPanelDebugCount,
-        (unsigned long)NMPanelSlowCount,NMPanelPeakMS];
+        (unsigned long)NMPanelSlowCount,NMPanelPeakMS,dock];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return NMPanelDebugEvents ? 5 : 1;
