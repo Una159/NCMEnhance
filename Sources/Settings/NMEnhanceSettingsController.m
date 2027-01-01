@@ -1,3 +1,4 @@
+#import "../Core/NMNativeDock.h"
 #import "../Core/NMOptionalUpdate.h"
 #import "../Core/NMExperienceSuppressionStats.h"
 #import "../Features/NMInternalAdFilter.h"
@@ -264,12 +265,12 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
     [self.tableView reloadData];
     NMAdPanelMeasure(@"设置刷新",start);
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==2 ? 1 : self.adGroups[section].count + (section==1 ? 1 : 0);
+    return section>=2 ? 1 : self.adGroups[section].count + (section==1 ? 1 : 0);
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return @[@"去广告",@"分场景清理",@"调试"][section];
+    return @[@"去广告",@"分场景清理",@"首页",@"调试"][section];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section==1 && (NSUInteger)path.row==self.adGroups[1].count) {
@@ -286,7 +287,19 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
         [(UISwitch *)row.accessoryView setOn:NMOptionalUpdateEnabled()];
         return row;
     }
-    BOOL debug=path.section==2;
+    if (path.section==2) {
+        UITableViewCell *row=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        row.textLabel.text=@"悬浮液态玻璃底栏";
+        row.selectionStyle=UITableViewCellSelectionStyleNone;
+        UISwitch *toggle=[UISwitch new];
+        toggle.enabled=NMNativeDockAvailable();
+        toggle.on=toggle.enabled && NMNativeDockEnabled();
+        toggle.accessibilityLabel=row.textLabel.text;
+        [toggle addTarget:self action:@selector(nativeDockChanged:) forControlEvents:UIControlEventValueChanged];
+        row.accessoryView=toggle;
+        return row;
+    }
+    BOOL debug=path.section==3;
     NSString *reuse=debug ? @"debug" : @"ad";
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:reuse];
     if (!cell) {
@@ -315,6 +328,10 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
     }
     return cell;
 }
+- (void)nativeDockChanged:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:NMNativeDockKey];
+    NMRefreshNativeDock();
+}
 - (void)optionalUpdateChanged:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:NMOptionalUpdateKey];
     sender.on=NMOptionalUpdateEnabled();
@@ -336,7 +353,7 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
-    if (path.section!=2 || self.navigationController.topViewController!=self) return;
+    if (path.section!=3 || self.navigationController.topViewController!=self) return;
     NMPluginSessionController *page=[[NMPluginSessionController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     [self.navigationController pushViewController:page animated:YES];
 }

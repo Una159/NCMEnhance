@@ -6,6 +6,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = NeteaseCloudMusicTweak
 NeteaseCloudMusicTweak_FILES = \
+    Sources/Core/NMSystemDock.swift \
     Tweak.xm \
     Sources/Core/NMDiagnostics.m \
     Sources/Core/NMDiagnosticSnapshot.m \
@@ -88,7 +89,8 @@ NeteaseCloudMusicTweak_FRAMEWORKS = Foundation UIKit CoreGraphics QuartzCore Uni
 
 NM_FLEX_DIR := $(THEOS_PROJECT_DIR)/.theos/ncm-flex
 NeteaseCloudMusicTweak_CFLAGS += -DNM_LINK_FLEX=1
-NeteaseCloudMusicTweak_FRAMEWORKS += WebKit Security SceneKit
+NeteaseCloudMusicTweak_FRAMEWORKS += WebKit Security SceneKit SwiftUI Combine
+NeteaseCloudMusicTweak_SWIFTFLAGS += -swift-version 5
 NeteaseCloudMusicTweak_LIBRARIES += sqlite3 z c++
 NeteaseCloudMusicTweak_LDFLAGS += -Wl,-force_load,$(NM_FLEX_DIR)/libFLEX.a
 

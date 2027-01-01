@@ -1,3 +1,4 @@
+#import "Sources/Core/NMNativeDock.h"
 #import "Sources/Core/NMOptionalUpdate.h"
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
@@ -114,6 +115,7 @@ static BOOL NMIsOptionalHomeUpdate(UIAlertController *alert) {
             return;
         }
     }
+    if (NMNativeDockEnabled()) NMRefreshNativeDock();
     NMUniversalSettingsGestureInstall(host);
     if(NMSettingsIsTabHost(host) || NMSettingsHostLooksLikeSettings(host)) {
         NMSettingsEntryAttach(host);
