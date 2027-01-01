@@ -31,6 +31,7 @@ private struct NMCloudSettingsSheet: UIViewControllerRepresentable {
 
 @available(iOS 26.0, *)
 private struct NMHomeTabs: View {
+    static let expectedTabCount = 4
     @Binding var selection: Int
     @State private var showingCloud = false
 
@@ -575,7 +576,7 @@ private struct NMHomeRoot: View {
                 var found = false
                 while let node = stack.popLast() {
                     if node.isHidden || (node !== child.view && node.alpha < 0.01) { continue }
-                    if let tab = node as? UITabBar, tab.items?.count == 3, tab.bounds.width >= v.bounds.width * 0.7, tab.bounds.height >= 40,
+                    if let tab = node as? UITabBar, tab.items?.count == NMHomeTabs.expectedTabCount, tab.bounds.width >= v.bounds.width * 0.7, tab.bounds.height >= 40,
                        tab.convert(tab.bounds, to: child.view).intersection(child.view.bounds).height >= 40 { found = true; break }
                     stack += node.subviews
                 }
