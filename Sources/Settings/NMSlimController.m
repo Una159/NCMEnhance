@@ -1,0 +1,230 @@
+#import "NMSlimController.h"
+
+static NSArray<NSArray<NSString *> *> *groups;
+static NSMutableSet<NSString *> *enabled;
+static NSMapTable<UIView *, NSString *> *owned;
+static NSHashTable<UIView *> *pending;
+static BOOL queued, refreshing, initialScan;
+static BOOL active[3];
+static void UpdateGroups(void) {
+    for (NSInteger i=0;i<3;i++) {
+        active[i]=NO;
+        for (NSString *title in groups[i]) {
+            NSString *key=[NSString stringWithFormat:@"NCMEnhance.slim.v1.%ld.%@",(long)i,title];
+            if ([enabled containsObject:key]) { active[i]=YES; break; }
+        }
+    }
+}
+static __weak UIView *checking;
+
+static NSString *Key(NSInteger group, NSString *title) {
+    return [NSString stringWithFormat:@"NCMEnhance.slim.v1.%ld.%@",(long)group,title];
+}
+static BOOL Is(UIView *v, NSString *name) {
+    return [NSStringFromClass(v.class) isEqualToString:name];
+}
+static BOOL In(CGFloat x, CGFloat low, CGFloat high) { return x>=low && x<=high; }
+
+static NSString *Label(UIView *v) {
+    NSString *s=nil;
+    if ([v isKindOfClass:UILabel.class]) s=((UILabel *)v).text;
+    else if ([v isKindOfClass:UIButton.class]) s=((UIButton *)v).currentTitle;
+    if (!s.length) s=v.accessibilityLabel;
+    return [[s stringByReplacingOccurrencesOfString:@" " withString:@""] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+static NSString *Find(UIView *v, NSArray<NSString *> *titles, NSInteger depth) {
+    if (depth<0) return nil;
+    NSString *s=Label(v);
+    for (NSString *title in titles) {
+        if ([s isEqualToString:title] || [s hasPrefix:[title stringByAppendingString:@","]] ||
+            [s hasPrefix:[title stringByAppendingString:@"，"]]) return title;
+    }
+    for (UIView *child in v.subviews) {
+        NSString *match=Find(child,titles,depth-1);
+        if (match) return match;
+    }
+    return nil;
+}
+static UIView *Ancestor(UIView *v, NSString *name) {
+    for (int i=0; v && i<12; i++,v=v.superview) if (Is(v,name)) return v;
+    return nil;
+}
+static void Apply(UIView *v, NSInteger group, NSString *title) {
+    if (!v || !title) return;
+    NSString *key=Key(group,title);
+    if (![enabled containsObject:key]) return;
+    if (!v.hidden || checking==v || [owned objectForKey:v]) {
+        [owned setObject:key forKey:v];
+        if (!v.hidden) v.hidden=YES;
+    }
+}
+static void Inspect(UIView *v) {
+    UIWindow *window=v.window;
+    if (!window || window.windowLevel!=UIWindowLevelNormal || v==window) return;
+    CGFloat w=v.bounds.size.width,h=v.bounds.size.height,W=window.bounds.size.width;
+    if (w<8 || h<8 || W<250) return;
+    BOOL rn=Is(v,@"RCTView");
+    if (active[1] && rn && In(w,0.57*W,0.93*W) && (In(h,41,59)||In(h,119,139)) &&
+        Ancestor(v,@"RNCMaskedView")) {
+        if (In(h,119,139)) {
+            if (Find(v,@[@"每日打卡，加速等级成长",@"每日打卡",@"去打卡",@"黑胶VIP期待您的回访",@"立即开通",@"续费"],5) ||
+                Find(v,@[@"黑胶VIP"],4)) Apply(v,1,@"会员推广卡片");
+        } else {
+            if (Is(v.superview,@"RCTScrollContentView")) Apply(v,1,Find(v,groups[1],4));
+        }
+        return;
+    }
+    // The profile carousel is a horizontal React Native scroll content view.
+    if (active[2] && rn && In(h,98,118) && In(w,68,104) && Is(v.superview,@"RCTScrollContentView") &&
+        In(v.superview.bounds.size.height,98,118) && v.superview.bounds.size.width>W &&
+        Ancestor(v,@"RCTCustomScrollView")) {
+        NSArray *cards=v.superview.subviews;
+        if (cards.count!=6 || !Find(cards.firstObject,@[@"听歌排行"],3)) return;
+        NSUInteger i=[cards indexOfObjectIdenticalTo:v];
+        if (i<6) Apply(v,2,groups[2][i]);
+        return;
+    }
+    if (active[2] && rn && In(w,45,105) && In(h,14,24) && Ancestor(v,@"BVLinearGradient")) {
+        if (Find(v,@[@"4元开通VIP",@"开通VIP"],4)) Apply(v,2,@"头像旁会员入口");
+    }
+    if (active[2] && rn && In(w,W-8,W+8) && In(h,30,40) && In(v.superview.bounds.size.height,140,160) &&
+        Find(v,@[@"AI小助理"],4)) Apply(v,2,@"AI小助理");
+    if (active[2] && rn && In(w,100,240) && In(h,14,28) && In(v.superview.bounds.size.height,40,48) &&
+        Find(v,@[@"别错过属于你的年度报告"],2)) Apply(v,2,@"创作者中心年度报告");
+    if (!active[0] || w>120 || h>55 || (![v isKindOfClass:UILabel.class] && ![v isKindOfClass:UIButton.class] && !Is(v,@"RCTTextView"))) return;
+    NSString *label=Label(v);
+    if (!label || ![groups[0] containsObject:label]) return;
+    CGRect r=[v convertRect:v.bounds toView:window];
+    if (!In(CGRectGetMidY(r),window.safeAreaInsets.top,window.safeAreaInsets.top+66)) return;
+    UIView *target=v;
+    for (UIView *p=v.superview;p;p=p.superview) {
+        if (p.bounds.size.height>76) break;
+        if (p.bounds.size.width>=W*0.55) {
+            if (Find(p,@[@"推荐",@"心动",@"播客"],4)) Apply(target,0,label);
+            break;
+        }
+        if (p.bounds.size.width<=110 && [p isKindOfClass:UIControl.class]) target=p;
+    }
+}
+
+static void ReleaseView(UIView *v) {
+    if ([owned objectForKey:v]) {
+        [owned removeObjectForKey:v];
+        v.hidden=NO;
+    }
+}
+
+static void Drain(void) {
+    queued=NO;
+    NSArray *batch=pending.allObjects;
+    [pending removeAllObjects];
+    if (!enabled.count) return;
+    for (UIView *v in batch) {
+        if ([owned objectForKey:v]) {
+            if (!v.window) { ReleaseView(v); continue; }
+            [owned removeObjectForKey:v];
+            checking=v;
+        }
+        Inspect(v);
+        if (checking==v && ![owned objectForKey:v]) v.hidden=NO;
+        checking=nil;
+    }
+}
+
+void NMSlimAttached(UIView *v) {
+    if (!enabled.count) return;
+    if (!v.window) { ReleaseView(v); return; }
+    if (!(active[0] && ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UIButton.class])) &&
+        !Is(v,@"RCTView") && !Is(v,@"RCTTextView")) return;
+    [pending addObject:v];
+    if (Is(v,@"RCTTextView")) {
+        UIView *ancestor=v.superview;
+        for (int i=0; ancestor && i<4; i++,ancestor=ancestor.superview)
+            if (Is(ancestor,@"RCTView")) [pending addObject:ancestor];
+    }
+    if (!queued) {
+        queued=YES;
+        dispatch_async(dispatch_get_main_queue(), ^{ Drain(); });
+    }
+}
+
+static void Snapshot(UIView *v) {
+    if (!v || (v.hidden && ![owned objectForKey:v])) return;
+    NMSlimAttached(v);
+    for (UIView *child in v.subviews) Snapshot(child);
+}
+
+void NMSlimAppeared(void) {
+    if (!enabled.count || refreshing) return;
+    if (initialScan) return;
+    initialScan=YES;
+    refreshing=YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        refreshing=NO;
+        if (!enabled.count) return;
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows)
+                if (window.windowLevel==UIWindowLevelNormal && !window.hidden) Snapshot(window);
+        }
+    });
+}
+
+void NMSlimStart(void) {
+    groups=@[
+        @[@"年报",@"听书",@"免费听",@"AI写歌"],
+        @[@"会员推广卡片",@"免费听VIP歌曲",@"我的消息",@"我的会员",@"装扮中心",@"创作者中心",@"AI写歌",@"最近播放",@"定时关闭",@"商城",@"云村有票",@"云推歌",@"我的客服",@"更多"],
+        @[@"听歌排行",@"第 2 张卡片",@"第 3 张卡片",@"第 4 张卡片",@"第 5 张卡片",@"上架卡片",@"头像旁会员入口",@"AI小助理",@"创作者中心年度报告"]
+    ];
+    owned=[NSMapTable weakToStrongObjectsMapTable];
+    pending=[NSHashTable weakObjectsHashTable];
+    enabled=[NSMutableSet set];
+    [groups enumerateObjectsUsingBlock:^(NSArray<NSString *> *titles,NSUInteger section,BOOL *stop){
+        for (NSString *title in titles) {
+            NSString *key=Key(section,title);
+            if ([NSUserDefaults.standardUserDefaults boolForKey:key]) [enabled addObject:key];
+        }
+    }];
+    UpdateGroups();
+}
+
+@implementation NMSlimController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"界面精简";
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return groups.count; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return groups[section].count; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return @[@"首页顶部频道",@"侧栏",@"我的"][section];
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return section==2 ? @"第 2 至第 5 张按六张卡片中的位置隐藏，内容会随推荐变化。" : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    NSString *title=groups[path.section][path.row];
+    cell.textLabel.text=[@"隐藏" stringByAppendingString:title];
+    cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    UISwitch *toggle=[UISwitch new];
+    toggle.accessibilityLabel=cell.textLabel.text;
+    toggle.accessibilityIdentifier=Key(path.section,title);
+    toggle.on=[enabled containsObject:toggle.accessibilityIdentifier];
+    [toggle addTarget:self action:@selector(change:) forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView=toggle;
+    return cell;
+}
+- (void)change:(UISwitch *)sender {
+    NSString *key=sender.accessibilityIdentifier;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:key];
+    if (sender.on) [enabled addObject:key];
+    else {
+        [enabled removeObject:key];
+        for (UIView *v in owned.keyEnumerator.allObjects)
+            if ([[owned objectForKey:v] isEqualToString:key]) ReleaseView(v);
+    }
+    UpdateGroups();
+    initialScan=NO;
+    NMSlimAppeared();
+}
+@end

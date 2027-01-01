@@ -7,6 +7,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = NeteaseCloudMusicTweak
 NeteaseCloudMusicTweak_FILES = \
     Sources/Core/NMSystemDock.swift \
+    Sources/Settings/NMSlimController.m \
     Tweak.xm \
     Sources/Core/NMDiagnostics.m \
     Sources/Core/NMDiagnosticSnapshot.m \

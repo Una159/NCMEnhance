@@ -1,3 +1,4 @@
+#import "NMSlimController.h"
 #import "../Core/NMNativeDock.h"
 #import "../Core/NMOptionalUpdate.h"
 #import "../Core/NMExperienceSuppressionStats.h"
@@ -271,12 +272,12 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
     [self.tableView reloadData];
     NMAdPanelMeasure(@"设置刷新",start);
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return section>=2 ? 1 : self.adGroups[section].count + (section==1 ? 1 : 0);
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return @[@"去广告",@"分场景清理",@"首页",@"调试"][section];
+    return @[@"去广告",@"分场景清理",@"首页",@"界面精简",@"调试"][section];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section==1 && (NSUInteger)path.row==self.adGroups[1].count) {
@@ -305,7 +306,13 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
         row.accessoryView=toggle;
         return row;
     }
-    BOOL debug=path.section==3;
+    if (path.section==3) {
+        UITableViewCell *row=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        row.textLabel.text=@"隐藏功能键";
+        row.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        return row;
+    }
+    BOOL debug=path.section==4;
     NSString *reuse=debug ? @"debug" : @"ad";
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:reuse];
     if (!cell) {
@@ -359,7 +366,13 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES];
-    if (path.section!=3 || self.navigationController.topViewController!=self) return;
+    if (self.navigationController.topViewController!=self) return;
+    if (path.section==3) {
+        NMSlimController *page=[[NMSlimController alloc] initWithStyle:UITableViewStyleGrouped];
+        [self.navigationController pushViewController:page animated:YES];
+        return;
+    }
+    if (path.section!=4) return;
     NMPluginSessionController *page=[[NMPluginSessionController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     [self.navigationController pushViewController:page animated:YES];
 }

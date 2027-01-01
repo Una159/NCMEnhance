@@ -1,3 +1,4 @@
+#import "Sources/Settings/NMSlimController.h"
 #import "Sources/Core/NMNativeDock.h"
 #import "Sources/Core/NMOptionalUpdate.h"
 #import <UIKit/UIKit.h>
@@ -23,6 +24,7 @@
 - (void)didMoveToWindow {
     %orig;
     NMExperienceFastHandleView(self);
+    NMSlimAttached(self);
 }
 - (void)layoutSubviews {
     %orig;
@@ -122,6 +124,7 @@ static BOOL NMIsOptionalHomeUpdate(UIAlertController *alert) {
             return;
         }
     }
+    NMSlimAppeared();
     if (NMNativeDockEnabled()) NMRefreshNativeDock();
     if(NMSettingsIsTabHost(host) || NMSettingsHostLooksLikeSettings(host)) {
         NMSettingsEntryAttach(host);
@@ -149,6 +152,7 @@ static BOOL NMIsOptionalHomeUpdate(UIAlertController *alert) {
         NMDiagnosticLog(@"diagnostic log=%@", [NSTemporaryDirectory() stringByAppendingPathComponent:@"NCMEnhance-diagnostic.log"]);
         NMLogHostEnvironment();
         NMCompatibilityLogSnapshot();
+        NMSlimStart();
         %init(NMInternalAdFilter);
         %init(NMSettingsDiscovery);
         NMDiagnosticLog(@"settings discovery hook installed");
