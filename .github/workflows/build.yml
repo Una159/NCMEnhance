@@ -17,7 +17,7 @@ jobs:
   package:
     name: Package (arm64 / arm64e)
     runs-on: ${{ inputs.intel_package && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Validate project metadata
@@ -98,9 +98,9 @@ jobs:
           xcrun clang -fobjc-arc -framework Foundation Sources/Core/NMConfigurationPlan.m \
             Tests/NMConfigurationPlanTests.m -o "$RUNNER_TEMP/configuration-plan-tests"
           "$RUNNER_TEMP/configuration-plan-tests"
-      - name: Select weekly Homebrew cache
+      - name: Select Homebrew cache
         id: bottles
-        run: echo "key=brew-macos26-${{ runner.arch }}-$(date -u +%G-%V)-${{ hashFiles('Scripts/install-package-tools.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=brew-v2-macos26-${{ runner.arch }}-${{ hashFiles('Scripts/install-package-tools.sh') }}-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - name: Restore Homebrew downloads
         id: restore_brew
         uses: actions/cache/restore@v4
@@ -109,11 +109,13 @@ jobs:
         with:
           path: ~/Library/Caches/Homebrew/downloads
           key: ${{ steps.bottles.outputs.key }}
+          restore-keys: |
+            brew-v2-macos26-${{ runner.arch }}-${{ hashFiles('Scripts/install-package-tools.sh') }}-
       - name: Install build dependencies
-        timeout-minutes: 24
+        timeout-minutes: 30
         run: bash Scripts/install-package-tools.sh
       - name: Cache verified Homebrew downloads
-        if: steps.restore_brew.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.restore_brew.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         timeout-minutes: 2
