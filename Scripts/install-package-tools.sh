@@ -2,6 +2,8 @@
 set -euo pipefail
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1
 export HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1
+# Avoid replacing working preinstalled dependency kegs merely because formula metadata differs.
+export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
 echo "Runner: $RUNNER_ARCH"
 brew --version
 # Intel image can have OpenSSL 1.1 linked in /usr/local/bin.
@@ -25,10 +27,23 @@ for formula in xz make ldid; do
   if brew list --versions "$formula"; then
     continue
   fi
-  limit=120
-  if [ "$formula" = ldid ]; then limit=360; fi
-  echo "Installing $formula (up to 2 attempts, ${limit}s each)"
-  python3 Scripts/retry-command.py "$limit" 2 brew install --verbose "$formula"
+  limit=180
+  if [ "$formula" = ldid ]; then
+    # Install missing direct dependencies separately; reuse existing OpenSSL 3.
+    for dep in openssl@3 libplist; do
+      if ! brew list --versions "$dep"; then
+        python3 Scripts/retry-command.py 240 2 brew install --force-bottle "$dep"
+      fi
+    done
+    if [ "$RUNNER_ARCH" = "X64" ]; then
+      # No Intel bottle in current formula. Build only ldid against existing kegs.
+      python3 Scripts/retry-command.py 480 1 brew install --ignore-dependencies --build-from-source ldid
+    else
+      python3 Scripts/retry-command.py 240 2 brew install --ignore-dependencies --force-bottle ldid
+    fi
+  else
+    python3 Scripts/retry-command.py "$limit" 2 brew install --force-bottle "$formula"
+  fi
 done
 GNU_MAKE="$(brew --prefix make)/libexec/gnubin"
 LDID_BIN="$(brew --prefix ldid)/bin"
