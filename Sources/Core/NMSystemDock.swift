@@ -258,8 +258,8 @@ private struct NMHomeRoot: View {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         restoreBackdrop()
-        guard (measured || materialItems.map({ title($0) ?? "" }) == labels), effect === material, effect.superview === container,
-              let window = container.window, materialItems.count == 3,
+        guard (sharedRow || measured || materialItems.map({ title($0) ?? "" }) == labels), effect === material, effect.superview === container,
+              let window = container.window, materialItems.count == (sharedRow ? 4 : 3),
               materialItems.allSatisfy({ $0.window === window && $0.isDescendant(of: container) && !$0.isHidden })
               else { return }
         let boxes = materialItems.map { $0.convert($0.bounds, to: window) }
@@ -275,7 +275,7 @@ private struct NMHomeRoot: View {
         }
         let count = clearVerifiedBand(in: container, overlay: effect, window: window,
                                       controlsRow: controlsRow, visible: visible)
-        let slots = cloudButton == nil ? "三项" : "四项"
+        let slots = sharedRow ? "四项共存 · 保留外部入口" : (cloudButton == nil ? "三项" : "四项")
         note = "原生底栏 · " + slots + " · 背景 " + String(count) + " 层 · " + backdropDetail
     }
 
@@ -386,6 +386,9 @@ private struct NMHomeRoot: View {
 
     private func detach() {
         restoreBackdrop()
+        rowWatch?.invalidate()
+        rowWatch = nil
+        sharedRow = false
         if enabled && (ready || material != nil) { previous = note }
         if let slide { slide.view?.removeGestureRecognizer(slide) }
         slide = nil
@@ -646,6 +649,10 @@ private struct NMHomeRoot: View {
         while let a = ancestor, !sorted.allSatisfy({ $0.isDescendant(of: a) }) { ancestor = a.superview }
         guard let container = ancestor, container.bounds.height <= 180,
               container.bounds.width > window.bounds.width * 0.7 else { return false }
+        if hasExtraAction(in: container, base: sorted) {
+            note = "发现其他底栏入口 · 保留原布局"
+            return true
+        }
         let row = sorted.map { $0.convert($0.bounds, to: container) }.reduce(CGRect.null) { $0.union($1) }
         let height = min(62, max(46, row.height), container.bounds.height)
         let frame = CGRect(x: 12, y: max(0, min(row.midY - height / 2, container.bounds.height - height)),
@@ -717,6 +724,7 @@ private struct NMHomeRoot: View {
         materialItems = sorted
         material = effect
         bar = container
+        watchRow()
         let hasCloud = canSplit && installCloudButton(in: container, frame: frame, items: sorted, foreground: foreground)
         let cloudState = hasCloud ? " · 简易云已添加" : " · 简易云布局不兼容"
         if preserve {
@@ -726,6 +734,10 @@ private struct NMHomeRoot: View {
             for delay in [100, 450, 1200] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self, weak effect, weak container] in
                     guard let self, let effect, let container, self.material === effect else { return }
+                    if self.hasExtraAction(in: container, base: self.materialItems) {
+                        self.schedule()
+                        return
+                    }
                     self.refreshNativeBand(container, effect)
                 }
             }
@@ -736,7 +748,7 @@ private struct NMHomeRoot: View {
             }
             #if compiler(>=6.2)
             let glass = UIGlassEffect(style: .regular)
-            glass.isInteractive = true
+            glass.isInteractive = false
             let indicator = UIVisualEffectView(effect: glass)
             #else
             let indicator = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
@@ -764,10 +776,112 @@ private struct NMHomeRoot: View {
         return true
     }
 
+    // The fourth action may be supplied by another extension. Do not bind it
+    // to our settings, synthesize taps, or replace its selection semantics.
+    private var sharedRow = false
+    private var rowWatch: Timer?
+
+    private func watchRow() {
+        rowWatch?.invalidate()
+        let timer = Timer(timeInterval: 1.25, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.enabled, let bar = self.bar, let window = bar.window,
+                      window.windowScene?.activationState == .foregroundActive else { return }
+                let base = self.materialItems.isEmpty ? self.originals.prefix(3).map { $0.0 } : self.materialItems
+                guard base.count >= 3 else { return }
+                if self.sharedRow {
+                    if base.contains(where: { $0.window !== window || $0.isHidden || $0.alpha < 0.01 }) {
+                        self.schedule()
+                    }
+                } else if self.hasExtraAction(in: bar, base: base) {
+                    self.schedule()
+                }
+            }
+        }
+        timer.tolerance = 0.25
+        rowWatch = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func hasExtraAction(in container: UIView, base: [UIView]) -> Bool {
+        guard base.count == 3, let window = container.window else { return false }
+        if let tab = container as? UITabBar, (tab.items?.count ?? 0) > 3 { return true }
+        let row = base.map { $0.convert($0.bounds, to: window) }.reduce(CGRect.null) { $0.union($1) }
+        var root = container
+        for _ in 0..<3 {
+            guard let parent = root.superview, parent.bounds.height <= 185,
+                  !(parent is UIScrollView), !(parent is UIWindow) else { break }
+            root = parent
+        }
+        var queue = [root]
+        for index in 0..<180 {
+            guard index < queue.count else { break }
+            let node = queue[index]
+            guard !node.isHidden, node.alpha > 0.01, node !== cloudButton, node !== material,
+                  node !== host?.viewIfLoaded, node !== miniPlayer, !(node is UIScrollView),
+                  !base.contains(where: { node === $0 || node.isDescendant(of: $0) }) else { continue }
+            let box = node.convert(node.bounds, to: window)
+            if node !== root, node.isUserInteractionEnabled,
+               (24...86).contains(box.height), box.width >= 24, box.width <= window.bounds.width * 0.4,
+               abs(box.midY - row.midY) <= 16, box.intersects(window.bounds),
+               !base.contains(where: { $0.isDescendant(of: node) }),
+               node is UIControl || String(describing: type(of: node)) == "NETabbarItemView" ||
+               node.gestureRecognizers?.contains(where: { $0 is UITapGestureRecognizer && $0.isEnabled }) == true {
+                return true
+            }
+            queue += node.subviews.prefix(180 - queue.count)
+        }
+        return false
+    }
+
+    private func installSharedRow(_ items: [UIView], window: UIWindow) -> Bool {
+        guard items.count == 4 else { return false }
+        let sorted = items.sorted { $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX }
+        let boxes = sorted.map { $0.convert($0.bounds, to: window) }
+        let width = window.bounds.width
+        guard boxes.allSatisfy({ abs($0.midY - boxes[0].midY) <= 10 && (32...80).contains($0.height) }),
+              (10...100).contains(window.bounds.maxY - boxes[0].midY),
+              (1..<4).allSatisfy({ (0.15...0.34).contains((boxes[$0].midX - boxes[$0-1].midX) / width) }),
+              boxes[3].midX - boxes[0].midX > width * 0.59 else { return false }
+        var ancestor = sorted[0].superview
+        while let parent = ancestor, !sorted.allSatisfy({ $0.isDescendant(of: parent) }) { ancestor = parent.superview }
+        guard let container = ancestor, container.bounds.height <= 180,
+              container.bounds.width >= width * 0.75, !(container is UIScrollView) else { return false }
+        let name = String(describing: type(of: container))
+        let known = sorted.compactMap { title($0) }
+        guard name == "NMHomeTabbarView" || name == "NMTabBar" || container is UITabBar ||
+              sorted.allSatisfy({ String(describing: type(of: $0)) == "NETabbarItemView" }) ||
+              (known.contains("首页") && known.contains("关注")) else { return false }
+        let local = sorted.map { $0.convert($0.bounds, to: container) }.reduce(CGRect.null) { $0.union($1) }
+        let height = min(container.bounds.height, min(62, max(46, local.height)))
+        let y = max(container.bounds.minY, min(local.midY - height / 2, container.bounds.maxY - height))
+        let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+        effect.frame = CGRect(x: container.bounds.minX + 10, y: y, width: container.bounds.width - 20, height: height)
+        effect.layer.cornerRadius = height / 2
+        effect.clipsToBounds = true
+        effect.isUserInteractionEnabled = false
+        effect.accessibilityElementsHidden = true
+        effect.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
+        container.insertSubview(effect, at: 0)
+        sharedRow = true
+        materialItems = sorted
+        material = effect
+        bar = container
+        rowWidth = container.bounds.width
+        refreshNativeBand(container, effect)
+        watchRow()
+        return true
+    }
+
     private func reconcile() {
+        if !sharedRow, let bar {
+            let base = materialItems.isEmpty ? originals.prefix(3).map { $0.0 } : materialItems
+            if hasExtraAction(in: bar, base: base) { detach() }
+        }
         if let material, let bar, material.superview === bar, bar.window != nil,
+           (!sharedRow || (rowWidth == bar.bounds.width && materialItems.allSatisfy({ $0.alpha > 0.01 }))),
            (cloudButton == nil || (cloudButton?.superview === bar && rowWidth == bar.bounds.width && rowTransforms.allSatisfy({ $0.0.transform == $0.2 }))),
-           materialItems.count == 3, materialItems.allSatisfy({ $0.isDescendant(of: bar) && !$0.isHidden }) {
+           materialItems.count == (sharedRow ? 4 : 3), materialItems.allSatisfy({ $0.isDescendant(of: bar) && !$0.isHidden }) {
             if measured { updateLens() }
             refreshNativeBand(bar, material)
             return
@@ -802,6 +916,7 @@ private struct NMHomeRoot: View {
         // Include siblings of the root controller and inspect bottom branches first.
         miniPlayer = nil
         var queue: [UIView] = [window]
+        var rowActions = [UIView]()
         var buttons = [UIButton]()
         var captions = [UILabel]()
         var candidates = [UIView]()
@@ -818,6 +933,9 @@ private struct NMHomeRoot: View {
                 miniPlayer = v
             }
             if (12...94).contains(bottom), rect.intersects(window.bounds) {
+                if (v is UIControl || v.gestureRecognizers?.contains(where: { $0 is UITapGestureRecognizer }) == true),
+                   (32...80).contains(rect.height), (0.08...0.36).contains(rect.width / window.bounds.width),
+                   !rowActions.contains(where: { v.isDescendant(of: $0) }) { rowActions.append(v) }
                 if let b = v as? UIButton, (39...61).contains(rect.height),
                    (0.22...0.36).contains(rect.width / window.bounds.width) { buttons.append(b) }
                 if let label = v as? UILabel, labels.contains(label.text ?? "") { captions.append(label) }
@@ -852,6 +970,17 @@ private struct NMHomeRoot: View {
                 }
             }
         }
+        if installSharedRow(items, window: window) { return }
+        // Group by vertical position so player controls cannot inflate the count.
+        for anchor in rowActions.prefix(24) {
+            let y = anchor.convert(anchor.bounds, to: window).midY
+            let peers = rowActions.filter { abs($0.convert($0.bounds, to: window).midY - y) <= 10 }
+            if installSharedRow(peers, window: window) { return }
+        }
+        if items.count >= 4 || candidates.contains(where: { (($0 as? UITabBar)?.items?.count ?? 0) >= 4 }) {
+            note = "保留已有多项底栏 · 未覆盖"
+            return
+        }
         if let row = measuredRow(buttons, captions, window),
            installItems(row, in: window, preserve: true, captions: captions) { return }
         if installItems(items, in: window) { return }
@@ -883,6 +1012,7 @@ private struct NMHomeRoot: View {
         let row = targets.map { $0.convert($0.bounds, to: v) }.reduce(CGRect.null) { $0.union($1) }
         let initial = region ?? dockRegion(in: v, row: row)
         guard initial.height >= 62 else { detach(); return false }
+        if hasExtraAction(in: v, base: targets) { detach(); note = "保留其他底栏入口"; return true }
         state.index = index
         let child = UIHostingController(rootView: NMHomeRoot(state: state, select: { [weak self] in self?.select($0) }))
         bar = v
@@ -919,6 +1049,12 @@ private struct NMHomeRoot: View {
                     self.schedule()
                     return
                 }
+                if self.hasExtraAction(in: v, base: targets) {
+                    self.detach()
+                    self.schedule()
+                    return
+                }
+                self.watchRow()
                 let hidden = targets + captions.filter { $0.isDescendant(of: v) }
                 self.originals = hidden.map { ($0, $0.alpha, $0.accessibilityElementsHidden) }
                 for item in hidden { item.alpha = 0; item.accessibilityElementsHidden = true }
