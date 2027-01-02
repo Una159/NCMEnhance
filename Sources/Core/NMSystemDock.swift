@@ -199,7 +199,11 @@ private struct NMHomeRoot: View {
     private var clearedColors = [(UIView, UIColor, Bool)]()
     private var clippedBackdrops = [(UIView, CALayer)]()
 
+    private var retainedFills = [UIView]()
+
     private func restoreBackdrop() {
+        for fill in retainedFills { fill.removeFromSuperview() }
+        retainedFills.removeAll()
         for (view, mask) in clippedBackdrops where view.layer.mask === mask {
             view.layer.mask = nil
         }
@@ -245,14 +249,49 @@ private struct NMHomeRoot: View {
             backdropDetail = "系统栏与容器范围不符"
             return 0
         }
-        var cut = max(row.minY, controlsRow.minY)
+        return clearVerifiedBand(in: container, overlay: overlay, window: window,
+                                 controlsRow: controlsRow, visible: row)
+    }
+
+    private func refreshNativeBand(_ container: UIView, _ effect: UIVisualEffectView) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        restoreBackdrop()
+        guard (measured || materialItems.map({ title($0) ?? "" }) == labels), effect === material, effect.superview === container,
+              let window = container.window, materialItems.count == 3,
+              materialItems.allSatisfy({ $0.window === window && $0.isDescendant(of: container) && !$0.isHidden })
+              else { return }
+        let boxes = materialItems.map { $0.convert($0.bounds, to: window) }
+        let controlsRow = boxes.reduce(CGRect.null) { $0.union($1) }
+        let visible = effect.convert(effect.bounds, to: window).intersection(window.bounds)
+        guard visible.width >= window.bounds.width * 0.65, (40...72).contains(visible.height),
+              (0...105).contains(window.bounds.maxY - visible.midY),
+              boxes[0].midX < boxes[1].midX, boxes[1].midX < boxes[2].midX,
+              boxes.allSatisfy({ visible.contains(CGPoint(x: $0.midX, y: $0.midY)) &&
+                  abs($0.midY - visible.midY) <= 12 }) else {
+            note = "原生底栏 · 布局变化，已还原背景"
+            return
+        }
+        let count = clearVerifiedBand(in: container, overlay: effect, window: window,
+                                      controlsRow: controlsRow, visible: visible)
+        let slots = cloudButton == nil ? "三项" : "四项"
+        note = "原生底栏 · " + slots + " · 背景 " + String(count) + " 层 · " + backdropDetail
+    }
+
+    private func clearVerifiedBand(in container: UIView, overlay: UIView, window: UIWindow,
+                                   controlsRow: CGRect, visible: CGRect) -> Int {
+        let screen = window.bounds
+        let top = max(screen.maxY - 132, min(visible.minY, controlsRow.minY) - 4)
+        let row = CGRect(x: visible.minX, y: top, width: visible.width, height: screen.maxY - top)
+        var cut = row.minY
         if let player = miniPlayer, player.window === window, !player.isHidden, player.alpha > 0.01 {
             let media = player.convert(player.bounds, to: window)
-            if media.intersects(row) && media.minY < controlsRow.midY {
+            if media.intersects(row) {
                 cut = max(cut, media.maxY)
             }
         }
-        guard cut < row.maxY - 20 else {
+        guard cut < visible.maxY - 20 else {
             backdropDetail = "播放器与底栏重叠，保留原背景"
             return 0
         }
@@ -267,8 +306,23 @@ private struct NMHomeRoot: View {
             let name = String(describing: type(of: root))
             let compact = box.height <= 180
             if compact, (root === container || name == "NMHomeTabbarView" || name == "NMTabBar"),
-               box.minY >= cut, box.maxY >= controlsRow.maxY - 1,
-               !(root is UITabBar), let color = root.backgroundColor, color.cgColor.alpha > 0 {
+               box.intersects(visible), box.maxY >= controlsRow.maxY - 1,
+               box.maxY > cut,
+               !(root is UITabBar), !(root is UIVisualEffectView), !(root is UIStackView), let color = root.backgroundColor, color.cgColor.alpha > 0 {
+                // Keep the original dynamic fill above the cut, including the player.
+                // Never mask the common parent: it also owns the interactive row.
+                let edge = root.convert(CGPoint(x: box.midX, y: cut), from: window).y
+                let keep = min(root.bounds.height, max(0, edge - root.bounds.minY))
+                if keep > 0 {
+                    let fill = UIView(frame: CGRect(x: root.bounds.minX, y: root.bounds.minY,
+                                                   width: root.bounds.width, height: keep))
+                    fill.backgroundColor = color
+                    fill.isUserInteractionEnabled = false
+                    fill.accessibilityElementsHidden = true
+                    fill.autoresizingMask = [.flexibleWidth]
+                    root.insertSubview(fill, at: 0)
+                    retainedFills.append(fill)
+                }
                 clearedColors.append((root, color, root.isOpaque))
                 root.isOpaque = false
                 root.backgroundColor = .clear
@@ -279,7 +333,7 @@ private struct NMHomeRoot: View {
             for i in 0..<96 {
                 guard i < queue.count else { break }
                 let (view, depth) = queue[i]
-                guard view !== overlay, view !== container, !overlay.isDescendant(of: view),
+                guard view !== overlay, view !== container, !retainedFills.contains(view), !overlay.isDescendant(of: view),
                       !view.isHidden, view.alpha > 0, !(view is UIControl), !(view is UIScrollView),
                       !(view is UITabBar), inspected.insert(ObjectIdentifier(view)).inserted else { continue }
                 let kind = String(describing: type(of: view))
@@ -287,8 +341,12 @@ private struct NMHomeRoot: View {
                 if let player = miniPlayer, player === view || view.isDescendant(of: player) { continue }
                 let rect = view.convert(view.bounds, to: window)
                 guard rect.width >= row.width * 0.95, rect.height <= 180,
-                      rect.intersection(row).height >= min(row.height * 0.7, controlsRow.height * 0.7) else { continue }
+                      rect.intersection(row).width >= row.width * 0.9,
+                      rect.intersection(row).height >= 1 else { continue }
                 let themed = kind == "NMClipThemeBackgroundView"
+                let safeAreaStrip = rect.minY >= controlsRow.maxY - 5 &&
+                    abs(rect.maxY - screen.maxY) <= 2 && rect.height <= window.safeAreaInsets.bottom + 12
+                guard themed || safeAreaStrip || rect.intersects(visible) else { continue }
                 if evidence.count < 6 {
                     evidence.append("\(kind)[\(Int(rect.height))pt\(view.layer.mask == nil ? "" : "/已有遮罩")]")
                 }
@@ -297,14 +355,15 @@ private struct NMHomeRoot: View {
                     queue.append(contentsOf: children)
                 }
                 guard view.layer.mask == nil,
+                      !materialItems.contains(where: { $0 === view || $0.isDescendant(of: view) || view.isDescendant(of: $0) }),
                       !originals.contains(where: { $0.0.isDescendant(of: view) }) else { continue }
                 if let player = miniPlayer, player.isDescendant(of: view) { continue }
                 let plain = type(of: view) == UIView.self && view.subviews.isEmpty &&
                     !view.isUserInteractionEnabled && (view.backgroundColor?.cgColor.alpha ?? 0) > 0
                 let blur = view as? UIVisualEffectView
                 let emptyBlur = blur?.contentView.subviews.isEmpty == true && !view.isUserInteractionEnabled
-                guard themed || (root === container && depth == 0 && (plain || emptyBlur)) else { continue }
-                if rect.minY < cut - 8 && !themed { continue }
+                let dockParent = root === container || name == "NMHomeTabbarView" || name == "NMTabBar"
+                guard themed || (dockParent && depth == 0 && (plain || emptyBlur)) else { continue }
                 if view.isAccessibilityElement || view.gestureRecognizers?.isEmpty == false { continue }
                 // Shared theme backgrounds can extend behind the mini-player.
                 // Keep all pixels above the row and never replace an existing mask.
@@ -600,36 +659,8 @@ private struct NMHomeRoot: View {
                 }
             }
         }
-        // The measured row has already passed the title/geometry checks.
-        // Reserve only space below its top edge, never the mini-player above.
-        var fallback = "原生布局不可用"
-        if preserve, container !== rejected, buttons.count == 3, let parent = owner(container),
-           buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) {
-            controls = buttons
-            // A small visible decoration near Follow may be the native unread badge.
-            var nodes = container.subviews
-            var badge = false
-            let follow = buttons[1].convert(buttons[1].bounds, to: container)
-            for i in 0..<160 {
-                guard i < nodes.count else { break }
-                let node = nodes[i]
-                if node.isHidden || node.alpha < 0.01 { continue }
-                let r = node.convert(node.bounds, to: container)
-                if (3...16).contains(r.width), (3...16).contains(r.height),
-                   follow.contains(CGPoint(x: r.midX, y: r.midY)), r.midX > follow.midX {
-                    badge = true
-                    break
-                }
-                nodes += node.subviews.prefix(max(0, 160 - nodes.count))
-            }
-            if badge { fallback = "保留关注角标" }
-            if !badge, slot.height >= 62, selected() != nil,
-               mount(container, parent, nested: buttons, region: slot, captions: Array(foreground.dropFirst(3))) {
-                note = "正在检查系统 TabView"
-                return true
-            }
-            controls.removeAll()
-        }
+        // A measured row already has verified native titles and tap targets.
+        // Keep these controls in the responder chain instead of covering them.
         for item in foreground {
             var branch = item
             while let p = branch.superview, p !== container { branch = p }
@@ -656,6 +687,13 @@ private struct NMHomeRoot: View {
         if preserve {
             measured = true
             controls = buttons
+            refreshNativeBand(container, effect)
+            for delay in [100, 450, 1200] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self, weak effect, weak container] in
+                    guard let self, let effect, let container, self.material === effect else { return }
+                    self.refreshNativeBand(container, effect)
+                }
+            }
             note = "UIButton × 3 · 同行文字 \(foreground.count - sorted.count) · " + String(describing: type(of: container)) + cloudState
             guard selected() != nil, buttons.allSatisfy({ $0.isEnabled && $0.allControlEvents.contains(.touchUpInside) }) else {
                 note += " · 仅背景（选中状态或点击事件未确认）"
@@ -680,12 +718,13 @@ private struct NMHomeRoot: View {
             slide = pan
             observations = buttons.map { button in
                 button.observe(\.isSelected, options: [.new]) { [weak self] _, _ in
-                    DispatchQueue.main.async { self?.updateLens() }
+                    DispatchQueue.main.async { self?.schedule() }
                 }
             }
-            note += " · 连续跟手回退 · " + fallback
+            note += " · 原生控件跟手"
             return true
         }
+        refreshNativeBand(container, effect)
         note = "NETabbarItemView × 3 · 原按钮保留 · 背景已插入 · " + String(describing: type(of: container)) + cloudState
         return true
     }
@@ -695,6 +734,7 @@ private struct NMHomeRoot: View {
            (cloudButton == nil || (cloudButton?.superview === bar && rowWidth == bar.bounds.width && rowTransforms.allSatisfy({ $0.0.transform == $0.2 }))),
            materialItems.count == 3, materialItems.allSatisfy({ $0.isDescendant(of: bar) && !$0.isHidden }) {
             if measured { updateLens() }
+            refreshNativeBand(bar, material)
             return
         }
         if let bar, let host, bar.window != nil, host.view.superview === bar,
