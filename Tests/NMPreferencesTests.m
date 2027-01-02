@@ -145,6 +145,7 @@ int main(void) {
             [defaults setObject:@2 forKey:key];
             Check(!NMPreferenceBool(key,YES),@"malformed strong scope remains off");
             NMSetPreferenceBool(key,YES);
+            Check(NMPreferenceSavedBool(key,NO),@"strong scope stored intent round trips");
             Check(NMPreferenceBool(key,NO)==([entry[0] isEqual:@"strategy"] || [entry[0] isEqual:@"player"]),@"only focused visual scopes accept explicit opt-in");
             if (old) [defaults setObject:old forKey:key]; else [defaults removeObjectForKey:key];
         }
@@ -207,8 +208,11 @@ int main(void) {
                 [defaults setObject:@{@"unexpected":@YES} forKey:key];
                 Check(!NMPreferenceBool(key,YES),@"malformed saved feature stays disabled");
                 NMSetPreferenceBool(key,YES);
+                Check(NMPreferenceSavedBool(key,NO),@"stored intent round trips even when runtime is paused");
+                Check(NMPreferenceIsPaused(key)==[paused containsObject:key],@"focused policy classification");
                 Check(NMPreferenceBool(key,NO)==![paused containsObject:key],@"focused opt-in preserved; paused feature stays off");
                 NMSetPreferenceBool(key,NO);
+                Check(!NMPreferenceSavedBool(key,YES),@"explicit stored opt-out round trips");
                 Check(!NMPreferenceBool(key,YES),@"explicit disabled feature preserved");
             } @finally {
                 if (saved) [defaults setObject:saved forKey:key];

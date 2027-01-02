@@ -15,6 +15,9 @@ FOUNDATION_EXPORT NSString * const NMPreferenceInterfaceFloatingShadow;
 FOUNDATION_EXPORT NSString * const NMPreferenceInterfacePlayerSoftening;
 FOUNDATION_EXPORT NSString * const NMPreferenceHostNavigationDiagnostics;
 FOUNDATION_EXPORT NSString * const NMPreferencePlaybackSurfaceDiagnostics;
+// Saved intent and effective runtime state are independent for paused features.
+BOOL NMPreferenceSavedBool(NSString *key, BOOL defaultValue);
+BOOL NMPreferenceIsPaused(NSString *key);
 BOOL NMPreferenceBool(NSString *key, BOOL defaultValue);
 void NMSetPreferenceBool(NSString *key, BOOL value);
 

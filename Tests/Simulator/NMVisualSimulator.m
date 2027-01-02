@@ -50,7 +50,10 @@ static void Set(NSString *identifier, BOOL enabled) {
     NMFeatureDescriptor *feature=NMFeatureWithIdentifier(identifier);
     Check(feature!=nil,[NSString stringWithFormat:@"Unregistered feature %@",identifier]);
     NMSetFeatureEnabled(feature,enabled);
-    Check(NMFeatureIsEnabled(feature)==enabled,@"Saving a switch must read back correctly");
+    Check(NMPreferenceSavedBool(feature.preferenceKey,feature.defaultEnabled)==enabled,
+          [NSString stringWithFormat:@"Saving switch %@ must read back correctly",identifier]);
+    Check(NMFeatureIsEnabled(feature)==(enabled && !NMPreferenceIsPaused(feature.preferenceKey)),
+          [NSString stringWithFormat:@"Effective switch %@ must respect the focused runtime policy",identifier]);
 }
 
 static NSDictionary *Saved(void) {
@@ -2493,6 +2496,7 @@ typedef void (^NMStage)(NMVisualTestApp *app);
             Check(feature!=nil,@"Retired preference must remain known for configuration compatibility");
             priorValues[feature.preferenceKey]=[defaults objectForKey:feature.preferenceKey] ?: NSNull.null;
             NMSetFeatureEnabled(feature,YES);
+            Check(NMPreferenceSavedBool(feature.preferenceKey,NO),@"Retired preference must retain saved intent");
             Check(!NMFeatureIsEnabled(feature),@"Retired preference became active");
         }
         NMStrongGlassReconcileWindow(app.window);

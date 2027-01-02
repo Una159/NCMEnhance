@@ -45,7 +45,8 @@ static NSSet<NSString *> *NMOptInPreferenceKeys(void) {
 // Focused development profile: suppress retired/non-target visuals while
 // preserving their stored values for rollback. Explicit current tab choices
 // remain independent. Legacy aggregate toggles cannot re-enable a new switch.
-static BOOL NMPreferencePausedForTabFocus(NSString *key) {
+BOOL NMPreferenceIsPaused(NSString *key) {
+    if (!key.length) return NO;
     static NSSet<NSString *> *paused;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -68,9 +69,8 @@ static BOOL NMPreferencePausedForTabFocus(NSString *key) {
          ![key isEqualToString:@"NCMEnhance.StrongGlass.player"]);
 }
 
-BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
+BOOL NMPreferenceSavedBool(NSString *key, BOOL defaultValue) {
     if (!key.length) return defaultValue;
-    if (NMPreferencePausedForTabFocus(key)) return NO;
     NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
     id value=[defaults objectForKey:key];
     // Preferences can survive upgrades or contain values written by older
@@ -85,6 +85,10 @@ BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
         if ([text isEqualToString:@"no"] || [text isEqualToString:@"false"] || [text isEqualToString:@"0"]) return NO;
     }
     return ([NMOptInPreferenceKeys() containsObject:key] || ([key hasPrefix:@"NCMEnhance.StrongGlass."] || [key hasPrefix:@"NCMEnhance.AdSurface."])) ? NO : defaultValue;
+}
+
+BOOL NMPreferenceBool(NSString *key, BOOL defaultValue) {
+    return !NMPreferenceIsPaused(key) && NMPreferenceSavedBool(key, defaultValue);
 }
 
 void NMSetPreferenceBool(NSString *key, BOOL value) {

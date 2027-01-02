@@ -27,23 +27,23 @@ for formula in xz make ldid; do
   if brew list --versions "$formula"; then
     continue
   fi
-  limit=180
+  limit=240
   if [ "$formula" = ldid ]; then
     # Install missing direct dependencies separately; reuse existing OpenSSL 3.
     for dep in openssl@3 libplist; do
       if ! brew list --versions "$dep"; then
         if [ "$RUNNER_ARCH" = "X64" ]; then
-          python3 Scripts/retry-command.py 480 1 brew install "$dep"
+          python3 Scripts/retry-command.py 720 1 brew install "$dep"
         else
           python3 Scripts/retry-command.py 240 2 brew install "$dep"
         fi
       fi
     done
     if [ "$RUNNER_ARCH" = "X64" ]; then
-      # No Intel bottle in current formula. Build only ldid against existing kegs.
-      python3 Scripts/retry-command.py 480 1 brew install --ignore-dependencies --build-from-source ldid
+      # Prefer a bottle when available; allow source fallback against existing kegs.
+      python3 Scripts/retry-command.py 600 1 brew install --ignore-dependencies ldid
     else
-      python3 Scripts/retry-command.py 240 2 brew install --ignore-dependencies --force-bottle ldid
+      python3 Scripts/retry-command.py 240 2 brew install --ignore-dependencies ldid
     fi
   else
     python3 Scripts/retry-command.py "$limit" 2 brew install "$formula"

@@ -57,6 +57,7 @@ private struct NMHomeTabs: View {
             Tab("简易云", systemImage: "slider.horizontal.3", value: 3) { Color.clear }
         }
         .tabViewStyle(.tabBarOnly)
+        .tint(Color(uiColor: .label))
         .sheet(isPresented: $showingCloud) {
             NMCloudSettingsSheet(close: { showingCloud = false })
                 .presentationDragIndicator(.visible)
@@ -218,18 +219,43 @@ private struct NMHomeRoot: View {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         restoreBackdrop()
-        guard ready, systemTab?.items?.count == NMHomeTabs.expectedTabCount,
+        guard ready, let tab = systemTab, tab.items?.count == NMHomeTabs.expectedTabCount,
               overlay.superview === container, let window = container.window,
               originals.count >= 3 else { return 0 }
-        let row = originals.prefix(3).map { $0.0.convert($0.0.bounds, to: window) }
-            .reduce(CGRect.null) { $0.union($1) }
-        guard row.width > window.bounds.width * 0.65, row.height >= 36, row.height <= 100,
-              window.bounds.maxY - row.midY < 105, window.bounds.intersects(row) else { return 0 }
-        var cut = row.minY
-        if let player = miniPlayer, player.window === window, !player.isHidden {
-            cut = max(cut, player.convert(player.bounds, to: window).maxY)
+        let boxes = originals.prefix(3).map { $0.0.convert($0.0.bounds, to: window) }
+            .sorted { $0.midX < $1.midX }
+        let controlsRow = boxes.reduce(CGRect.null) { $0.union($1) }
+        guard let first = boxes.first, let last = boxes.last,
+              boxes.allSatisfy({ !$0.isEmpty && abs($0.midY - first.midY) < 12 }),
+              last.midX - first.midX > window.bounds.width * 0.45,
+              controlsRow.height >= 24, controlsRow.height <= 100,
+              (0...115).contains(window.bounds.maxY - controlsRow.midY),
+              window.bounds.intersects(controlsRow) else {
+            backdropDetail = "原始控件范围不符"
+            return 0
         }
-        guard cut < row.midY else { return 0 }
+        // Use the visible intersection of the actual hosted bar and its overlay,
+        // rather than requiring narrow original icon frames to span the screen.
+        let row = tab.convert(tab.bounds, to: window)
+            .intersection(overlay.convert(overlay.bounds, to: window))
+            .intersection(window.bounds)
+        guard !row.isNull, row.width >= window.bounds.width * 0.7, row.height >= 62,
+              (0...115).contains(window.bounds.maxY - row.midY),
+              row.intersects(controlsRow) else {
+            backdropDetail = "系统栏与容器范围不符"
+            return 0
+        }
+        var cut = max(row.minY, controlsRow.minY)
+        if let player = miniPlayer, player.window === window, !player.isHidden, player.alpha > 0.01 {
+            let media = player.convert(player.bounds, to: window)
+            if media.intersects(row) && media.minY < controlsRow.midY {
+                cut = max(cut, media.maxY)
+            }
+        }
+        guard cut < row.maxY - 20 else {
+            backdropDetail = "播放器与底栏重叠，保留原背景"
+            return 0
+        }
         var inspected = Set<ObjectIdentifier>()
         var evidence = [String]()
         var level: UIView? = container
@@ -241,7 +267,7 @@ private struct NMHomeRoot: View {
             let name = String(describing: type(of: root))
             let compact = box.height <= 180
             if compact, (root === container || name == "NMHomeTabbarView" || name == "NMTabBar"),
-               box.minY >= cut - 4, box.maxY >= row.maxY - 1,
+               box.minY >= cut, box.maxY >= controlsRow.maxY - 1,
                !(root is UITabBar), let color = root.backgroundColor, color.cgColor.alpha > 0 {
                 clearedColors.append((root, color, root.isOpaque))
                 root.isOpaque = false
@@ -261,7 +287,7 @@ private struct NMHomeRoot: View {
                 if let player = miniPlayer, player === view || view.isDescendant(of: player) { continue }
                 let rect = view.convert(view.bounds, to: window)
                 guard rect.width >= row.width * 0.95, rect.height <= 180,
-                      rect.intersection(row).height >= row.height * 0.7 else { continue }
+                      rect.intersection(row).height >= min(row.height * 0.7, controlsRow.height * 0.7) else { continue }
                 let themed = kind == "NMClipThemeBackgroundView"
                 if evidence.count < 6 {
                     evidence.append("\(kind)[\(Int(rect.height))pt\(view.layer.mask == nil ? "" : "/已有遮罩")]")
@@ -789,6 +815,8 @@ private struct NMHomeRoot: View {
         parent.addChild(child)
         child.safeAreaRegions = []
         child.view.backgroundColor = .clear
+        child.view.isOpaque = false
+        child.view.tintColor = .label
         child.view.frame = initial
         child.view.autoresizingMask = region == nil ? [.flexibleWidth, .flexibleHeight] : [.flexibleWidth, .flexibleTopMargin]
         child.view.isUserInteractionEnabled = false

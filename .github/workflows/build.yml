@@ -17,7 +17,7 @@ jobs:
   package:
     name: Package (arm64 / arm64e)
     runs-on: ${{ inputs.intel_package && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - name: Validate project metadata
@@ -112,10 +112,10 @@ jobs:
           restore-keys: |
             brew-v2-macos26-${{ runner.arch }}-${{ hashFiles('Scripts/install-package-tools.sh') }}-
       - name: Install build dependencies
-        timeout-minutes: 30
+        timeout-minutes: 55
         run: bash Scripts/install-package-tools.sh
       - name: Cache verified Homebrew downloads
-        if: ${{ !cancelled() && steps.restore_brew.outputs.cache-hit != 'true' }}
+        if: ${{ success() && steps.restore_brew.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         timeout-minutes: 2

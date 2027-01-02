@@ -14,6 +14,15 @@
 
 static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
 
+// UIStackView owns arranged-view spacing. Invalidate its layout after a
+// visibility change; never zero arbitrary host constraints or cell heights.
+static void NMInvalidateArrangedVisibility(UIView *view) {
+    UIStackView *stack=[view.superview isKindOfClass:UIStackView.class] ? (UIStackView *)view.superview : nil;
+    if (!stack || ![stack.arrangedSubviews containsObject:view]) return;
+    [stack setNeedsLayout];
+    [stack.superview setNeedsLayout];
+}
+
 @interface NMExperienceSuppressionEngine()
 @property(nonatomic,strong) dispatch_queue_t queue;
 @property(nonatomic,strong) NSMutableDictionary *phaseCounts;
@@ -51,7 +60,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
         [self.suppressedViews addObject:view];
         NMRecordExperienceSuppression(module,name);
     }
-    if (!view.hidden) view.hidden=YES;
+    if (!view.hidden) { view.hidden=YES; NMInvalidateArrangedVisibility(view); }
     if (view.userInteractionEnabled) view.userInteractionEnabled=NO;
     if (view.alpha!=0.0) view.alpha=0.0;
     if (firstApplication) {
@@ -86,6 +95,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     objc_setAssociatedObject(view,NMSuppressionStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self.suppressedViews addObject:view];
     view.hidden=YES;
+    NMInvalidateArrangedVisibility(view);
     view.userInteractionEnabled=NO;
     view.alpha=0.0;
     NMRecordExperienceSuppression(module,name);
@@ -102,7 +112,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
     if(!state){[self suppressKnownAdView:view module:module allowlist:allowlist phase:phase];return;}
     BOOL changed=!view.hidden || view.userInteractionEnabled || view.alpha!=0.0;
-    if (!view.hidden) view.hidden=YES;
+    if (!view.hidden) { view.hidden=YES; NMInvalidateArrangedVisibility(view); }
     if (view.userInteractionEnabled) view.userInteractionEnabled=NO;
     if (view.alpha!=0.0) view.alpha=0.0;
     if(changed)dispatch_async(self.queue,^{self.reassertions++;});
@@ -111,7 +121,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     if(!view||!view.window)return;
     NMExperienceSuppressionState *state=objc_getAssociatedObject(view,NMSuppressionStateKey);
     if(state){
-        view.hidden=YES;
+        if (!view.hidden) { view.hidden=YES; NMInvalidateArrangedVisibility(view); }
         view.userInteractionEnabled=NO;
         view.alpha=0.0;
         dispatch_async(self.queue,^{self.reassertions++;});
@@ -128,7 +138,7 @@ static const void *NMSuppressionStateKey=&NMSuppressionStateKey;
     // cannot re-enter restoration for the same view.
     objc_setAssociatedObject(view,NMSuppressionStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self.suppressedViews removeObject:view];
-    view.hidden=state.hidden;
+    if (view.hidden!=state.hidden) { view.hidden=state.hidden; NMInvalidateArrangedVisibility(view); }
     view.userInteractionEnabled=state.userInteractionEnabled;
     view.alpha=state.alpha;
     dispatch_async(self.queue,^{self.restorations++;});
