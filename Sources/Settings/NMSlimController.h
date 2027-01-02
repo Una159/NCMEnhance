@@ -3,6 +3,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+void NMSlimLayout(UIView *view);
 void NMSlimStart(void);
 void NMSlimAppeared(void);
 void NMSlimAttached(UIView *view);

@@ -29,6 +29,7 @@
 - (void)layoutSubviews {
     %orig;
     NMExperienceFastReassertView(self);
+    NMSlimLayout(self);
 }
 %end
 %end

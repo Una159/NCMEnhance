@@ -1,4 +1,67 @@
 #import "NMSlimController.h"
+#import "../Features/NMInterfaceVisualAdapter.h"
+
+@interface NMSlimMaterial : UIVisualEffectView
+@property(nonatomic,copy) NSString *itemKey;
+@end
+@implementation NMSlimMaterial @end
+
+static NSMutableSet<NSString *> *glassKeys;
+static NSMapTable<UIView *,NMSlimMaterial *> *materials;
+static NSString *GlassKey(NSString *key) {
+    return [@"NCMEnhance.itemGlass.v1." stringByAppendingString:key];
+}
+static void RemoveGlass(UIView *v) {
+    NMSlimMaterial *glass=[materials objectForKey:v];
+    if (!glass) return;
+    [materials removeObjectForKey:v];
+    [glass removeFromSuperview];
+}
+static void PositionGlass(UIView *v, NMSlimMaterial *glass) {
+    UIView *parent=glass.superview;
+    if (!parent || !v.window) return;
+    CGRect box=v.bounds;
+    if (parent!=v) {
+        box=[v convertRect:v.bounds toView:parent];
+        box=CGRectInset(box,-4,-2);
+    } else if (box.size.height>=40) {
+        box=CGRectInset(box,3,2);
+    }
+    if (CGRectIsEmpty(box)) return;
+    if (!CGRectEqualToRect(glass.frame,box)) glass.frame=box;
+    CGFloat radius=MIN(16,CGRectGetHeight(box)*0.5);
+    if (glass.layer.cornerRadius!=radius) glass.layer.cornerRadius=radius;
+    if (glass.hidden!=v.hidden) glass.hidden=v.hidden;
+}
+static void MountGlass(UIView *v, NSString *key) {
+    if (!v.window || !v.superview || v.hidden || CGRectIsEmpty(v.bounds)) return;
+    BOOL leaf=[v isKindOfClass:UILabel.class] || [NSStringFromClass(v.class) isEqual:@"RCTTextView"];
+    UIView *parent=leaf ? v.superview : v;
+    NMSlimMaterial *glass=[materials objectForKey:v];
+    if (glass && glass.superview!=parent) {
+        RemoveGlass(v);
+        glass=nil;
+    }
+    if (!glass) {
+        glass=[[NMSlimMaterial alloc] initWithEffect:NMCreateBarMaterial(NMBarMaterialStandard,NMBarRendererNative,NULL)];
+        glass.userInteractionEnabled=NO;
+        glass.accessibilityElementsHidden=YES;
+        glass.clipsToBounds=YES;
+        glass.layer.cornerCurve=kCACornerCurveContinuous;
+        if (!leaf) glass.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        [materials setObject:glass forKey:v];
+        if (leaf) [parent insertSubview:glass belowSubview:v];
+        else [parent insertSubview:glass atIndex:0];
+    }
+    glass.itemKey=key;
+    PositionGlass(v,glass);
+}
+void NMSlimLayout(UIView *v) {
+    if (!materials.count || !v.window) return;
+    NMSlimMaterial *glass=[materials objectForKey:v];
+    if (glass) PositionGlass(v,glass);
+}
+
 
 static NSArray<NSArray<NSString *> *> *groups;
 static NSMutableSet<NSString *> *enabled;
@@ -11,7 +74,7 @@ static void UpdateGroups(void) {
         active[i]=NO;
         for (NSString *title in groups[i]) {
             NSString *key=[NSString stringWithFormat:@"NCMEnhance.slim.v1.%ld.%@",(long)i,title];
-            if ([enabled containsObject:key]) { active[i]=YES; break; }
+            if ([enabled containsObject:key] || [glassKeys containsObject:key]) { active[i]=YES; break; }
         }
     }
 }
@@ -52,7 +115,12 @@ static UIView *Ancestor(UIView *v, NSString *name) {
 static void Apply(UIView *v, NSInteger group, NSString *title) {
     if (!v || !title) return;
     NSString *key=Key(group,title);
+    if ([glassKeys containsObject:key]) {
+        MountGlass(v,key);
+        return;
+    }
     if (![enabled containsObject:key]) return;
+    RemoveGlass(v);
     if (!v.hidden || checking==v || [owned objectForKey:v]) {
         [owned setObject:key forKey:v];
         if (!v.hidden) v.hidden=YES;
@@ -158,7 +226,7 @@ static void Drain(void) {
     queued=NO;
     NSArray *batch=pending.allObjects;
     [pending removeAllObjects];
-    if (!enabled.count) return;
+    if (!enabled.count && !glassKeys.count) return;
     BOOL sidebarChanged=NO;
     for (UIView *v in batch) {
         if (Is(v.superview,@"RCTScrollContentView") && Ancestor(v,@"RNCMaskedView")) sidebarChanged=YES;
@@ -167,7 +235,10 @@ static void Drain(void) {
             [owned removeObjectForKey:v];
             checking=v;
         }
+        NMSlimMaterial *old=[materials objectForKey:v];
+        if (old) old.itemKey=@"";
         Inspect(v);
+        if (old && !old.itemKey.length && [materials objectForKey:v]==old) RemoveGlass(v);
         if (checking==v && ![owned objectForKey:v]) v.hidden=NO;
         checking=nil;
     }
@@ -175,8 +246,9 @@ static void Drain(void) {
 }
 
 void NMSlimAttached(UIView *v) {
-    if (!enabled.count) return;
+    if ((!enabled.count && !glassKeys.count) || [v isKindOfClass:NMSlimMaterial.class]) return;
     if (!v.window) {
+        RemoveGlass(v);
         BOOL reflow=[sidebarOffsets objectForKey:v]!=nil || [[owned objectForKey:v] hasPrefix:@"NCMEnhance.slim.v1.1."];
         ReleaseView(v);
         if (reflow && !refreshing) dispatch_async(dispatch_get_main_queue(), ^{ CompactSidebars(); });
@@ -197,19 +269,19 @@ void NMSlimAttached(UIView *v) {
 }
 
 static void Snapshot(UIView *v) {
-    if (!v || (v.hidden && ![owned objectForKey:v])) return;
+    if (!v || [v isKindOfClass:NMSlimMaterial.class] || (v.hidden && ![owned objectForKey:v])) return;
     NMSlimAttached(v);
     for (UIView *child in v.subviews) Snapshot(child);
 }
 
 void NMSlimAppeared(void) {
-    if (!enabled.count || refreshing) return;
+    if ((!enabled.count && !glassKeys.count) || refreshing) return;
     if (initialScan) return;
     initialScan=YES;
     refreshing=YES;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
         refreshing=NO;
-        if (!enabled.count) return;
+        if (!enabled.count && !glassKeys.count) return;
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
             for (UIWindow *window in ((UIWindowScene *)scene).windows)
@@ -224,6 +296,8 @@ void NMSlimStart(void) {
         @[@"会员推广卡片",@"免费听VIP歌曲",@"我的消息",@"我的会员",@"装扮中心",@"创作者中心",@"AI写歌",@"最近播放",@"定时关闭",@"商城",@"云村有票",@"云推歌",@"我的客服",@"更多"],
         @[@"听歌排行",@"第 2 张卡片",@"第 3 张卡片",@"第 4 张卡片",@"第 5 张卡片",@"上架卡片",@"头像旁会员入口",@"AI小助理",@"创作者中心年度报告"]
     ];
+    glassKeys=[NSMutableSet set];
+    materials=[NSMapTable weakToStrongObjectsMapTable];
     sidebarOffsets=[NSMapTable weakToStrongObjectsMapTable];
     owned=[NSMapTable weakToStrongObjectsMapTable];
     pending=[NSHashTable weakObjectsHashTable];
@@ -232,6 +306,7 @@ void NMSlimStart(void) {
         for (NSString *title in titles) {
             NSString *key=Key(section,title);
             if ([NSUserDefaults.standardUserDefaults boolForKey:key]) [enabled addObject:key];
+            else if ([NSUserDefaults.standardUserDefaults boolForKey:GlassKey(key)]) [glassKeys addObject:key];
         }
     }];
     UpdateGroups();
@@ -240,7 +315,17 @@ void NMSlimStart(void) {
 @implementation NMSlimController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title=@"界面精简";
+    self.title=@"功能键外观";
+    UISegmentedControl *mode=[[UISegmentedControl alloc] initWithItems:@[@"隐藏",@"液态玻璃"]];
+    mode.selectedSegmentIndex=glassKeys.count || !enabled.count ? 1 : 0;
+    [mode addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
+    self.navigationItem.titleView=mode;
+}
+- (BOOL)glassMode {
+    return [(UISegmentedControl *)self.navigationItem.titleView selectedSegmentIndex]==1;
+}
+- (void)modeChanged:(UISegmentedControl *)sender {
+    [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return groups.count; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return groups[section].count; }
@@ -248,29 +333,42 @@ void NMSlimStart(void) {
     return @[@"首页顶部频道",@"侧栏",@"我的"][section];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section==2 ? @"第 2 至第 5 张按六张卡片中的位置隐藏，内容会随推荐变化。" : nil;
+    if (section==0) return @"同一项只能选择隐藏或液态玻璃。两个开关都关闭时恢复原样。";
+    return section==2 ? @"第 2 至第 5 张按位置生效，推荐内容可能变化。" : nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     NSString *title=groups[path.section][path.row];
-    cell.textLabel.text=[@"隐藏" stringByAppendingString:title];
+    cell.textLabel.text=title;
     cell.selectionStyle=UITableViewCellSelectionStyleNone;
     UISwitch *toggle=[UISwitch new];
-    toggle.accessibilityLabel=cell.textLabel.text;
+    toggle.accessibilityLabel=[([self glassMode] ? @"液态玻璃，" : @"隐藏，") stringByAppendingString:title];
     toggle.accessibilityIdentifier=Key(path.section,title);
-    toggle.on=[enabled containsObject:toggle.accessibilityIdentifier];
+    toggle.on=[([self glassMode] ? glassKeys : enabled) containsObject:toggle.accessibilityIdentifier];
     [toggle addTarget:self action:@selector(change:) forControlEvents:UIControlEventValueChanged];
     cell.accessoryView=toggle;
     return cell;
 }
 - (void)change:(UISwitch *)sender {
     NSString *key=sender.accessibilityIdentifier;
-    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:key];
-    if (sender.on) [enabled addObject:key];
-    else {
-        [enabled removeObject:key];
+    BOOL glass=[self glassMode];
+    NSMutableSet *selection=glass ? glassKeys : enabled;
+    if (sender.on) {
+        [selection addObject:key];
+        [(glass ? enabled : glassKeys) removeObject:key];
+    } else {
+        [selection removeObject:key];
+    }
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    [defaults setBool:[enabled containsObject:key] forKey:key];
+    [defaults setBool:[glassKeys containsObject:key] forKey:GlassKey(key)];
+    if (![enabled containsObject:key]) {
         for (UIView *v in owned.keyEnumerator.allObjects)
             if ([[owned objectForKey:v] isEqualToString:key]) ReleaseView(v);
+    }
+    if (![glassKeys containsObject:key]) {
+        for (UIView *v in materials.keyEnumerator.allObjects)
+            if ([[materials objectForKey:v].itemKey isEqual:key]) RemoveGlass(v);
     }
     UpdateGroups();
     CompactSidebars();

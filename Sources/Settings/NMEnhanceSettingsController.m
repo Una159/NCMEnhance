@@ -308,7 +308,7 @@ static void NMAdPanelMeasure(NSString *operation, NSTimeInterval start) {
     }
     if (path.section==3) {
         UITableViewCell *row=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        row.textLabel.text=@"隐藏功能键";
+        row.textLabel.text=@"功能键隐藏与液态玻璃";
         row.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         return row;
     }
