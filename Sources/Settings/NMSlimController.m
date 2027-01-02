@@ -67,7 +67,7 @@ static void Inspect(UIView *v) {
     if (active[1] && rn && In(w,0.57*W,0.93*W) && (In(h,41,59)||In(h,119,139)) &&
         Ancestor(v,@"RNCMaskedView")) {
         if (In(h,119,139)) {
-            if (Find(v,@[@"每日打卡，加速等级成长",@"每日打卡",@"去打卡",@"黑胶VIP期待您的回访",@"立即开通",@"续费"],5) ||
+            if (Find(v,@[@"您的VIP特权已失效",@"VIP特权已失效",@"每日打卡，加速等级成长",@"每日打卡",@"去打卡",@"黑胶VIP期待您的回访",@"立即开通",@"续费"],5) ||
                 Find(v,@[@"黑胶VIP"],4)) Apply(v,1,@"会员推广卡片");
         } else {
             if (Is(v.superview,@"RCTScrollContentView")) Apply(v,1,Find(v,groups[1],4));
@@ -114,12 +114,54 @@ static void ReleaseView(UIView *v) {
     }
 }
 
+// React Native lays out these siblings at absolute offsets. Keep Yoga's
+// frames intact and own only translations we can undo exactly.
+static NSMapTable<UIView *,NSValue *> *sidebarOffsets;
+static void CompactSidebars(void) {
+    for (UIView *view in sidebarOffsets.keyEnumerator.allObjects) {
+        NSValue *value=[sidebarOffsets objectForKey:view];
+        if (value && CGAffineTransformEqualToTransform(view.transform,value.CGAffineTransformValue))
+            view.transform=CGAffineTransformIdentity;
+    }
+    [sidebarOffsets removeAllObjects];
+    if (!active[1]) return;
+    NSMutableSet<UIView *> *parents=[NSMutableSet set];
+    for (UIView *v in owned.keyEnumerator.allObjects) {
+        if (v.window && [[owned objectForKey:v] hasPrefix:@"NCMEnhance.slim.v1.1."] &&
+            Is(v.superview,@"RCTScrollContentView") && Ancestor(v,@"RNCMaskedView"))
+            [parents addObject:v.superview];
+    }
+    for (UIView *parent in parents) {
+        NSArray<UIView *> *children=[parent.subviews sortedArrayUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+            CGFloat ay=CGRectGetMinY(a.frame), by=CGRectGetMinY(b.frame);
+            return ay<by ? NSOrderedAscending : ay>by ? NSOrderedDescending : NSOrderedSame;
+        }];
+        CGFloat end=-CGFLOAT_MAX, removed=0;
+        for (UIView *child in children) {
+            CGRect box=child.frame;
+            if (CGRectGetWidth(box)<parent.bounds.size.width*0.65) continue;
+            CGFloat top=CGRectGetMinY(box), bottom=CGRectGetMaxY(box);
+            if (child.hidden && [[owned objectForKey:child] hasPrefix:@"NCMEnhance.slim.v1.1."]) {
+                removed+=MAX(0,bottom-MAX(top,end));
+                end=MAX(end,bottom);
+                continue;
+            }
+            if (removed<=0 || child.hidden || top<end-0.5 || !CGAffineTransformIsIdentity(child.transform)) continue;
+            CGAffineTransform shift=CGAffineTransformMakeTranslation(0,-removed);
+            [sidebarOffsets setObject:[NSValue valueWithCGAffineTransform:shift] forKey:child];
+            child.transform=shift;
+        }
+    }
+}
+
 static void Drain(void) {
     queued=NO;
     NSArray *batch=pending.allObjects;
     [pending removeAllObjects];
     if (!enabled.count) return;
+    BOOL sidebarChanged=NO;
     for (UIView *v in batch) {
+        if (Is(v.superview,@"RCTScrollContentView") && Ancestor(v,@"RNCMaskedView")) sidebarChanged=YES;
         if ([owned objectForKey:v]) {
             if (!v.window) { ReleaseView(v); continue; }
             [owned removeObjectForKey:v];
@@ -129,11 +171,17 @@ static void Drain(void) {
         if (checking==v && ![owned objectForKey:v]) v.hidden=NO;
         checking=nil;
     }
+    if (sidebarChanged) CompactSidebars();
 }
 
 void NMSlimAttached(UIView *v) {
     if (!enabled.count) return;
-    if (!v.window) { ReleaseView(v); return; }
+    if (!v.window) {
+        BOOL reflow=[sidebarOffsets objectForKey:v]!=nil || [[owned objectForKey:v] hasPrefix:@"NCMEnhance.slim.v1.1."];
+        ReleaseView(v);
+        if (reflow && !refreshing) dispatch_async(dispatch_get_main_queue(), ^{ CompactSidebars(); });
+        return;
+    }
     if (!(active[0] && ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UIButton.class])) &&
         !Is(v,@"RCTView") && !Is(v,@"RCTTextView")) return;
     [pending addObject:v];
@@ -176,6 +224,7 @@ void NMSlimStart(void) {
         @[@"会员推广卡片",@"免费听VIP歌曲",@"我的消息",@"我的会员",@"装扮中心",@"创作者中心",@"AI写歌",@"最近播放",@"定时关闭",@"商城",@"云村有票",@"云推歌",@"我的客服",@"更多"],
         @[@"听歌排行",@"第 2 张卡片",@"第 3 张卡片",@"第 4 张卡片",@"第 5 张卡片",@"上架卡片",@"头像旁会员入口",@"AI小助理",@"创作者中心年度报告"]
     ];
+    sidebarOffsets=[NSMapTable weakToStrongObjectsMapTable];
     owned=[NSMapTable weakToStrongObjectsMapTable];
     pending=[NSHashTable weakObjectsHashTable];
     enabled=[NSMutableSet set];
@@ -224,6 +273,7 @@ void NMSlimStart(void) {
             if ([[owned objectForKey:v] isEqualToString:key]) ReleaseView(v);
     }
     UpdateGroups();
+    CompactSidebars();
     initialScan=NO;
     NMSlimAppeared();
 }

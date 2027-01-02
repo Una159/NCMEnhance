@@ -305,7 +305,7 @@ private struct NMHomeRoot: View {
             let box = root.convert(root.bounds, to: window)
             let name = String(describing: type(of: root))
             let compact = box.height <= 180
-            if compact, (root === container || name == "NMHomeTabbarView" || name == "NMTabBar"),
+            if compact, (root === container || name == "NMHomeTabbarView" || name == "NMTabBar" || (type(of: root) == UIView.self && box.height <= 150 && abs(box.maxY - screen.maxY) <= 3)),
                box.intersects(visible), box.maxY >= controlsRow.maxY - 1,
                box.maxY > cut,
                !(root is UITabBar), !(root is UIVisualEffectView), !(root is UIStackView), let color = root.backgroundColor, color.cgColor.alpha > 0 {
@@ -343,7 +343,7 @@ private struct NMHomeRoot: View {
                 guard rect.width >= row.width * 0.95, rect.height <= 180,
                       rect.intersection(row).width >= row.width * 0.9,
                       rect.intersection(row).height >= 1 else { continue }
-                let themed = kind == "NMClipThemeBackgroundView"
+                let themed = kind == "NMClipThemeBackgroundView" || kind == "_UIBarBackground"
                 let safeAreaStrip = rect.minY >= controlsRow.maxY - 5 &&
                     abs(rect.maxY - screen.maxY) <= 2 && rect.height <= window.safeAreaInsets.bottom + 12
                 guard themed || safeAreaStrip || rect.intersects(visible) else { continue }
@@ -362,8 +362,9 @@ private struct NMHomeRoot: View {
                     !view.isUserInteractionEnabled && (view.backgroundColor?.cgColor.alpha ?? 0) > 0
                 let blur = view as? UIVisualEffectView
                 let emptyBlur = blur?.contentView.subviews.isEmpty == true && !view.isUserInteractionEnabled
-                let dockParent = root === container || name == "NMHomeTabbarView" || name == "NMTabBar"
-                guard themed || (dockParent && depth == 0 && (plain || emptyBlur)) else { continue }
+                let dockParent = root === container || root is UITabBar || name == "NMHomeTabbarView" || name == "NMTabBar"
+                let bottomWrapper = compact && box.maxY >= visible.maxY - 2 && box.height <= 160
+                guard themed || ((dockParent || bottomWrapper) && (plain || emptyBlur)) else { continue }
                 if view.isAccessibilityElement || view.gestureRecognizers?.isEmpty == false { continue }
                 // Shared theme backgrounds can extend behind the mini-player.
                 // Keep all pixels above the row and never replace an existing mask.
@@ -579,7 +580,7 @@ private struct NMHomeRoot: View {
         var roots = [UIView]()
         for item in foreground {
             var root = item
-            while let parent = root.superview, parent !== container {
+            while let parent = root.superview, parent !== container, parent.isDescendant(of: container) {
                 let box = parent.convert(parent.bounds, to: container)
                 if box.width > frame.width * 0.4 || box.height > frame.height + 12 { break }
                 root = parent
@@ -601,9 +602,9 @@ private struct NMHomeRoot: View {
             let r = view.convert(view.bounds, to: container)
             guard let i = boxes.indices.min(by: { abs(boxes[$0].midX - r.midX) < abs(boxes[$1].midX - r.midX) }) else { return false }
             let center = frame.minX + (CGFloat(i) + 0.5) * width
-            let point = CGPoint(x: center + r.midX - boxes[i].midX, y: r.midY)
+            let point = CGPoint(x: view is UILabel ? center : center + r.midX - boxes[i].midX, y: r.midY)
             let dx = container.convert(point, to: parent).x - view.center.x
-            let scale = view is UILabel ? 1 : min(1, width / max(1, r.width))
+            let scale = min(1, (width - (view is UILabel ? 6 : 0)) / max(1, r.width))
             plans.append((view, view.transform, CGAffineTransform(translationX: dx, y: 0).scaledBy(x: scale, y: 1)))
         }
         let button = UIButton(type: .system)
@@ -616,6 +617,20 @@ private struct NMHomeRoot: View {
         rowTransforms = plans
         rowWidth = container.bounds.width
         for (view, _, transform) in plans { view.transform = transform }
+        // Never leave the fourth action over a clipped or unmoved title.
+        let aligned = foreground.allSatisfy { view in
+            let r = view.convert(view.bounds, to: container)
+            let slot = (r.midX - frame.minX) / width
+            guard slot >= 0, slot < 3, abs(slot - floor(slot) - 0.5) < 0.12 else { return false }
+            if let parent = view.superview, parent.clipsToBounds,
+               !parent.bounds.contains(view.convert(view.bounds, to: parent).insetBy(dx: 1, dy: 1)) { return false }
+            return true
+        }
+        guard aligned else {
+            for (view, original, _) in plans { view.transform = original }
+            rowTransforms.removeAll()
+            return false
+        }
         container.addSubview(button)
         cloudButton = button
         return true
@@ -649,19 +664,39 @@ private struct NMHomeRoot: View {
         // FLEX shows label and button frames in nearly identical coordinates.
         // Place glass behind both branches even if the tap targets are transparent.
         var foreground = sorted
+        // Titles may be siblings of the entire button strip. The account
+        // title can be personalized, so match geometry after row recognition.
+        var canSplit = true
         if preserve {
-            for caption in captions where caption.isDescendant(of: container) {
-                guard let text = caption.text, let index = labels.firstIndex(of: text) else { continue }
-                let box = caption.convert(caption.bounds, to: container)
-                let target = sorted[index].convert(sorted[index].bounds, to: container)
-                if abs(box.midX - target.midX) < 8 && abs(box.midY - target.midY) < 12 {
-                    foreground.append(caption)
+            var scope = container
+            for _ in 0..<3 {
+                guard let parent = scope.superview, !(parent is UIWindow), !(parent is UIScrollView),
+                      parent.bounds.height <= 180 else { break }
+                scope = parent
+            }
+            var nodes = [scope]
+            var matched = Set<Int>()
+            for n in 0..<240 {
+                guard n < nodes.count else { break }
+                let node = nodes[n]
+                guard !node.isHidden, node.alpha > 0.01, !(node is UIScrollView) else { continue }
+                if let label = node as? UILabel, let text = label.text, !text.isEmpty {
+                    let box = label.convert(label.bounds, to: window)
+                    guard (10...36).contains(box.height), box.width <= rects[0].width + 4,
+                          let index = rects.firstIndex(where: {
+                              abs($0.midX - box.midX) < 16 && abs($0.midY - box.midY) < 14
+                          }) else { continue }
+                    matched.insert(index)
+                    if !sorted.contains(where: { label.isDescendant(of: $0) }) { foreground.append(label) }
+                } else {
+                    nodes += node.subviews.prefix(max(0, 240 - nodes.count))
                 }
             }
+            canSplit = matched.count == 3
         }
         // A measured row already has verified native titles and tap targets.
         // Keep these controls in the responder chain instead of covering them.
-        for item in foreground {
+        for item in foreground where item.isDescendant(of: container) {
             var branch = item
             while let p = branch.superview, p !== container { branch = p }
             branches.append(branch)
@@ -682,7 +717,7 @@ private struct NMHomeRoot: View {
         materialItems = sorted
         material = effect
         bar = container
-        let hasCloud = installCloudButton(in: container, frame: frame, items: sorted, foreground: foreground)
+        let hasCloud = canSplit && installCloudButton(in: container, frame: frame, items: sorted, foreground: foreground)
         let cloudState = hasCloud ? " · 简易云已添加" : " · 简易云布局不兼容"
         if preserve {
             measured = true
