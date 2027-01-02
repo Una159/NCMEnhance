@@ -219,7 +219,7 @@ private struct NMHomeRoot: View {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         restoreBackdrop()
-        guard ready, let tab = systemTab, tab.items?.count == NMHomeTabs.expectedTabCount,
+        guard ready, systemTab?.items?.count == NMHomeTabs.expectedTabCount, let tab = systemTab,
               overlay.superview === container, let window = container.window,
               originals.count >= 3 else { return 0 }
         let boxes = originals.prefix(3).map { $0.0.convert($0.0.bounds, to: window) }
