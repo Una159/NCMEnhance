@@ -32,7 +32,11 @@ for formula in xz make ldid; do
     # Install missing direct dependencies separately; reuse existing OpenSSL 3.
     for dep in openssl@3 libplist; do
       if ! brew list --versions "$dep"; then
-        python3 Scripts/retry-command.py 240 2 brew install --force-bottle "$dep"
+        if [ "$RUNNER_ARCH" = "X64" ]; then
+          python3 Scripts/retry-command.py 480 1 brew install "$dep"
+        else
+          python3 Scripts/retry-command.py 240 2 brew install "$dep"
+        fi
       fi
     done
     if [ "$RUNNER_ARCH" = "X64" ]; then
@@ -42,7 +46,7 @@ for formula in xz make ldid; do
       python3 Scripts/retry-command.py 240 2 brew install --ignore-dependencies --force-bottle ldid
     fi
   else
-    python3 Scripts/retry-command.py "$limit" 2 brew install --force-bottle "$formula"
+    python3 Scripts/retry-command.py "$limit" 2 brew install "$formula"
   fi
 done
 GNU_MAKE="$(brew --prefix make)/libexec/gnubin"
