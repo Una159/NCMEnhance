@@ -1,8 +1,5 @@
 name: Build NCMEnhance
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       intel_package:
