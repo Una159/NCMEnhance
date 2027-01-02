@@ -275,7 +275,7 @@ private struct NMHomeRoot: View {
         }
         let count = clearVerifiedBand(in: container, overlay: effect, window: window,
                                       controlsRow: controlsRow, visible: visible)
-        let slots = sharedRow ? "四项共存 · 保留外部入口" : (cloudButton == nil ? "三项" : "四项")
+        let slots = sharedRow ? "四项共存 · " + sharedMaterialName : (cloudButton == nil ? "三项" : "四项")
         note = "原生底栏 · " + slots + " · 背景 " + String(count) + " 层 · " + backdropDetail
     }
 
@@ -778,6 +778,26 @@ private struct NMHomeRoot: View {
 
     // The fourth action may be supplied by another extension. Do not bind it
     // to our settings, synthesize taps, or replace its selection semantics.
+    private var sharedMaterialName = ""
+    private func sharedGlassFrame(in container: UIView, items: [UIView]) -> CGRect? {
+        guard items.count == 4, let window = container.window else { return nil }
+        let bounds = container.bounds
+        let boxes = items.map { $0.convert($0.bounds, to: container) }
+        let row = boxes.reduce(CGRect.null) { $0.union($1) }
+        var top = bounds.minY
+        if let player = miniPlayer, player.window === window, !player.isHidden, player.alpha > 0.01 {
+            let media = player.convert(player.bounds, to: container)
+            if media.intersects(bounds) && media.minY < row.midY { top = max(top, media.maxY + 3) }
+        }
+        let height = min(bounds.maxY - top, min(62, max(48, row.height + 4)))
+        guard height >= 40, bounds.width > 100 else { return nil }
+        let y = max(top, min(row.midY - height / 2, bounds.maxY - height))
+        let frame = CGRect(x: bounds.minX + 10, y: y, width: bounds.width - 20, height: height)
+        guard boxes.allSatisfy({ frame.contains(CGPoint(x: $0.midX, y: $0.midY)) &&
+            abs($0.midY - frame.midY) <= 12 }) else { return nil }
+        return frame
+    }
+
     private var sharedRow = false
     private var rowWatch: Timer?
 
@@ -790,7 +810,8 @@ private struct NMHomeRoot: View {
                 let base = self.materialItems.isEmpty ? self.originals.prefix(3).map { $0.0 } : self.materialItems
                 guard base.count >= 3 else { return }
                 if self.sharedRow {
-                    if base.contains(where: { $0.window !== window || $0.isHidden || $0.alpha < 0.01 }) {
+                    if base.contains(where: { $0.window !== window || $0.isHidden || $0.alpha < 0.01 }) ||
+                       self.sharedGlassFrame(in: bar, items: base) != self.material?.frame {
                         self.schedule()
                     }
                 } else if self.hasExtraAction(in: bar, base: base) {
@@ -852,23 +873,44 @@ private struct NMHomeRoot: View {
         guard name == "NMHomeTabbarView" || name == "NMTabBar" || container is UITabBar ||
               sorted.allSatisfy({ String(describing: type(of: $0)) == "NETabbarItemView" }) ||
               (known.contains("首页") && known.contains("关注")) else { return false }
-        let local = sorted.map { $0.convert($0.bounds, to: container) }.reduce(CGRect.null) { $0.union($1) }
-        let height = min(container.bounds.height, min(62, max(46, local.height)))
-        let y = max(container.bounds.minY, min(local.midY - height / 2, container.bounds.maxY - height))
+        guard let frame = sharedGlassFrame(in: container, items: sorted),
+              let anchor = container.subviews.first(where: { branch in
+                  if sorted.contains(where: { $0 === branch || $0.isDescendant(of: branch) }) { return true }
+                  let box = branch.convert(branch.bounds, to: container)
+                  return (branch is UILabel || branch is UIImageView) && box.width < frame.width * 0.4 &&
+                      frame.contains(CGPoint(x: box.midX, y: box.midY))
+              }) else { return false }
+        #if compiler(>=6.2)
+        let glass = UIGlassEffect(style: .regular)
+        glass.isInteractive = false
+        let effect = UIVisualEffectView(effect: glass)
+        sharedMaterialName = "系统液态玻璃"
+        #else
         let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-        effect.frame = CGRect(x: container.bounds.minX + 10, y: y, width: container.bounds.width - 20, height: height)
-        effect.layer.cornerRadius = height / 2
+        sharedMaterialName = "兼容模糊"
+        #endif
+        effect.frame = frame
+        effect.backgroundColor = .clear
+        effect.isOpaque = false
+        effect.layer.cornerCurve = .continuous
+        effect.layer.cornerRadius = frame.height / 2
         effect.clipsToBounds = true
         effect.isUserInteractionEnabled = false
         effect.accessibilityElementsHidden = true
         effect.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
-        container.insertSubview(effect, at: 0)
+        container.insertSubview(effect, belowSubview: anchor)
         sharedRow = true
         materialItems = sorted
         material = effect
         bar = container
         rowWidth = container.bounds.width
         refreshNativeBand(container, effect)
+        for delay in [120, 500] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self, weak effect] in
+                guard let self, let effect, self.sharedRow, self.material === effect else { return }
+                self.schedule()
+            }
+        }
         watchRow()
         return true
     }
@@ -882,6 +924,17 @@ private struct NMHomeRoot: View {
            (!sharedRow || (rowWidth == bar.bounds.width && materialItems.allSatisfy({ $0.alpha > 0.01 }))),
            (cloudButton == nil || (cloudButton?.superview === bar && rowWidth == bar.bounds.width && rowTransforms.allSatisfy({ $0.0.transform == $0.2 }))),
            materialItems.count == (sharedRow ? 4 : 3), materialItems.allSatisfy({ $0.isDescendant(of: bar) && !$0.isHidden }) {
+            if sharedRow {
+                guard let frame = sharedGlassFrame(in: bar, items: materialItems) else {
+                    detach()
+                    note = "保留四项原生底栏 · 播放器空间不足"
+                    return
+                }
+                if material.frame != frame {
+                    material.frame = frame
+                    material.layer.cornerRadius = frame.height / 2
+                }
+            }
             if measured { updateLens() }
             refreshNativeBand(bar, material)
             return
